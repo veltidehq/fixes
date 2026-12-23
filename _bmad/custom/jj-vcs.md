@@ -181,11 +181,11 @@ time, only when the user asks.
 
 ### Story close
 
-Close a story (sprint status `done`) only after these steps, in this order:
+Close a story (`close_story` in Portfolio) only after these steps, in this order:
 
 1. The story's review is complete (`story-lifecycle.md`): the Build review layers, plus
    a fresh-session Code Review for a high-risk story. Required findings are resolved;
-   each deferral is recorded in `deferred-work.md`.
+   each deferral is an item in Portfolio (`portfolio-tracker.md` "Items").
 2. The project gate (`story-lifecycle.md` "Gate and CI") passed after the final patch.
 3. `conflicts() & ::@` is empty and the story stages have final descriptions. The push carries every
    change below it, so it must not contain another product's unfinished story: if it does, stop and ask.

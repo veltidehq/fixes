@@ -59,6 +59,13 @@ after green CI. High-risk stories add ATDD before the code and a fresh-session C
 Review. Never invent an approval, weaken a test only to make it pass, or call a
 story done from Build alone. Change scope or a higher-level artifact through Correct Course.
 
+## Tracker (Portfolio)
+
+Portfolio owns story and epic status, approvals, questions, deferred work and decisions. Use the
+`portfolio` MCP tools as `_bmad/custom/portfolio-tracker.md` says. `sprint-status.yaml` is generated
+from Portfolio: never edit it, also when a stock BMAD step says so. Only the user approves a plan or
+closes an epic.
+
 ## Version control (jj)
 
 Use jj, never git. Agents may run `jj new` and `jj describe` on the current change. An agent pushes
@@ -93,6 +100,7 @@ stop if it is missing rather than improvising. Reuse guidance already read while
 | Before this operation | Read |
 | --- | --- |
 | VCS commands, stage writes or closure recommendations | `_bmad/custom/jj-vcs.md` |
-| Story planning, ATDD, implementation, review or closure | `_bmad/custom/story-lifecycle.md` |
+| Story planning, ATDD, implementation, review or closure | `_bmad/custom/story-lifecycle.md`, `_bmad/custom/portfolio-tracker.md` |
+| Status, approvals, questions to the user, deferred work, bugs, decisions, or a change to `epics.md` | `_bmad/custom/portfolio-tracker.md` |
 | AR, only when the user asks (Vera, `bmad-agent-steward`, menu AR) | `_bmad/custom/project-guidance.md`, `_bmad/custom/agent-readiness-workflow.md` |
 | Work that touches another product or the Veltide root | Stop; hand it to `bmad-agent-portfolio` in the Veltide root |

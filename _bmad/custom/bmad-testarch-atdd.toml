@@ -16,4 +16,4 @@ activation_steps_append = [
   "JJ STAGE (team policy; follow jj-vcs.md). Never run git. The tests and the checklist get their own `test(<product>/story-<epic>.<story>): add acceptance tests` change, prepared immediately before the first write.",
 ]
 
-on_complete = "Report each acceptance criterion with its test path and the failing result that proves the test runs, and any criterion without a test and the reason. Name resuming `bmad-build` with the spec path as the next step."
+on_complete = "Record the failing tests in Portfolio with `record_result` (kind `atdd`; portfolio-tracker.md). Report each acceptance criterion with its test path and the failing result that proves the test runs, and any criterion without a test and the reason. Name resuming `bmad-build` with the spec path as the next step."

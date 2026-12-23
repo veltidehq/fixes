@@ -6,11 +6,15 @@ The acceptance criteria (ACs) in `epics.md` are the source of truth. The Build s
 (`spec-<story_key>.md`) copies them and adds a plan. A spec has no Acceptance Contract, no VAL
 table, no digest, no approval change and no locked tests.
 
+Portfolio owns the status of each story. `portfolio-tracker.md` "A story, step by step" names the MCP
+call for each step below.
+
 ## Steps
 
 1. **Plan** (`bmad-build`, steps 1 and 2). Build writes the stock spec: intent, ACs, code map and
    tasks, an `## AC-to-test` table (one row per AC: the planned test, its level, the result) and
-   the open deferred entries for the story ("Deferred work"). The user approves at CHECKPOINT 1.
+   the open deferred items for the story ("Deferred work"). The user approves the plan in Portfolio at
+   CHECKPOINT 1.
 2. **ATDD, high-risk stories only** (`bmad-testarch-atdd`). A separate session writes failing
    acceptance tests from the ACs before the code, then Build resumes with the spec path.
 3. **Build** (`bmad-build`, steps 3 to 5). Write the code and its tests together. Build runs its
@@ -23,7 +27,7 @@ table, no digest, no approval change and no locked tests.
    that each test can fail and that the `AC-to-test` table is true. It records `test_review` in the
    spec; on `changes-requested`, Build fixes the tests and the test review runs again.
 6. **Done.** Push `develop` one time (`jj-vcs.md` "Pushing"). Do not push during the earlier steps.
-   When CI is green for that commit, set the story to `done` in `sprint-status.yaml`.
+   When CI is green for that commit, record it and close the story in Portfolio.
 
 For a story that is not high risk, the Build review layers are the story's one code review.
 The user can ask for `bmad-code-review`, `bmad-testarch-test-review` or `bmad-testarch-trace` on any
@@ -38,15 +42,8 @@ story.
 
 ## Deferred work
 
-`_bmad-output/implementation-artifacts/deferred-work.md` is a ledger. Each entry is
-`## DW-<n>: <title>` with `Status` (`open`, `resolved`, `superseded`, `duplicate`, `accepted`),
-`Owner` (a story, a retro action item or a path), `Source`, `Severity` and `Detail`.
-
-- **Plan:** list the open entries that the story owns or whose files it changes, under the tasks.
-- **Build and review:** before you add an entry, look for one that covers the finding and extend it.
-  A new entry gets the next `DW` number and an owner. Never delete an entry.
-- **Close:** for each open entry that the story owns, set `resolved` with a `Resolution` line, or
-  move it to another owner and say why. A high or medium entry never stays without an owner.
+Deferred work, bugs and retro actions are items in Portfolio. Follow `portfolio-tracker.md` "Items":
+list the open items at the plan, search before you add one, and leave no open item on a closed story.
 
 ## Epic end
 
@@ -54,11 +51,11 @@ When the last story of an epic is `done`:
 
 1. `bmad-testarch-trace` maps each AC of the epic to its tests and CI result and writes PASS,
    CONCERNS or FAIL to `_bmad-output/test-artifacts/traceability/epic-<n>-trace.md`, with the
-   epic's open deferred entries.
+   epic's open deferred items.
 2. Follow `jj-vcs.md` "Epic end". On FAIL or red CI, show no commands and report the reason.
 
 Only the user moves `main` and pushes the tag, and only at an epic end. The retrospective is
-optional and does not block `main`.
+optional and does not block `main`. The user closes the epic in Portfolio.
 
 ## High-risk stories
 
