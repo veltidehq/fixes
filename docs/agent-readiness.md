@@ -5,12 +5,11 @@ it works. Owner: Daniel decides, Vera (`bmad-agent-steward`) maintains.
 
 ## Status
 
-**building** (2026-12-23). The local loops are proven. To become `ready`:
+**building** (2026-12-23). The local loops and CI are proven, except the items in
+[Deferred](#deferred-with-the-event-that-ends-it). Open before `ready`: the readiness score, which has
+no result yet, and the proof of D3 with real code.
 
-1. CI is proven on a pushed `develop`: one red run and one green run (L8, L9).
-2. The readiness score is 8/10 or more, or Daniel accepts the gap. See [Score](#score).
-
-Stories may start before that only if Daniel says so.
+Daniel starts the story loop before `ready` (S1).
 
 ## Decisions
 
@@ -79,8 +78,8 @@ Times are from the first measurement on 2026-12-23, before any product code exis
 | L5 | `unwrap` in Rust code | `check:rust`, clippy with file and line | Throwaway crate: failed in 1.1 s at `lib.rs:4`, passed after the repair |
 | L6 | Wrong Rust behaviour | `check:rust`, nextest with expected and actual value | Throwaway crate: `left: 1, right: 2` in 5.7 s, passed after the repair |
 | L7 | Wrong web code | `check:web` | **Not proven.** No web code yet (D3) |
-| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | **Not proven.** Needs a push |
-| L9 | A failed or skipped job that looks green | `ci-gate` | The condition refuses a skipped job locally. **Not proven in CI** |
+| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests: not proven before Story 1.1 |
+| L9 | A failed or skipped job that looks green | `ci-gate` | The same run: `ci-gate` failed because `check` failed. A skipped job was refused in a local test |
 
 The full gate takes 5 s today.
 
@@ -122,8 +121,13 @@ The full gate takes 5 s today.
 Command: `npx @danielboothcloud/agent-readiness@0.3.2 . --format json`. The score shows missing
 subjects. It does not prove a loop, so it is not a CI job (Armoury removed its job on 2026-12-03).
 
-Result: see [Steward decisions](#steward-decisions).
+Result: **none yet**. The first try on 2026-12-23 was stopped before it finished.
 
 ## Steward decisions
 
-None yet.
+### S1: The story loop starts before the status is `ready` (2026-12-23)
+
+- **Decision (Daniel):** start `/bmad-loop` now, to save time.
+- **What this gives up:** the score, and the proof of the Rust and web steps with real code.
+- **Cover:** Story 1.1 supplies that proof (D1, D3). Its review must check it.
+- **Revisit:** at the close of Story 1.1.
