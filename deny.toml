@@ -5,6 +5,9 @@ all-features = true
 [advisories]
 # RustSec advisories fail the gate; an ignore needs a reason and an expiry comment.
 ignore = [
+  # Expires 2027-06-23. `openidconnect` 4.1.0 needs `rsa`, and no fixed stable version exists. The attack times
+  # private key operations; Fixes only verifies signatures, with public keys.
+  { id = "RUSTSEC-2023-0071", reason = "only openidconnect uses rsa, and only with public keys; expires 2027-06-23" },
 ]
 
 [licenses]
@@ -33,6 +36,12 @@ private = { ignore = true }
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+deny = [
+  { crate = "ring", reason = "aws-lc-rs is the only TLS crypto provider" },
+  { crate = "native-tls", reason = "aws-lc-rs is the only TLS crypto provider" },
+  { crate = "openssl-sys", reason = "aws-lc-rs is the only TLS crypto provider" },
+  { crate = "rsa", wrappers = ["openidconnect"], reason = "RUSTSEC-2023-0071; see the advisory ignore" },
+]
 
 [sources]
 unknown-registry = "deny"

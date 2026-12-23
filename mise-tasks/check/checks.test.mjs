@@ -60,7 +60,7 @@ test('structure refuses switched-off lints, global state and skipped tests', () 
 });
 test('workflows accepts this repository and refuses unsafe settings', () => {
 	const workflow = (text) => ({ '.github/workflows/ci.yml': text });
-	accepts('workflows', workflow(ci));
+	accepts('workflows', { ...workflow(ci), 'Cargo.toml': '' });
 	const change = (from, to) => {
 		assert.ok(ci.includes(from), from);
 		return workflow(ci.replace(from, to));
@@ -68,11 +68,11 @@ test('workflows accepts this repository and refuses unsafe settings', () => {
 	refuses('workflows', change('  pull_request:\n', '  pull_request_target:\n'), /pull_request_target gives secrets/);
 	refuses('workflows', change('contents: read', 'contents: write'), /read-only/);
 	refuses('workflows', change('runs-on: ubuntu-24.04', 'runs-on: self-hosted'), /must run on ubuntu-24.04/);
-	refuses('workflows', change('needs: [check, containers]', 'needs: [check]'), /ci-gate must need: containers/);
+	refuses('workflows', change('needs: [check, containers, codeql]', 'needs: [check, codeql]'), /ci-gate must need: containers/);
 	refuses('workflows', change('    if: always()\n', ''), /always\(\)/);
 	refuses('workflows', change('    timeout-minutes: 30\n', '    continue-on-error: true\n'), /hides a failure/);
 	refuses('workflows', change('    timeout-minutes: 30\n', '    if: false\n'), /may not have an `if:`/);
-	refuses('workflows', { ...workflow(ci), 'Cargo.toml': '' }, /add the job codeql/);
+	refuses('workflows', { ...change('  codeql:\n', '  analysis:\n'), 'Cargo.toml': '' }, /add the job codeql/);
 });
 test('pins refuses a floating version', () => {
 	const lock = { 'mise.lock': '' };

@@ -12,4 +12,28 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: the plan for version 1 is written. There is no code yet.
+Status: early development. Fixes starts, but it has no sign-in and does no work yet.
+
+## Start Fixes
+
+You need a container engine with Compose, for example Docker. From a checkout of this repository:
+
+```sh
+docker compose -f deploy/compose.yaml up --build
+```
+
+The first build takes several minutes. Then open <http://127.0.0.1:8080>. Only your own machine can open this address, because there is no sign-in yet.
+
+- The database password is `FIXES_DATABASE_PASSWORD`, with the default `fixes`. Set it before the first start: PostgreSQL keeps the first password. The port of the database is not published.
+- `GET /healthz` answers when the server runs. `GET /readyz` answers 200 only when the database answers too.
+- When the database is not available at the start, the server stops, its log names the cause, and the container engine starts it again.
+
+To run the server without a container, build the interface (`npm ci && npm run build` in `web/`) and start `cargo run --locked` with these settings:
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `DATABASE_URL` | Address of PostgreSQL 18, for example `postgres://fixes@localhost/fixes` | none, required |
+| `PGPASSWORD` | Database password, when it is not in `DATABASE_URL` | none |
+| `FIXES_LISTEN` | IP address and port of the server | `127.0.0.1:8080` |
+| `FIXES_WEB_DIR` | Folder of the built interface | `web/build` |
+| `RUST_LOG` | Log level. `debug` and `trace` also show the logs of the libraries, which can contain private data | `info` |

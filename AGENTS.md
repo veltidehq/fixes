@@ -13,16 +13,17 @@ reason and the proof for each check.
 | `mise run check:<step>` | One step: `pins`, `workflows`, `structure`, `secrets`, `tasks`, `rust`, `web` |
 | `gh run view --log-failed` | Read a failed CI run |
 
-- The steps `rust` and `web` do nothing until Story 1.1 adds `Cargo.toml` and `web/package.json`.
-  They say `NOT RUN`. Never report that as passed.
+- Run Cargo and npm with the pinned tools: `mise x -- cargo ...`. `npm run format` in `web/` repairs the format.
 - `web/package.json` needs the scripts `lint`, `check`, `build` and `test:unit`.
 - **Container tests run only in CI.** Start the name of a Rust test with `container_` when it needs
   PostgreSQL, Docker or Kubernetes. Locally, say that these tests did not run.
 
 ## Layout
 
-The planned folders are `api/`, `schemas/signal/`, `wit/`, `server/src/<module>/`, `server/migrations/`,
-`plugins/`, `plugin-kit/`, `web/` and `deploy/`.
+- `server/`: the Rust server. `src/<module>/`, `migrations/`, and `tests/` for tests of the whole program.
+- `web/`: the SvelteKit interface. The server sends the static files of `web/build/`.
+- `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
+- Planned: `api/`, `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
 
 ## Code rules
 

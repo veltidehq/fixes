@@ -7,7 +7,7 @@ it works. Owner: Daniel decides, Vera (`bmad-agent-steward`) maintains.
 
 **building** (2026-12-23). The local loops and CI are proven, except the items in
 [Deferred](#deferred-with-the-event-that-ends-it). Open before `ready`: the readiness score, which has
-no result yet, and the proof of D3 with real code.
+no result yet, the Rust part of L1 (D3), and the first CI run of the jobs `codeql` and `containers` with code.
 
 Daniel starts the story loop before `ready` (S1).
 
@@ -67,33 +67,36 @@ Manual checks in the review of each story, because no reliable check exists yet:
 
 ## Feedback loops
 
-Times are from the first measurement on 2026-12-23, before any product code exists.
+Times are from 2026-12-23. The proofs with product code are from Story 1.1.
 
 | Loop | Mistake | Where the agent sees it | Proof |
 | --- | --- | --- | --- |
-| L1 | Type or lint error while editing | pi-lens, after each write | Seen in this session for TOML, JSON, YAML and TypeScript. Rust and Svelte: D3 |
+| L1 | Type or lint error while editing | pi-lens, after each write | Seen for TOML, JSON, YAML, TypeScript and Svelte (a planted type error in `+page.svelte` was refused at line 2). **Rust: not proven.** A planted type error gave no diagnostic, because the pinned toolchain has no `rust-analyzer` (D3) |
 | L2 | File in a forbidden folder | The write is refused with the reason | A write to `server/src/utils/probe.rs` was refused with R1 |
 | L3 | Forbidden module call, skipped test, lint switched off | `check:structure`, file and line | `checks.test.mjs` plants 12 mistakes and accepts the correct form. Below 1 s |
 | L4 | Floating version, unsafe workflow, secret | `check:pins`, `check:workflows`, `check:secrets` | `checks.test.mjs` plants 14 mistakes. During the build, the gate also found an unpinned `shellcheck`, and a test found that `if: false` was not refused. Both are repaired |
 | L5 | `unwrap` in Rust code | `check:rust`, clippy with file and line | Throwaway crate: failed in 1.1 s at `lib.rs:4`, passed after the repair |
 | L6 | Wrong Rust behaviour | `check:rust`, nextest with expected and actual value | Throwaway crate: `left: 1, right: 2` in 5.7 s, passed after the repair |
-| L7 | Wrong web code | `check:web` | **Not proven.** No web code yet (D3) |
-| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests: not proven before Story 1.1 |
+| L7 | Wrong web code | `check:web` | Planted in a copy of `web/`: a type error (`svelte-check`, file and line), an unused variable (ESLint, file and line) and an image from another address (Vitest, with the address). Each failed |
+| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests: `container_compose_starts_fixes` exists, but has not run yet |
 | L9 | A failed or skipped job that looks green | `ci-gate` | The same run: `ci-gate` failed because `check` failed. A skipped job was refused in a local test |
 
-The full gate takes 5 s today.
+The full gate took 55 s on 2026-12-23, with the Rust dependencies already built.
 
 ## Deferred, with the event that ends it
 
 | ID | Item | Trigger |
 | --- | --- | --- |
-| D1 | CodeQL job for Rust, TypeScript and Actions | Story 1.1. `check:workflows` fails when `Cargo.toml` exists without the job `codeql` |
 | D2 | Drift check for generated code | The first `generated/` folder |
-| D3 | Proof of L1 and L7 with real Rust and Svelte code | Story 1.1 |
+| D3 | Proof of L1 with Rust. The proof for Svelte and L7 is done | Daniel agrees to add the component `rust-analyzer` to `mise.toml` |
 | D4 | Renovate for the pinned versions. `renovate.json` is not useful before the app is installed for `veltidehq` | Daniel installs the app |
 | D5 | `SECURITY.md` and private vulnerability reports on GitHub | Before the first public release (Epic 9) |
 | D6 | Accessibility check, prompt-injection cases, hostile Plugin and isolation test in CI | The stories that build them |
 | D7 | Coverage measurement | A review finds untested logic two times |
+
+Done: **D1** in Story 1.1. The job `codeql` analyses Rust, TypeScript and Actions without an upload, because
+an upload needs a write permission. Its last step prints and fails on each result. The same analysis on
+this Mac (CodeQL 2.27.4) gave no result, and a planted result failed the step.
 
 ## Environment and threat model
 

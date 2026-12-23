@@ -1,0 +1,10 @@
+[workspace]
+members = ["server"]
+resolver = "3"
+
+# Full debug information makes `target/` several times larger; line tables are enough for a backtrace.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.release]
+strip = "debuginfo"
