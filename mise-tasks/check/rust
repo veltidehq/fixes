@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Gate step rust: format, clippy, dependency advisories and licences, tests without containers (R5, R8, R9)"
+set -euo pipefail
+cd "${1:-$(dirname "${BASH_SOURCE[0]}")/../..}"
+[ -f Cargo.toml ] || { echo "rust: NOT RUN, no Cargo.toml yet (Story 1.1 adds it)"; exit 0; }
+cargo fmt --all --check
+# The lints are here, so that a new crate cannot leave them out.
+cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::unwrap_used -D clippy::expect_used -D unsafe_code
+cargo deny --locked check
+cargo nextest run --workspace --locked

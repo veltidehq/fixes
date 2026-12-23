@@ -12,4 +12,4 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: the [PRD](_bmad-output/planning-artifacts/prds/prd-Fixes-2026-12-23/prd.md) is written. There is no code yet.
+Status: the plan for version 1 is written. There is no code yet.

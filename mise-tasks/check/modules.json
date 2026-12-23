@@ -1,0 +1,25 @@
+{
+	"calls": {
+		"access": ["secrets"],
+		"agent": ["secrets"],
+		"approvals": ["projects"],
+		"blobs": [],
+		"decision": [],
+		"egress": ["github", "secrets"],
+		"github": ["secrets"],
+		"httpapi": ["access", "approvals", "decision", "outcomes", "plugins", "problems", "projects", "runs"],
+		"intake": ["github", "plugins", "problems", "projects", "secrets"],
+		"outcomes": ["github", "plugins", "problems"],
+		"plugins": ["egress"],
+		"problems": ["approvals", "github", "projects", "runs"],
+		"projects": ["decision", "github", "plugins", "runtime", "secrets"],
+		"publish": ["github", "plugins"],
+		"redaction": [],
+		"runs": ["agent", "approvals", "decision", "github", "plugins", "projects", "publish", "verification"],
+		"runtime": ["secrets"],
+		"secrets": [],
+		"verification": ["runtime"]
+	},
+	"everyModule": ["blobs", "redaction", "access::audit"],
+	"crates": {"oi_kit_": "agent", "octocrab": "github", "bollard": "runtime", "kube": "runtime", "k8s_openapi": "runtime", "wasmtime": "plugins", "openidconnect": "access"}
+}

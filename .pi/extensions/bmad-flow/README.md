@@ -1,11 +1,31 @@
-# armoury-bmad-flow
+# fixes-bmad-flow
 
-A Pi extension that runs the stages of the Armoury story lifecycle
+A Pi extension that runs the stages of the Fixes story lifecycle
 (`_bmad/custom/story-lifecycle.md`) one after the other. Each stage runs in a new Pi session with
 the model for that stage.
 
-It is a fork of [`pi-bmad-flow`](https://www.npmjs.com/package/pi-bmad-flow) 0.1.6 (MIT,
-weblinkdrew). The change before the fork holds the unchanged copy, so `jj diff` shows the fork.
+It is a copy of `armoury-bmad-flow` (2026-12-23), which is a fork of
+[`pi-bmad-flow`](https://www.npmjs.com/package/pi-bmad-flow) 0.1.6 (MIT, weblinkdrew). The differences
+from Armoury: Portfolio owns the story status and the deferred work, and the loop records the
+standing plan approval there.
+
+## Unattended loop
+
+`"unattended": true` in `flow.json` is Daniel's standing approval (2026-12-23): the loop works while he
+is asleep. In a stage session of the loop, this section replaces each rule that says "only the user
+approves a plan", "ask the user" or "wait for the user". All other rules stay.
+
+- **Decisions:** at every checkpoint, menu, HALT or question, take the recommended option. If no option
+  is marked, take the first one. Record it in the spec Change Log as `Unattended: <decision and reason>`. Also call
+  `record_decision` when later work depends on it.
+- **Plan approval:** send the plan with `ask_daniel` (kind `approval`). The extension approves it at once
+  as the actor `bmad-loop`, so the Portfolio history shows that Daniel did not read it. An agent never
+  calls the web API of Portfolio itself.
+- **Risk:** when the epic says "decide at the plan" and the high-risk rule can cover the story, record `high`.
+- **Blockers:** send a real blocker, for example a missing credential, with `ask_daniel` (kind `blocker`).
+  Do all work that does not need the answer.
+- **Limits:** never skip a check, weaken a test, close a story on a red or missing result, override a
+  status, close an epic, move or push `main`, or push a tag.
 
 ## Install
 
@@ -22,7 +42,7 @@ repository root. Do not run `pi install` for this extension: the recipe launch r
 | `/bmad-next` | Shows the next stage, its model and its kickoff message. It starts nothing. |
 | `/bmad-status` | Shows or hides the loop panel while the loop is off. One line names the loop state, the next stage and the modules. |
 | `/bmad-stop` | Stops the loop. The current session continues. |
-| `/bmad-decisions <epic>` | Writes `epic-<n>-unattended-decisions.md`: every `Unattended:` decision and every open deferred entry of the epic. |
+| `/bmad-decisions <epic>` | Writes `epic-<n>-unattended-decisions.md`: every `Unattended:` decision in the specs of the epic. |
 
 ## What the UI shows
 
@@ -48,19 +68,20 @@ each epic whose stories are all `done`, unless the epic is `done` or its trace r
 | `in-progress`, `in-review` | `build` | `build` |
 | `done` | `close` | `review` (`bmad-code-review`) until `code_review: 'passed'`, then `test-review` (`bmad-testarch-test-review`) until `test_review: 'passed'`, then `close` |
 
-The `close` stage pushes the story, reads the `ci-gate` result (CodeQL included), and sets the
-story to `done` in sprint status and in Linear. A high-risk story also runs `mise run check:codeql`
-before the push. The push rules are in `_bmad/custom/jj-vcs.md` ("Pushing"), not in this extension.
+The `close` stage runs the project gate, pushes the story, reads the `ci-gate` result, records both in
+Portfolio, calls `close_story` and runs the `export` that writes `sprint-status.yaml`. The push rules are
+in `_bmad/custom/jj-vcs.md` ("Pushing"), not in this extension.
 
 The `trace` stage (`bmad-testarch-trace`) writes
 `_bmad-output/test-artifacts/traceability/epic-<n>-trace.md`. Before its kickoff, the loop writes
-`_bmad-output/implementation-artifacts/epic-<n>-unattended-decisions.md` (retro DD-2). The trace
-stage then does the epic end steps: one push of `develop`, a green `ci-gate`, and the `main` and tag
-commands for Daniel in the trace report. It sets `epic_end: 'complete'` last, and the loop continues
-with the next epic, also when the gate decision is FAIL. On a red `ci-gate` the stage stays open, so the
-loop stops after the continue messages.
+`_bmad-output/implementation-artifacts/epic-<n>-unattended-decisions.md`. The trace stage then does the
+epic end steps: one push of `develop`, a green `ci-gate`, and the `main` and tag commands for Daniel in
+the trace report. It sets `epic_end: 'complete'` last, and the loop continues with the next epic, also
+when the gate decision is FAIL. On a red `ci-gate` the stage stays open, so the loop stops after the
+continue messages.
 
 A story is high risk when `flow.json` lists its ID or its spec frontmatter has `risk: 'high'`.
+`flow.json` lists the stories with `**Risk:** high` in `epics.md`. Change the list when `epics.md` changes.
 
 ## When the loop continues and when it waits
 
@@ -90,7 +111,8 @@ The loop stops after `maxLaunchesPerStory` stage sessions for one story.
 ### Disk space
 
 Before each stage and before each tool call of a stage session, the loop reads the free disk space.
-Below `cleanBelowGiB` it runs `mise run clean`, which keeps only the latest build, and goes on. During a
+Below `cleanBelowGiB` it runs `mise run clean` and goes on. Fixes has no `clean` task yet, so that step
+frees no space until the task exists. During a
 stage it cleans at most one time in 30 minutes. If less than `stopBelowGiB` is free after the clean, the
 loop also deletes `target/debug`, so the next build is a full one. Only when that is not sufficient, the
 loop stops, and it aborts a stage that runs. The work stays in the working copy: free some space, then
@@ -107,7 +129,7 @@ The defaults are in `extensions/bmad-orchestrator/policy.ts`. Both models must b
 list of the `bmad` recipe. A `/skill:bmad-code-review`, `/skill:bmad-review` or
 `/skill:bmad-testarch-*` that you start by hand gets the review model too. Inside another skill's
 session, `_bmad/custom/bmad-review.toml` and the `bmad-testarch-*` overrides launch their subagents
-with the review model. The close stage ends with `mise run clean`, so only the latest build stays. For a personal override, write `.pi/bmad/model-policy.json` (not tracked):
+with the review model. For a personal override, write `.pi/bmad/model-policy.json` (not tracked):
 
 ```json
 { "presets": { "review": { "model": "anthropic/claude-fable-5-2", "thinking": "high", "fallback": "anthropic/claude-opus-5-6" } } }
@@ -131,7 +153,7 @@ own model again.
 | --- | --- |
 | `highRiskStories` | Story IDs that take the high-risk path. |
 | `maxLaunchesPerStory` | The maximum number of stage sessions for one story. |
-| `unattended` | `true`: each kickoff says "Unattended run" (story-lifecycle.md "Unattended loop"). The loop blocks `ask_user_question` and sends continue messages to a stage that waits. |
+| `unattended` | `true`: the rules of "Unattended loop" above apply. The loop approves plans, blocks questions and sends continue messages to a stage that waits. |
 | `maxNudgesPerStage` | The continue messages to one stage before the loop stops. |
 | `stopAtEpicEnd` | `true`: the loop stops when the next story is in another epic. `false`: it continues. |
 | `cleanBelowGiB` | The free disk space, in GiB, below which the loop cleans and goes on. `0` is off. |
@@ -150,5 +172,5 @@ The loop state is in `.pi/bmad/loop-state.json` (not tracked).
 
 ## Test
 
-`mise run check:test-tasks` runs `mise-tasks/check/bmad-flow*.test.mjs` (the loop, the models, the disk and the UI).
-`mise-tasks/check/bmad-flow-stubs.mjs` holds their shared project folder, stub Pi and stub context.
+Run `node --test .pi/extensions/bmad-flow/tests/*.test.mjs` in the repository root.
+`tests/bmad-flow-stubs.mjs` holds the shared project folder, stub Pi and stub context.

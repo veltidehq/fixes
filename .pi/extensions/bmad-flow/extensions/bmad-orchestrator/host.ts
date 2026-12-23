@@ -56,6 +56,16 @@ export interface RunMessage {
   errorMessage?: string;
 }
 
+export interface ToolEvent {
+  toolName: string;
+  input?: Record<string, unknown>;
+}
+
+export interface TextContent {
+  type: string;
+  text?: string;
+}
+
 export interface Pi {
   on(event: "input", handler: (event: InputEvent, ctx: Ctx) => Promise<{ action: "continue" }>): void;
   on(event: "session_start" | "session_shutdown" | "agent_start", handler: (event: unknown, ctx: Ctx) => Promise<void>): void;
@@ -63,7 +73,11 @@ export interface Pi {
   on(event: "agent_settled", handler: (event: { aborted?: boolean }, ctx: Ctx) => Promise<void>): void;
   on(
     event: "tool_call",
-    handler: (event: { toolName: string }, ctx: Ctx) => Promise<{ block: true; reason: string } | undefined>,
+    handler: (event: ToolEvent, ctx: Ctx) => Promise<{ block: true; reason: string } | undefined>,
+  ): void;
+  on(
+    event: "tool_result",
+    handler: (event: ToolEvent & { content: TextContent[]; isError: boolean }, ctx: Ctx) => Promise<{ content: TextContent[] } | undefined>,
   ): void;
   registerCommand(
     name: string,

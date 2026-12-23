@@ -155,7 +155,7 @@ export function registerBmadCommands(pi: Pi, cwd: string, panel: PanelState): vo
   });
 
   pi.registerCommand("bmad-decisions", {
-    description: "Write the unattended decisions and open deferred work of an epic to one report: /bmad-decisions <epic>",
+    description: "Write the unattended decisions of an epic to one report: /bmad-decisions <epic>",
     handler: async (args, ctx) => {
       const next = readNextStep(cwd, ctx);
       if (!next) return;

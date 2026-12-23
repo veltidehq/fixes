@@ -1,0 +1,129 @@
+# Agent readiness: Fixes
+
+How a coding agent finds its own mistakes here: which check runs, what it catches and how we know that
+it works. Owner: Daniel decides, Vera (`bmad-agent-steward`) maintains.
+
+## Status
+
+**building** (2026-12-23). The local loops are proven. To become `ready`:
+
+1. CI is proven on a pushed `develop`: one red run and one green run (L8, L9).
+2. The readiness score is 8/10 or more, or Daniel accepts the gap. See [Score](#score).
+
+Stories may start before that only if Daniel says so.
+
+## Decisions
+
+Agreed with Daniel on 2026-12-23. The base is the setup of Armoury, reduced to what Fixes needs.
+
+| ID | Decision |
+| --- | --- |
+| A1 | Agents work directly on Daniel's Mac, with mise. This is **not sandboxed**. A devcontainer was offered and declined |
+| A2 | The broad GitHub token in agent sessions is an accepted risk until 2027-02-06. Then replace it with a token for this repository only |
+| A3 | GitHub Actions on GitHub-hosted runners, with mise tasks as the one place for the logic. No Dagger |
+| A4 | Tests that need a container run only in CI. A story pushes one time, at its close, so such a failure shows late. If it hurts, start a local Podman machine |
+| A5 | The planning documents stay private in `_bmad-output/`, outside this public repository. **They have no backup until Daniel chooses a place** |
+| A6 | `main` needs a green `ci-gate`. Only Daniel moves `main` |
+
+## Principles
+
+| ID | Principle | Weight |
+| --- | --- | --- |
+| P1 | Code that changes together stays together; modules call each other only as the architecture permits | critical |
+| P2 | Security and supply chain | critical |
+| P3 | Type safety | critical |
+| P4 | Tests that can fail | important |
+| P5 | Delivery speed | important |
+| P6 | Documentation | lightweight |
+
+Conflict between speed and complete checks: the local gate has everything that needs no container and
+must stay below 5 minutes. Slow steps move to CI. They are not removed.
+
+## Rules and their enforcement
+
+`gate` means `mise run check`, which CI also runs. `edit` means that Pi refuses the write.
+
+| Rule | For | Text | Enforced by |
+| --- | --- | --- | --- |
+| R1 | P1 | No `utils/`, `helpers/`, `common/`; a file has 500 lines or less | edit (folders); gate `structure` |
+| R2 | P1 | No global state; `anyhow` only in `main.rs` | gate `structure` |
+| R3 | P1 | Only the module calls and crate owners in `mise-tasks/check/modules.json` | gate `structure` |
+| R4 | P3 | No manual change in a `generated/` folder | edit. A drift check comes with the first generated code (D2) |
+| R5 | P3 | No warnings, `unwrap`, `expect` or `unsafe` outside tests; no lint switched off | gate `rust`, `web`, `structure` |
+| R6 | P2 | Exact versions and committed lockfiles | gate `pins` |
+| R7 | P2 | No secret in the repository | gate `secrets`; GitHub push protection |
+| R8 | P2 | No known vulnerable, unlicensed or unsigned dependency | gate `rust` (cargo-deny), `web` (npm signatures) |
+| R9 | P4 | Tests pass; none is skipped, ignored or focused | gate `rust`, `web`, `structure` |
+| R10 | P4 | Container tests run in CI and cannot be empty once there is Rust code | CI job `containers` |
+| R11 | P2 | Workflows are read-only, hide no failure and give no secret to a fork; `ci-gate` needs every job | gate `workflows` |
+| R12 | P6 | `AGENTS.md` is the only context file for agents | edit |
+| R13 | P4 | No merge to `main` without a green `ci-gate` | GitHub ruleset "main: require ci-gate", no bypass |
+
+Manual checks in the review of each story, because no reliable check exists yet:
+
+- **M1:** wiring only in `main.rs`; a trait only for a second implementation or an agreed boundary.
+- **M2:** no credential, Signal text or prompt in a log.
+- **M3:** each acceptance criterion has a test that can fail.
+- **M4:** the container tests that a story needs really ran in its CI run.
+
+## Feedback loops
+
+Times are from the first measurement on 2026-12-23, before any product code exists.
+
+| Loop | Mistake | Where the agent sees it | Proof |
+| --- | --- | --- | --- |
+| L1 | Type or lint error while editing | pi-lens, after each write | Seen in this session for TOML, JSON, YAML and TypeScript. Rust and Svelte: D3 |
+| L2 | File in a forbidden folder | The write is refused with the reason | A write to `server/src/utils/probe.rs` was refused with R1 |
+| L3 | Forbidden module call, skipped test, lint switched off | `check:structure`, file and line | `checks.test.mjs` plants 12 mistakes and accepts the correct form. Below 1 s |
+| L4 | Floating version, unsafe workflow, secret | `check:pins`, `check:workflows`, `check:secrets` | `checks.test.mjs` plants 14 mistakes. During the build, the gate also found an unpinned `shellcheck`, and a test found that `if: false` was not refused. Both are repaired |
+| L5 | `unwrap` in Rust code | `check:rust`, clippy with file and line | Throwaway crate: failed in 1.1 s at `lib.rs:4`, passed after the repair |
+| L6 | Wrong Rust behaviour | `check:rust`, nextest with expected and actual value | Throwaway crate: `left: 1, right: 2` in 5.7 s, passed after the repair |
+| L7 | Wrong web code | `check:web` | **Not proven.** No web code yet (D3) |
+| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | **Not proven.** Needs a push |
+| L9 | A failed or skipped job that looks green | `ci-gate` | The condition refuses a skipped job locally. **Not proven in CI** |
+
+The full gate takes 5 s today.
+
+## Deferred, with the event that ends it
+
+| ID | Item | Trigger |
+| --- | --- | --- |
+| D1 | CodeQL job for Rust, TypeScript and Actions | Story 1.1. `check:workflows` fails when `Cargo.toml` exists without the job `codeql` |
+| D2 | Drift check for generated code | The first `generated/` folder |
+| D3 | Proof of L1 and L7 with real Rust and Svelte code | Story 1.1 |
+| D4 | Renovate for the pinned versions. `renovate.json` is not useful before the app is installed for `veltidehq` | Daniel installs the app |
+| D5 | `SECURITY.md` and private vulnerability reports on GitHub | Before the first public release (Epic 9) |
+| D6 | Accessibility check, prompt-injection cases, hostile Plugin and isolation test in CI | The stories that build them |
+| D7 | Coverage measurement | A review finds untested logic two times |
+
+## Environment and threat model
+
+- **Boundary:** none. An agent has all rights of Daniel's macOS user: files, SSH keys, the GitHub token
+  and each Kubernetes context.
+- **Rules that limit it, all of them soft:** jj only, no push of `main`, a push of `develop` only at a
+  story close, and no production credential on this machine.
+- **Network:** not limited.
+- **Pull requests from outside:** each run needs an approval. Workflows have a read-only token, no
+  secrets and only GitHub-hosted runners.
+- **Setup from nothing:** `mise install`, then `mise run check`.
+
+## Agent surface
+
+| Part | Where |
+| --- | --- |
+| Context | `AGENTS.md`, `project-context.md` |
+| Refused writes | `.pi/extensions/readiness-enforce.ts` with `.pi/readiness.rules.json` |
+| Diagnostics while editing | pi-lens, in `.pi/settings.json` and `.pi-recipe` |
+| CI results | `gh`. An MCP server for this would add nothing |
+| Methods | `.agents/skills/` (BMAD, Test Architect, steward) |
+
+## Score
+
+Command: `npx @danielboothcloud/agent-readiness@0.3.2 . --format json`. The score shows missing
+subjects. It does not prove a loop, so it is not a CI job (Armoury removed its job on 2026-12-03).
+
+Result: see [Steward decisions](#steward-decisions).
+
+## Steward decisions
+
+None yet.

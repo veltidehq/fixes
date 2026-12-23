@@ -44,12 +44,8 @@ test('the router picks the lifecycle stage and its skill from the sprint status 
 		assert.ok(step.prompt.startsWith(prompt), `${stage}: ${step.prompt}`);
 	}
 	const close = next(project(t, { stories: { [NORMAL]: 'review' }, specs: { [NORMAL]: { status: 'done' } } }));
-	assert.match(close.prompt, /^1\. .*run `mise run e2e` against it .*readyz/m, 'the close stage checks the dev deployment before the push');
-	assert.match(close.prompt, /^5\. Run `mise run clean`/m, 'the close stage keeps only the latest build');
-	assert.match(close.prompt, /`ci-gate` includes CodeQL/);
-	assert.doesNotMatch(close.prompt, /check:codeql/, 'a normal story relies on CI for CodeQL');
-	const riskyClose = next(project(t, { stories: { [RISKY]: 'review' }, specs: { [RISKY]: { status: 'done', code_review: 'passed', test_review: 'passed' } }, atdd: [RISKY] }));
-	assert.match(riskyClose.prompt, /high risk: also run `mise run check:codeql` .* before the push/);
+	assert.match(close.prompt, /call `close_story`, then run the `export`/, 'Portfolio owns the status');
+	assert.doesNotMatch(close.prompt, /Linear|deferred-work\.md|codeql/i, 'no Armoury step is left');
 	const finished = project(t, { stories: { [NORMAL]: 'done' } });
 	assert.equal(next(finished).stage, 'trace', 'the last epic still gets its trace');
 	write(finished, '_bmad-output/test-artifacts/traceability/epic-1-trace.md', '# Trace\n');
@@ -236,7 +232,8 @@ test('an unattended loop blocks questions, sends continue messages, and stops at
 	const notes = [];
 
 	await pi.commands['bmad-loop']('', stubCtx('main', { nextFile: 'stage-1', kickoffs }));
-	assert.match(kickoffs[0][0], /Unattended run: follow _bmad\/custom\/story-lifecycle\.md \("Unattended loop"\)/);
+	assert.match(kickoffs[0][0], /Unattended run: follow \.pi\/extensions\/bmad-flow\/README\.md \("Unattended loop"\)/);
+	assert.match(kickoffs[0][0], /Record each such decision in the spec Change Log as `Unattended: .*`record_decision`/);
 
 	await pi.handlers.input({ source: 'extension', text: kickoffs[0][0] }, stubCtx('stage-1'));
 
@@ -311,22 +308,12 @@ test('the epic trace runs after the last story of an epic, writes the decision r
 	assert.equal(next(closed).story.key, later);
 });
 
-test('the decision report lists the unattended decisions and the open deferred entries of one epic', (t) => {
+test('the decision report lists the unattended decisions of one epic', (t) => {
 	const root = project(t, { stories: { [RISKY]: 'done', '2-1-ledger': 'backlog' } });
 	write(root, `${SPEC_DIR}/spec-${RISKY}.md`, "---\ntitle: 'Story 1.3: Sign in'\nstatus: 'done'\n---\n\n- 2026-12-04 -- Unattended: kept the full spec.\n| 6 | Rotation | medium | defer | Real. Unattended: deferred | x |\n");
-	write(root, `${SPEC_DIR}/deferred-work.md`, [
-		'# Deferred work', '',
-		'## DW-01: Open from 1.3', '', '- Status: open', '- Owner: AI-5', '- Source: Story 1.3, code review (2026-12-04)', '- Severity: medium', '',
-		'## DW-02: Resolved from 1.3', '', '- Status: resolved', '- Owner: Story 1.3', '- Source: Story 1.3, Build review (2026-12-04)', '- Severity: low', '',
-		'## DW-03: Open from 2.1', '', '- Status: open', '- Owner: Story 2.2', '- Source: Story 2.1, closure (2026-12-05)', '- Severity: low', '',
-	].join('\n'));
-	const config = loadFlowConfig(root);
-	const report = buildDecisionReport(root, '1', detectStoryStates(root, config), new Date('2026-12-04T12:00:00Z'));
-	assert.match(report, /^# Epic 1: unattended decisions and open deferred work$/m);
-	assert.match(report, /on 2026-12-04/);
+	const report = buildDecisionReport(root, '1', detectStoryStates(root, loadFlowConfig(root)), new Date('2026-12-04T12:00:00Z'));
+	assert.match(report, /^# Epic 1: unattended decisions$/m);
 	assert.match(report, /^- 2026-12-04 -- Unattended: kept the full spec\.$/m);
 	assert.match(report, /^- 6 · Rotation · medium · defer · Real\. Unattended: deferred · x$/m, 'a triage row becomes one line');
-	assert.match(report, /^\| DW-01 \| medium \| AI-5 \| Open from 1\.3 \|$/m);
-	assert.doesNotMatch(report, /DW-02|DW-03/, 'only open entries from this epic');
-	assert.match(report, /Totals: 2 unattended decisions; 1 open deferred entries; 1 stories in the epic\./);
+	assert.match(report, /Totals: 2 unattended decisions; 1 stories in the epic\./);
 });

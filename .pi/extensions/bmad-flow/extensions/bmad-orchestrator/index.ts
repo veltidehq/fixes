@@ -1,6 +1,7 @@
 // BMAD stage loop for Pi: runs each stage of _bmad/custom/story-lifecycle.md in its own session and model.
 // Fork of pi-bmad-flow 0.1.6 (MIT); see ../../README.md for what changed.
 import process from "node:process";
+import { approvePlans } from "./approval.ts";
 import { readNextStep, registerBmadCommands, showLoop } from "./commands.ts";
 import { loadFlowConfig } from "./detector.ts";
 import { detectBmadInstall } from "./detector.ts";
@@ -16,6 +17,7 @@ import { type PanelState, clearBmadUi } from "./ui.ts";
 // A review or TestArch skill that the user starts by hand gets the review model, as in the loop.
 const MANUAL_REVIEW = /^\/skill:bmad-(?:code-review|review|testarch-[a-z-]+)\b/;
 const QUESTION_TOOL = /ask_user/i;
+const REQUEST_TOOL = /^mcp__portfolio__ask_daniel$/;
 const NUDGE = `${UNATTENDED} Do not wait for an answer: take the recommended option now, record it in the spec Change Log, and continue this stage until it is complete.`;
 
 /** The error of the last assistant message of a run, or undefined when it did not fail. */
@@ -47,6 +49,22 @@ export default function bmadOrchestrator(pi: Pi): void {
   let lastError: string | undefined;
   const cleanTimer = { nextAt: 0 };
   let reminder: ReturnType<typeof setTimeout> | undefined;
+
+  /** Gives the standing approval to the plan of the running story. Returns what the agent must know. */
+  const approveStage = async (ctx: Ctx): Promise<string | undefined> => {
+    const story = readLoopState(cwd).storyKey?.match(/^(\d+)-(\d+)-/);
+    if (!story) return undefined;
+    try {
+      const ids = await approvePlans(cwd, `${story[1]}.${story[2]}`);
+      if (ids.length === 0) return undefined;
+      ctx.ui.notify(`BMAD loop: approved the plan of story ${story[1]}.${story[2]} (request ${ids.join(", ")}).`, "info");
+      return `The unattended loop approved the plan (request ${ids.join(", ")}). Run the Portfolio export, then continue this stage.`;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      ctx.ui.notify(`BMAD loop: the plan approval failed: ${reason}`, "warning");
+      return `The unattended loop could not approve the plan: ${reason}. It tries again when this turn ends.`;
+    }
+  };
 
   const cancelReminder = async () => clearTimeout(reminder);
   const scheduleReminder = (sessionFile: string | undefined) => {
@@ -92,8 +110,15 @@ export default function bmadOrchestrator(pi: Pi): void {
       return { block: true, reason: `The BMAD loop stopped: ${low}` };
     }
     // Daniel is asleep: a question would stall the loop until morning.
-    if (!config.unattended || !QUESTION_TOOL.test(event.toolName)) return undefined;
+    const question = QUESTION_TOOL.test(event.toolName) || (REQUEST_TOOL.test(event.toolName) && event.input?.kind === "question");
+    if (!config.unattended || !question) return undefined;
     return { block: true, reason: `${UNATTENDED} Do not ask: take the recommended option, record it in the spec Change Log, and continue.` };
+  });
+
+  pi.on("tool_result", async (event, ctx) => {
+    if (event.isError || !REQUEST_TOOL.test(event.toolName) || event.input?.kind !== "approval" || !stageConfig(cwd, ctx)?.unattended) return undefined;
+    const text = await approveStage(ctx);
+    return text ? { content: [...event.content, { type: "text", text }] } : undefined;
   });
 
   pi.on("session_start", async (_event, ctx) => {
@@ -185,7 +210,8 @@ export default function bmadOrchestrator(pi: Pi): void {
       }
       writeLoopState(cwd, { ...loop, nudges });
       showLoop(ctx, cwd, panel, next);
-      pi.sendUserMessage(NUDGE);
+      const approval = await approveStage(ctx);
+      pi.sendUserMessage(approval ? `${approval} ${NUDGE}` : NUDGE);
       return;
     }
     pi.sendUserMessage("/bmad-loop", { expandPromptTemplates: true });
