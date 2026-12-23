@@ -1,11 +1,15 @@
 # Fixes
 
-Any signal in, verified fix out. Turns production errors, GitHub issues and service-desk tickets into a failing test that reproduces the problem, then a verified PR.
+Turns production errors, metric alerts and GitHub issues into a diagnosis and, where your rules permit it, a pull request that shows its proof.
 
-- Reproducing the bug before fixing it is a core part of the product.
-- Also removes dead code and stale feature flags when telemetry shows that they are unused.
-- Fixes removes the cause permanently. Incidents handles the live response and hands over the cause.
+- **Proof first.** Fixes tries to reproduce the bug before it fixes it. Every pull request says whether the fix is verified, what was checked and how confident Fixes is.
+- **Your rules.** You decide when Fixes opens a pull request, opens a draft, waits for approval or gives a diagnosis only. You can turn reproduction off.
+- **Runs anywhere.** Fixes needs a place to run code, such as Docker or Kubernetes, only for reproduction.
+- **Every source is a plugin.** Planned for version 1: GitHub issues, Sentry, GlitchTip, Prometheus Alertmanager, Grafana and Datadog.
+- **Free.** All of self-hosted Fixes uses Apache 2.0, including SSO, roles and audit export.
 
-**Open question:** how does the free version reproduce and verify without Environments?
+Fixes removes the cause permanently. Incidents handles the live response and hands over the cause.
 
-Status: not started.
+**Later:** service-desk tickets, and removal of dead code and stale feature flags.
+
+Status: the [PRD](_bmad-output/planning-artifacts/prds/prd-Fixes-2026-12-23/prd.md) is written. There is no code yet.
