@@ -1,0 +1,41 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import type { PeoplePage, Person } from '#lib/api/client.js';
+	import { text } from '#lib/text.js';
+	import PeoplePageLink from './PeoplePageLink.svelte';
+	import PersonRow from './PersonRow.svelte';
+
+	interface Props {
+		list: PeoplePage;
+		isFirstPage: boolean;
+		/** Gets one sentence about a role change that is done. */
+		onchange: (news: string) => void;
+	}
+	let { list, isFirstPage, onchange }: Props = $props();
+	// A new answer makes a new list, so only a role change in this page changes the rows.
+	let people = $state.raw(untrack(() => list.people));
+	// Admins come first, so the first page shows whether there is a second one. The server decides.
+	const hasOneAdmin = $derived(isFirstPage && people.filter((one) => one.is_admin).length === 1);
+
+	function show(changed: Person) {
+		people = people.map((one) => (one.id === changed.id ? changed : one));
+		const { given, taken } = text.access.role;
+		onchange((changed.is_admin ? given : taken)(changed.name));
+	}
+</script>
+
+<ul class="border-b border-rule">
+	{#each people as person (person.id)}
+		<PersonRow {person} canChange={!(person.is_admin && hasOneAdmin)} onchange={show} />
+	{/each}
+</ul>
+{#if !isFirstPage || list.next_cursor !== null}
+	<nav aria-label={text.access.people.pages} class="mt-5 flex flex-wrap gap-x-6 gap-y-3">
+		{#if !isFirstPage}
+			<PeoplePageLink cursor={null} />
+		{/if}
+		{#if list.next_cursor !== null}
+			<PeoplePageLink cursor={list.next_cursor} />
+		{/if}
+	</nav>
+{/if}

@@ -110,6 +110,8 @@ mod tests {
             ("http://127.0.0.1.example", false),
             ("http://localhost.example", false),
             ("http://10.0.0.1", false),
+            ("http://[2001:db8::1]", false),
+            ("http://notlocalhost", false),
             ("ftp://127.0.0.1", false),
         ] {
             assert_eq!(

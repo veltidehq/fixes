@@ -9,6 +9,7 @@ const paths = [
 	'/outcomes',
 	'/settings',
 	'/settings/personal',
+	'/settings/access',
 	'/nothing-here'
 ];
 const windows = [
@@ -45,14 +46,14 @@ for (const theme of ['light', 'dark']) {
 			await page.goto('/settings/personal');
 			await expect(page.getByRole('alert')).toBeVisible();
 			const names: string[] = [];
-			for (let step = 0; step < 11; step += 1) {
+			for (let step = 0; step < 12; step += 1) {
 				await page.keyboard.press('Tab');
-				const focus = await describeFocus(page);
-				if (!focus) break;
-				expect(focus.contrast, `focus ring of ${focus.name}`).toBeGreaterThanOrEqual(3);
-				names.push(focus.name);
+				const name = await nameOfVisibleFocus(page);
+				if (!name) break;
+				names.push(name);
 			}
-			const fromList = name === '320px' ? 'Back to Settings' : 'Personal Theme';
+			const list = ['Access People and sign-in', 'Personal Theme'];
+			const fromList = name === '320px' ? ['Back to Settings'] : list;
 			expect(names).toEqual([
 				'Skip to the content',
 				'Home',
@@ -62,7 +63,7 @@ for (const theme of ['light', 'dark']) {
 				'Settings',
 				'AL Ada Lovelace Admin',
 				'Try again',
-				fromList,
+				...fromList,
 				theme === 'dark' ? 'Dark' : 'Light'
 			]);
 		});
@@ -99,18 +100,10 @@ for (const theme of ['light', 'dark']) {
 				await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
 				await expect(page).toHaveTitle(`${title} · Fixes`);
 				await expectNoFailure(page, title);
-				const [content, visible] = await page.evaluate(() => {
-					const root = document.documentElement;
-					return [root.scrollWidth, root.clientWidth];
-				});
-				expect(content, title).toBeLessThanOrEqual(visible ?? 0);
+				await expectNoSideScroll(page, title);
 				if (answer === answers.notSetUp) continue;
 				await page.keyboard.press('Tab');
-				expect((await describeFocus(page))?.name).toMatch(/^(Sign in|Try again)$/);
-				// The colour of the ring changes for some moments, as each colour of a button does.
-				await expect
-					.poll(async () => (await describeFocus(page))?.contrast)
-					.toBeGreaterThanOrEqual(3);
+				expect(await nameOfVisibleFocus(page)).toMatch(/^(Sign in|Try again)$/);
 			}
 		});
 
@@ -123,7 +116,7 @@ for (const theme of ['light', 'dark']) {
 			await page.keyboard.press('Enter');
 			await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
 			await expectNoFailure(page, 'user menu');
-			expect((await describeFocus(page))?.contrast).toBeGreaterThanOrEqual(3);
+			await nameOfVisibleFocus(page);
 			await page.keyboard.press('Escape');
 			await expect(page.getByRole('menu')).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Grace' })).toBeFocused();
@@ -131,19 +124,71 @@ for (const theme of ['light', 'dark']) {
 	}
 }
 
+for (const theme of ['light', 'dark']) {
+	for (const { name, ...size } of windows) {
+		test(`WCAG 2.1 AA: the panel Access, ${theme}, ${name}`, async ({ page, server }) => {
+			await page.setViewportSize(size);
+			await page.addInitScript((value) => localStorage.setItem('fixes-theme', value), theme);
+			const long = {
+				...people.withoutRole,
+				name: `Grace ${'Brewster-Murray-'.repeat(6)}Hopper`,
+				email: `${'grace.brewster.murray.'.repeat(5)}hopper@example.com`,
+				is_admin: true
+			};
+			server.everyone = [people.admin, long];
+			server.changeAnswer = answers.lastAdmin;
+			await page.goto('/settings/access');
+			const row = page.getByRole('listitem').filter({ hasText: 'Hopper' });
+			await expect(row).toBeVisible();
+			await expect(page.getByText('https://accounts.example')).toBeVisible();
+			await expectNoFailure(page, 'people');
+			await expectNoSideScroll(page, 'people');
+
+			await page.getByRole('button', { name: 'Remove Admin (Ada Lovelace)' }).focus();
+			await page.keyboard.press('Tab');
+			expect(await nameOfVisibleFocus(page)).toBe(`Remove Admin (${long.name})`);
+			await page.keyboard.press('Enter');
+			await expect(row.getByRole('button', { name: 'Confirm' })).toBeFocused();
+			expect(await nameOfVisibleFocus(page)).toBe(`Confirm (${long.name})`);
+			await page.keyboard.press('Enter');
+			await expect(row.getByRole('alert')).toBeVisible();
+			await expect(row.getByRole('button', { name: 'Confirm' })).toBeFocused();
+			await page.keyboard.press('Tab');
+			expect(await nameOfVisibleFocus(page)).toBe(`Cancel (${long.name})`);
+			await expectNoFailure(page, 'confirmation with an alert');
+			await expectNoSideScroll(page, 'confirmation with an alert');
+
+			server.peopleAnswer = answers.invalidRequest;
+			server.settingsAnswer = answers.proxyPage;
+			await page.goto('/settings/access?cursor=x');
+			await expect(page.getByRole('alert')).toHaveCount(2);
+			await expectNoFailure(page, 'no data');
+			await expectNoSideScroll(page, 'no data');
+			await page.getByRole('main').getByRole('button', { name: 'Try again' }).focus();
+			await nameOfVisibleFocus(page);
+			await page.keyboard.press('Tab');
+			expect(await nameOfVisibleFocus(page)).toBe('First page');
+
+			server.peopleAnswer = answers.silence;
+			await page.goto('/settings/access');
+			await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+			await expectNoFailure(page, 'loading');
+			await expectNoSideScroll(page, 'loading');
+		});
+	}
+}
+
 test('the focus is visible on a list row and on the link of the error page', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 640 });
 	for (const [path, name] of [
-		['/settings', 'Personal'],
+		['/settings', 'Access'],
 		['/nothing-here', 'Go to Home']
 	] as const) {
 		await page.goto(path);
 		await expect(page.getByRole('main').getByRole('link', { name })).toBeVisible();
 		await page.getByRole('main').focus();
 		await page.keyboard.press('Tab');
-		const focus = await describeFocus(page);
-		expect(focus?.name).toContain(name);
-		expect(focus?.contrast).toBeGreaterThanOrEqual(3);
+		expect(await nameOfVisibleFocus(page)).toContain(name);
 	}
 });
 
@@ -154,7 +199,7 @@ test('the skip link moves the focus past the sidebar', async ({ page }) => {
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('main')).toBeFocused();
 	await page.keyboard.press('Tab');
-	await expect(page.getByRole('link', { name: 'Personal' })).toBeFocused();
+	await expect(page.getByRole('link', { name: 'Access' })).toBeFocused();
 });
 
 async function expectNoFailure(page: Page, state: string) {
@@ -163,6 +208,24 @@ async function expectNoFailure(page: Page, state: string) {
 		.analyze();
 	expect(violations, state).toEqual([]);
 	expect(passes.map((rule) => rule.id)).toContain('color-contrast');
+}
+
+async function expectNoSideScroll(page: Page, state: string) {
+	const [content, visible] = await page.evaluate(() => {
+		const root = document.documentElement;
+		return [root.scrollWidth, root.clientWidth];
+	});
+	expect(content, state).toBeLessThanOrEqual(visible ?? 0);
+}
+
+/** The name of the focused element. Fails when its ring is not visible. */
+async function nameOfVisibleFocus(page: Page) {
+	const focused = await describeFocus(page);
+	if (!focused) return undefined;
+	// The colour of the ring changes for some moments, as each colour of a button does.
+	const contrast = async () => (await describeFocus(page))?.contrast;
+	await expect.poll(contrast, `focus ring of ${focused.name}`).toBeGreaterThanOrEqual(3);
+	return focused.name;
 }
 
 /** The name of the focused element, and the contrast of its ring with the colour that the ring is on. */

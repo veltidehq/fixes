@@ -162,13 +162,14 @@ impl Fixes {
     async fn wait_until_ready(&mut self) -> TestResult {
         let begin = Instant::now();
         loop {
-            if let Ok(answer) = self.browser().get("/readyz").await
-                && answer.status == 200
-            {
-                return Ok(());
-            }
+            let is_ready =
+                matches!(self.browser().get("/readyz").await, Ok(answer) if answer.status == 200);
+            // First, because after a port collision the program of another test answers.
             if let Some(status) = self.program.try_wait()? {
                 return Err(format!("the program stopped at the start: {status}").into());
+            }
+            if is_ready {
+                return Ok(());
             }
             if begin.elapsed() > START_LIMIT {
                 return Err("the program is not ready in time".into());

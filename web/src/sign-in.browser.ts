@@ -36,6 +36,7 @@ test('without a session, the first load shows only the sign-in page', async ({ p
 	await expect(shell(page)).toHaveCount(0);
 	await expect(title(page, 'Projects')).toHaveCount(0);
 	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
+	await expect(page.getByText(SIGNED_OUT)).toHaveCount(0);
 
 	await signIn(page).click();
 	await expect(title(page, 'Projects')).toBeVisible();
@@ -53,6 +54,7 @@ test('a person without a role sees no Project and reads why', async ({ page, ser
 	await expect(page.getByText(NO_ROLE)).toBeVisible();
 	await expect(page.getByText('There are no Projects yet.')).toHaveCount(0);
 
+	await expect(page.getByRole('button', { name: 'Grace Hopper' })).toContainText('No role');
 	await openUserMenu(page, 'Grace Hopper');
 	await expect(page.getByRole('menu')).toContainText('No role');
 });
@@ -119,10 +121,11 @@ test('a session that ended asks for sign-in, then returns to the same page', asy
 	server
 }) => {
 	await page.goto(LONG_ADDRESS);
-	await shell(page).getByRole('link', { name: 'Problems' }).click();
-	await expect(title(page, 'Problems')).toBeVisible();
+	await expect(title(page, 'Outcomes')).toBeVisible();
 	// The question of this page change must still get the person.
-	await expect.poll(() => server.sessionAsked).toBe(2);
+	await afterTheAnswer(page, () => shell(page).getByRole('link', { name: 'Problems' }).click());
+	await expect(title(page, 'Problems')).toBeVisible();
+	expect(server.sessionAsked).toBe(2);
 
 	server.person = undefined;
 	await page.goBack();
@@ -177,7 +180,8 @@ test('after a sign-out, a page change keeps the sentence and changes the page to
 const failedSignOuts = [
 	{ name: 'without an answer in 5 s', answer: answers.silence },
 	{ name: 'without a connection', answer: answers.networkError },
-	{ name: 'that the server refuses', answer: answers.databaseDown }
+	{ name: 'that the server refuses', answer: answers.databaseDown },
+	{ name: 'that another program answers', answer: answers.otherProgram }
 ];
 
 for (const { name, answer } of failedSignOuts) {
@@ -217,7 +221,8 @@ test('an install without sign-in says so and offers no sign-in', async ({ page, 
 
 test('after somebody sets up sign-in, a page change offers it', async ({ page, server }) => {
 	await page.goto('/problems');
-	await shell(page).getByRole('link', { name: 'Projects' }).click();
+	await expect(title(page, 'Problems')).toBeVisible();
+	await afterTheAnswer(page, () => shell(page).getByRole('link', { name: 'Projects' }).click());
 	await expect(title(page, 'Projects')).toBeVisible();
 	server.sessionAnswer = answers.notSetUp;
 	await page.goBack();
@@ -245,7 +250,7 @@ test('Sign out of a session that already ended leads to the sign-in page', async
 	server.person = undefined;
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(signIn(page)).toBeVisible();
-	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(page.getByText(SIGNED_OUT)).toBeVisible();
 });
 
 test('an answer from before the sign-out does not open the page again', async ({
@@ -275,9 +280,11 @@ test('no answer about the session in 5 s shows the shell with the band', async (
 	page,
 	server
 }) => {
-	server.sessionAnswer = answers.silence;
-	// From before the question, so that a slow machine cannot make the time too short.
-	const start = Date.now();
+	let start = Infinity;
+	server.sessionAnswer = () => {
+		start = Date.now();
+		return answers.silence();
+	};
 	await page.goto('/problems');
 	await expect.poll(() => server.sessionAsked).toBe(1);
 	await expect(page.getByRole('alert')).toHaveText("Fixes can't be reached.", { timeout: 6500 });
@@ -330,6 +337,11 @@ const away = [
 	{
 		name: 'JSON of another program',
 		answer: answers.otherProgram,
+		sentence: "Fixes can't be reached."
+	},
+	{
+		name: 'a person without a name',
+		answer: answers.personWithoutName,
 		sentence: "Fixes can't be reached."
 	},
 	{
@@ -403,4 +415,26 @@ test('a server that is away does not take an open page away', async ({ page, ser
 	await afterTheAnswer(page, () => shell(page).getByRole('link', { name: 'Outcomes' }).click());
 	await expect(title(page, 'Outcomes')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+});
+
+test('the page does not ask about the session in the background, but Try again does', async ({
+	page,
+	server
+}) => {
+	await page.clock.install();
+	await page.goto('/problems');
+	const menu = page.getByRole('button', { name: 'Ada Lovelace' });
+	await expect(menu).toContainText('Admin');
+	server.person = { ...people.admin, is_admin: false };
+	server.answer = answers.networkError;
+	for (const asked of [2, 3]) {
+		await page.clock.fastForward(30_000);
+		await expect.poll(() => server.asked).toBe(asked);
+	}
+	await expect(page.getByRole('alert')).toBeVisible();
+	expect(server.sessionAsked).toBe(1);
+	server.answer = answers.ready;
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(menu).toContainText('No role');
+	expect(server.sessionAsked).toBe(2);
 });

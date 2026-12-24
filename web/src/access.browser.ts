@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
-import { type PeoplePage, answers, expect, people, signInSettings, test } from './built-interface';
+import { type Answer, answers, expect, people, signInSettings, test } from './built-interface';
+import type { PeoplePage } from './lib/api/client';
 
 const NOT_FOUND = 'This page does not exist.';
 const LAST_ADMIN = 'Fixes needs one Admin who can sign in. Make another person Admin first.';
@@ -85,6 +86,9 @@ test('the Admin sees each person with the role, and the sign-in settings without
 	for (const name of ['issuer', 'client_id', 'redirect_url', 'first_admin'] as const) {
 		await expect(setting(page, name)).toBeVisible();
 	}
+	await expect(panel(page)).toContainText('change its setting in the configuration of the install');
+	const names = ['OIDC_ISSUER', 'OIDC_CLIENT_ID', 'URL + /sign-in/callback', 'FIRST_ADMIN'];
+	await expect(panel(page).getByText(/^FIXES_/)).toHaveText(names.map((name) => `FIXES_${name}`));
 	await expect(panel(page).locator('input, select, textarea')).toHaveCount(0);
 	await expect(panel(page).getByRole('textbox')).toHaveCount(0);
 	expect(server.peopleAsked).toEqual([null]);
@@ -114,7 +118,7 @@ test('an Admin gives the role after a confirmation in place, and Cancel or Escap
 	await expect(take(page, GRACE)).toBeFocused();
 	await expect(take(page, GRACE)).toHaveAccessibleName(/^Remove Admin.*Grace Hopper/);
 	await expect(rows(page, GRACE)).not.toContainText('No role');
-	await expect(page.getByRole('status').filter({ hasText: GRACE })).toBeVisible();
+	await expect(panel(page).getByRole('status')).toHaveText('Grace Hopper is now an Admin.');
 	expect(server.roleChanges).toEqual([{ id: people.withoutRole.id, is_admin: true }]);
 	// With a second Admin, the own row has the action too.
 	await expect(take(page, ADA)).toBeVisible();
@@ -147,6 +151,7 @@ test('a change that fails shows an alert in the row, and Confirm tries again', a
 	await expect(give(page, GRACE)).toBeFocused();
 	await expect(rows(page, GRACE)).toContainText('No role');
 	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect(panel(page).getByRole('status')).toHaveText('Grace Hopper is no longer an Admin.');
 	const change = { id: people.withoutRole.id, is_admin: false };
 	expect(server.roleChanges).toEqual([change, change, change]);
 });
@@ -156,7 +161,9 @@ test('an Admin who takes the own role away goes to Settings without Access', asy
 	server
 }) => {
 	server.everyone = twoAdmins;
-	await page.goto('/settings/access');
+	await page.goto('/problems');
+	await shell(page).getByRole('link', { name: 'Settings' }).click();
+	await accessLink(page).click();
 	await take(page, ADA).click();
 	await confirm(page, ADA).click();
 	await expect(page).toHaveURL('/settings');
@@ -164,6 +171,11 @@ test('an Admin who takes the own role away goes to Settings without Access', asy
 	await expect(panels(page)).toHaveText([/^Personal/]);
 	expect(server.roleChanges).toEqual([{ id: people.admin.id, is_admin: false }]);
 	expect(server.refused).toBe(0);
+	// The address of Access is not in the history, because it does not exist for this person now.
+	await page.goBack();
+	await expect(title(page, 'Settings')).toBeVisible();
+	await page.goBack();
+	await expect(title(page, 'Problems')).toBeVisible();
 });
 
 test('a person without the role sees no Access on any page, and the page asks for nothing that is refused', async ({
@@ -248,9 +260,14 @@ test('while the people are on their way, a status says Loading and no row shows'
 	await expect(loading).toHaveCount(0);
 });
 
+const { id, email, is_admin } = people.admin;
+const listWithoutName: Answer = (route) =>
+	route.fulfill({ json: { people: [{ id, email, is_admin }], next_cursor: null } });
+
 const notFromFixes = [
 	{ name: 'a page of a proxy', answer: answers.proxyPage },
 	{ name: 'an answer of another program', answer: answers.otherProgram },
+	{ name: 'a list with a person without a name', answer: listWithoutName },
 	{ name: 'no answer in 5 s', answer: answers.silence }
 ];
 
@@ -333,6 +350,24 @@ test('more than 25 people are on pages that are addresses, so Back works', async
 	await expect(rows(page, 'Person 37')).toHaveCount(0);
 });
 
+test('on a later page, a new Admin can lose the role again, and the next page starts without that news', async ({
+	page,
+	server
+}) => {
+	server.everyone = manyPeople;
+	const news = panel(page).getByRole('status');
+	await page.goto('/settings/access');
+	await panel(page).getByRole('link', { name: 'Next page' }).click();
+	await give(page, 'Person 37').click();
+	await confirm(page, 'Person 37').click();
+	// No other Admin is on this page, but the first page has two.
+	await expect(take(page, 'Person 37')).toBeFocused();
+	await expect(news).toHaveText('Person 37 is now an Admin.');
+	await panel(page).getByRole('link', { name: 'First page' }).click();
+	await expect(rows(page, ADA)).toBeVisible();
+	await expect(news).toHaveText('');
+});
+
 test('with the server away, the band gives the time when the people were loaded', async ({
 	page,
 	server
@@ -358,4 +393,11 @@ test('with the server away, the band gives the time when the people were loaded'
 		"Fixes can't be reached. What you see is from 09:12."
 	);
 	await expect(rows(page, GRACE)).toBeVisible();
+
+	// Another page shows nothing of 09:12, so the band gives the last answer of the server again.
+	await shell(page).getByRole('link', { name: 'Problems' }).click();
+	await expect(title(page, 'Problems')).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveText(
+		"Fixes can't be reached. What you see is from 09:13."
+	);
 });

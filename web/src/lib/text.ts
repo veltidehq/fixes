@@ -36,7 +36,60 @@ export const text = {
 	},
 	settings: {
 		title: 'Settings',
-		summary: 'Your own settings are here.'
+		summary: 'Your own settings are here.',
+		adminSummary: 'Who can use Fixes, and your own settings.'
+	},
+	access: {
+		title: 'Access',
+		summary: 'People and sign-in',
+		detail: 'Who can use Fixes, and how people sign in.',
+		personUnknown: 'Fixes does not know yet who you are, so it shows nothing here.',
+		loading: 'Loading',
+		tryAgain: 'Try again',
+		trying: 'Trying…',
+		/** After the visible words of a button, for a screen reader. */
+		of: (name: string) => ` (${name})`,
+		signIn: {
+			title: 'Sign-in settings',
+			detail:
+				'You can only read these settings here. To change one, change its setting in the configuration of the install and start Fixes again. The README of Fixes explains them.',
+			failed: 'Fixes did not get the sign-in settings.',
+			issuer: 'Issuer of the identity provider',
+			client_id: 'Client ID',
+			redirect_url: 'Redirect address',
+			first_admin: 'First Admin'
+		},
+		people: {
+			title: 'People',
+			detail:
+				'Everybody who signed in at some time. Admins come first, then the newest people. A page has 25 people.',
+			failed: 'Fixes did not get the people.',
+			noSuchPage: 'This address is not a page of the list.',
+			pages: 'Pages of people',
+			firstPage: 'First page',
+			nextPage: 'Next page',
+			you: 'You',
+			noEmail: 'No email address',
+			admin: 'Admin',
+			noRole: 'No role'
+		},
+		role: {
+			give: 'Make Admin',
+			take: 'Remove Admin',
+			confirm: 'Confirm',
+			cancel: 'Cancel',
+			sending: 'Changing…',
+			giveEffect: (name: string, email: string) =>
+				`${name} (${email}) gets the role Admin and can then do everything in Fixes, also give and take this role.`,
+			takeEffect: (name: string, email: string) =>
+				`${name} (${email}) loses the role Admin and can no longer open the settings of this install.`,
+			takeOwnEffect: (name: string, email: string) =>
+				`You, ${name} (${email}), lose the role Admin, and only another Admin can give it back.`,
+			given: (name: string) => `${name} is now an Admin.`,
+			taken: (name: string) => `${name} is no longer an Admin.`,
+			lastAdmin: 'Fixes needs one Admin who can sign in. Make another person Admin first.',
+			failed: 'Fixes did not confirm this change. Try again.'
+		}
 	},
 	personal: {
 		title: 'Personal',

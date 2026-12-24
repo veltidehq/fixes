@@ -12,7 +12,7 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin.
 
 ## Start Fixes
 
@@ -64,6 +64,14 @@ Set all four sign-in settings or none of them. With only some, the server stops 
 - **Safari needs HTTPS,** also on your own machine. At an `http://` address it refuses the cookies of Fixes, and each sign-in fails as expired. Chrome works without HTTPS on your own machine. Firefox is not tested.
 - **A session** ends 12 hours after the sign-in. An account that you close at the provider can use Fixes until then, also after a change of provider. Sign out ends only the session of Fixes, not the one at the provider. To end all sessions now, see [the last part](#when-the-only-admin-has-left-or-the-provider-changes).
 
+### Make another person Admin
+
+The person signs in one time. Then an Admin opens Settings, Access and uses Make Admin on the row of that person. Remove Admin takes the role away. The change applies to the next request of the person and ends no session.
+
+- An Admin can do everything in Fixes. Names and email addresses come from your identity provider, and Fixes does not prove them. Check them before you confirm.
+- One Admin who can sign in must stay, so Fixes refuses to remove the last one. An Admin of an earlier provider does not count here.
+- Have two Admins. Then you do not need the database when one of them leaves.
+
 ### Let other people open Fixes
 
 The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
@@ -86,7 +94,9 @@ Compose reads `./certificates.pem` from the folder of the first file, which is `
 
 ### When the only Admin has left, or the provider changes
 
-A person belongs to one provider, so an Admin of an earlier provider still counts. Take the role away in the database. This command takes it from every Admin. Then name another person in `FIXES_FIRST_ADMIN`, start Fixes again, and let that person sign in.
+If another Admin can still sign in, use [Settings, Access](#make-another-person-admin). The rest of this part is for an install in which no Admin can sign in.
+
+A person belongs to one provider, so for `FIXES_FIRST_ADMIN` an Admin of an earlier provider still counts. Take the role away in the database. This command takes it from every Admin. Then name another person in `FIXES_FIRST_ADMIN`, start Fixes again, and let that person sign in.
 
 ```sh
 docker compose -f deploy/compose.yaml exec db psql --username=fixes --command="UPDATE access.people SET is_admin = false"

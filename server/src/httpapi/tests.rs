@@ -5,7 +5,9 @@ use std::time::Instant;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
+mod answers;
 mod contract;
+mod role_check;
 
 const FIXES: &str = "https://fixes.example";
 const ME: &str = "/api/v1/people/me";
@@ -161,6 +163,8 @@ async fn only_the_own_origin_can_change_something() {
         Method::PATCH,
         Method::DELETE,
         Method::OPTIONS,
+        // Each method that is not a read needs the own origin, also one that nobody uses.
+        Method::from_bytes(b"PURGE").unwrap(),
     ];
     for origins in wrong {
         for method in &changes {
@@ -200,15 +204,26 @@ async fn the_api_checks_in_a_fixed_order() {
             let refused = refusal(send("unknown", 1, is_set_up, request).await).await;
             assert_eq!(refused, (404, "not_found".to_owned()), "{path}");
         }
-        let wrong_method = api_request(Method::POST, ME, &[FIXES], cookie);
-        let refused = refusal(send("method", 1, is_set_up, wrong_method).await).await;
-        assert_eq!(refused, (405, "method_not_allowed".to_owned()));
+        // A read never signs out, because another site can start a read.
+        for (method, path) in [
+            (Method::POST, ME),
+            (Method::GET, "/api/v1/sessions/current"),
+        ] {
+            let wrong_method = api_request(method, path, &[FIXES], cookie);
+            let refused = refusal(send("method", 1, is_set_up, wrong_method).await).await;
+            assert_eq!(refused, (405, "method_not_allowed".to_owned()), "{path}");
+        }
     }
     for (is_set_up, cookie, expected) in [
         (false, cookie, (503, "sign_in_not_set_up")),
         (false, None, (503, "sign_in_not_set_up")),
         (true, None, (401, "signed_out")),
         (true, Some("__Host-other=a-secret"), (401, "signed_out")),
+        (
+            true,
+            Some("__host-fixes-session=a-secret"),
+            (401, "signed_out"),
+        ),
         (true, cookie, (503, "not_ready")),
     ] {
         let request = api_request(Method::GET, ME, &[], cookie);
@@ -221,12 +236,19 @@ async fn the_api_checks_in_a_fixed_order() {
 
 #[tokio::test]
 async fn a_later_operation_is_closed_too() {
-    let pool = PgPool::connect_lazy("postgres://fixes@127.0.0.1:1/fixes").unwrap();
-    let later = access::api_routes().route("/later", get(async || "data"));
-    let request = api_request(Method::GET, "/api/v1/later", &[], None);
-    let response = api(later, access(pool, true)).oneshot(request).await;
-    let refused = refusal(response.unwrap()).await;
-    assert_eq!(refused, (401, "signed_out".to_owned()));
+    let sessions: [(Sessions, _); 3] = [
+        (require_sessions, (401, "signed_out")),
+        (role_check::as_admin, (404, "not_found")),
+        (role_check::without_a_role, (404, "not_found")),
+    ];
+    for (sessions, (status, code)) in sessions {
+        let pool = PgPool::connect_lazy("postgres://fixes@127.0.0.1:1/fixes").unwrap();
+        let later = access::api_routes().route("/later", get(async || "data"));
+        let request = api_request(Method::GET, "/api/v1/later", &[], None);
+        let router = api(later, access(pool, true), sessions);
+        let refused = refusal(router.oneshot(request).await.unwrap()).await;
+        assert_eq!(refused, (status, code.to_owned()));
+    }
 }
 
 #[tokio::test]

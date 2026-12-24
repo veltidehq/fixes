@@ -1,6 +1,6 @@
 //! Giving and taking the role Admin: the next request, the last Admin, two changes at the same time, wrong input.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 use uuid::Uuid;
@@ -9,6 +9,10 @@ use super::{EARLIER, GRACE, PEOPLE_LIST, SETTINGS};
 use super::{add_person, admins, change_role, end, people_rows, refusal, set_admin, signed_in};
 use crate::running_fixes::Answer;
 use crate::{ADA, ADMINS, Install, ME, SESSIONS, TestResult, error_code, install};
+
+/// The requests that wait for a lock in the database of the test.
+const WAITING: &str = "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted
+     AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
 
 fn forbidden() -> (u16, String) {
     (403, "forbidden".to_owned())
@@ -133,10 +137,8 @@ async fn at_the_same_time(
         .execute(&mut *barrier)
         .await?;
     let open_barrier = async {
-        let waiting = "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted
-             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
         let both_wait = async {
-            while install.fixes.number(waiting).await? < 2 {
+            while install.fixes.number(WAITING).await? < 2 {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
             TestResult::Ok(())
@@ -206,6 +208,7 @@ async fn container_a_change_checks_the_address_the_input_and_then_the_person() -
         Some((json, r#"{"is_admin": null}"#)),
         Some((json, r#"{"is_admin": true, "name": "Mallory"}"#)),
         Some((json, r#"[{"is_admin": true}]"#)),
+        Some((json, "[true]")),
         Some(("text/plain", r#"{"is_admin": true}"#)),
         Some(("", r#"{"is_admin": true}"#)),
         Some(("application/x-www-form-urlencoded", "is_admin=true")),
@@ -251,5 +254,31 @@ async fn container_a_change_checks_the_address_the_input_and_then_the_person() -
     let given = ada.send_body("PATCH", &of_grace, Some(&own), good).await?;
     assert_eq!(given.status, 200, "{given:?}");
     assert_eq!(admins(&install).await?, [ada_id, grace_id]);
+    end(install, &[&ada, &grace], &[ADA, GRACE]).await
+}
+
+#[tokio::test]
+async fn container_a_change_that_gets_no_lock_in_time_changes_nothing() -> TestResult {
+    let install = install("role_wait", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let (grace, grace_id) = signed_in(&install, GRACE).await?;
+    let before = people_rows(&install).await?;
+    let mut other = install.fixes.database.begin().await?;
+    sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *other)
+        .await?;
+    let start = Instant::now();
+    let answer = change_role(&mut ada, &grace_id, true).await?;
+    assert_eq!(refusal(&answer), (503, "not_ready".to_owned()));
+    // The page waits 5 s before it says that Fixes gave no answer.
+    assert!(start.elapsed() < Duration::from_secs(5));
+    // PostgreSQL gave up too. If it did not, each new try would keep one more connection.
+    assert_eq!(install.fixes.number(WAITING).await?, 0);
+    other.commit().await?;
+
+    // The next change waits for the end of the first one, which must not write anything late.
+    let same = change_role(&mut ada, &grace_id, false).await?;
+    assert_eq!(same.status, 200, "{same:?}");
+    assert_eq!(people_rows(&install).await?, before);
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
 }

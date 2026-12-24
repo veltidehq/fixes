@@ -1,0 +1,42 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { getSession } from '#lib/session.svelte.js';
+	import Columns from '#lib/shell/Columns.svelte';
+	import ListRow from '#lib/shell/ListRow.svelte';
+	import { text } from '#lib/text.js';
+
+	interface Props {
+		panel: 'access' | 'personal';
+		/** False at the address of Settings itself, which opens a panel only in a wide window. */
+		isDetailAddress: boolean;
+		children: Snippet;
+	}
+	let { panel, isDetailAddress, children }: Props = $props();
+	const session = getSession();
+	const { title, summary, adminSummary } = text.settings;
+</script>
+
+<Columns
+	{title}
+	summary={session.isAdmin ? adminSummary : summary}
+	detailTitle={text[panel].title}
+	back={isDetailAddress ? { path: 'settings', label: text.backTo(title) } : undefined}
+	{children}
+>
+	{#snippet list()}
+		{#if session.isAdmin}
+			<ListRow
+				path="settings/access"
+				title={text.access.title}
+				secondLine={text.access.summary}
+				isSelected={panel === 'access'}
+			/>
+		{/if}
+		<ListRow
+			path="settings/personal"
+			title={text.personal.title}
+			secondLine={text.personal.summary}
+			isSelected={panel === 'personal'}
+		/>
+	{/snippet}
+</Columns>

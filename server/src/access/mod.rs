@@ -3,6 +3,7 @@
 mod cookies;
 mod people;
 mod provider;
+mod roles;
 mod settings;
 mod sign_in;
 
@@ -15,18 +16,23 @@ mod tests;
 use std::fmt;
 use std::sync::Arc;
 
-use axum::extract::{Extension, Request, State};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Extension, Path, Query, Request, State};
 use axum::http::StatusCode;
 use axum::http::header::SET_COOKIE;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, patch};
 use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgPool;
+use uuid::Uuid;
 
-use people::{Person, Session};
+use people::Person;
+pub use people::Session;
 use provider::Provider;
+use roles::{Cursor, PeoplePage};
 pub use settings::Settings;
 
 #[derive(Debug)]
@@ -40,6 +46,12 @@ pub enum Error {
     Client,
     NotSetUp,
     SignedOut,
+    /// The role is gone since the check before the operation.
+    Forbidden,
+    InvalidRequest,
+    NotFound,
+    /// Afterwards no Admin could sign in.
+    LastAdmin,
     Database(String),
     Random,
     /// The other failures of a sign-in, with a fixed word for the log.
@@ -59,9 +71,14 @@ impl Error {
             Self::Refused(cause) => ("refused", cause),
             Self::Database(cause) => ("server", cause),
             Self::Random => ("server", "no_random_numbers"),
-            Self::Setting { .. } | Self::Client | Self::NotSetUp | Self::SignedOut => {
-                ("server", "unexpected")
-            }
+            Self::Setting { .. }
+            | Self::Client
+            | Self::NotSetUp
+            | Self::SignedOut
+            | Self::Forbidden
+            | Self::InvalidRequest
+            | Self::NotFound
+            | Self::LastAdmin => ("server", "unexpected"),
         }
     }
 }
@@ -73,6 +90,10 @@ impl fmt::Display for Error {
             Self::Client => formatter.write_str("the HTTP client for the identity provider failed"),
             Self::NotSetUp => formatter.write_str("sign-in is not set up"),
             Self::SignedOut => formatter.write_str("no valid session"),
+            Self::Forbidden => formatter.write_str("the role does not permit this"),
+            Self::InvalidRequest => formatter.write_str("the request is not readable"),
+            Self::NotFound => formatter.write_str("no such person"),
+            Self::LastAdmin => formatter.write_str("no other Admin can sign in"),
             other => {
                 let (reason, cause) = other.sign_in_failure();
                 write!(formatter, "{reason}: {cause}")
@@ -97,6 +118,26 @@ impl IntoResponse for Error {
                 "signed_out",
                 "Sign in to use Fixes.",
             ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Your role does not permit this.",
+            ),
+            Self::InvalidRequest => (
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "Fixes cannot read this request.",
+            ),
+            Self::NotFound => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "This person does not exist.",
+            ),
+            Self::LastAdmin => (
+                StatusCode::CONFLICT,
+                "last_admin",
+                "Fixes needs one Admin who can sign in.",
+            ),
             // No catch-all here, so that a new error cannot answer as a database that is away.
             error @ (Self::Database(_)
             | Self::Random
@@ -106,7 +147,7 @@ impl IntoResponse for Error {
             | Self::Cancelled
             | Self::Provider(_)
             | Self::Refused(_)) => {
-                tracing::warn!(cause = %error, "a session cannot be checked");
+                tracing::warn!(cause = %error, "a request to the API failed");
                 (unavailable, "not_ready", "The database does not answer.")
             }
         };
@@ -149,7 +190,10 @@ pub fn sign_in_routes() -> Router<Access> {
 /// The operations of this module below `/api/v1`. They need `require_session`.
 pub fn api_routes() -> Router<Access> {
     Router::new()
+        .route("/people", get(list_people))
+        .route("/people/{person_id}", patch(change_role))
         .route("/people/me", get(me))
+        .route("/sign-in-settings", get(sign_in_settings))
         .route("/sessions/current", delete(sign_out))
 }
 
@@ -169,6 +213,62 @@ pub async fn require_session(
     Ok(next.run(request).await)
 }
 
+#[derive(Deserialize)]
+struct PageQuery {
+    cursor: Option<String>,
+}
+
+async fn list_people(
+    State(access): State<Access>,
+    query: Result<Query<PageQuery>, QueryRejection>,
+) -> Result<Json<PeoplePage>, Error> {
+    let Query(PageQuery { cursor }) = query.map_err(|_| Error::InvalidRequest)?;
+    let after = match cursor {
+        Some(cursor) => Some(Cursor::read(&cursor).ok_or(Error::InvalidRequest)?),
+        None => None,
+    };
+    Ok(Json(roles::list(&access.pool, after).await?))
+}
+
+/// NOTE: an enum, because a struct with this one field also accepts the body `[true]`.
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RoleChange {
+    IsAdmin(bool),
+}
+
+async fn change_role(
+    State(access): State<Access>,
+    Extension(session): Extension<Session>,
+    person: Result<Path<Uuid>, PathRejection>,
+    change: Result<Json<RoleChange>, JsonRejection>,
+) -> Result<Json<Person>, Error> {
+    let provider = access.provider.as_ref().ok_or(Error::NotSetUp)?;
+    let Json(RoleChange::IsAdmin(is_admin)) = change.map_err(|_| Error::InvalidRequest)?;
+    let change = roles::Change {
+        by: session.person.id,
+        // What is not a UUID is nobody. The answer says so only after the second check of the role.
+        person: person.ok().map(|Path(person)| person),
+        is_admin,
+        issuer: provider.issuer(),
+    };
+    Ok(Json(roles::change(&access.pool, change).await?))
+}
+
+/// What an Admin sees of the sign-in settings. The client secret stays in `Provider`.
+#[derive(Serialize)]
+struct SignInSettings {
+    issuer: String,
+    client_id: String,
+    redirect_url: String,
+    first_admin: String,
+}
+
+async fn sign_in_settings(State(access): State<Access>) -> Result<Json<SignInSettings>, Error> {
+    let provider = access.provider.as_ref().ok_or(Error::NotSetUp)?;
+    Ok(Json(provider.shown_settings()))
+}
+
 async fn me(Extension(session): Extension<Session>) -> Json<Person> {
     Json(session.person)
 }
@@ -180,4 +280,32 @@ async fn sign_out(
     people::end_session(&access.pool, &session).await?;
     let cookie = [(SET_COOKIE, cookies::clear_session())];
     Ok((StatusCode::NO_CONTENT, cookie).into_response())
+}
+
+/// One value of each answer for each schema of the contract, for the test that compares the fields.
+#[cfg(test)]
+pub fn answer_examples() -> Vec<(&'static str, serde_json::Value)> {
+    let person = |email: Option<&str>| people::Person {
+        id: Uuid::now_v7(),
+        name: "Ada Lovelace".to_owned(),
+        email: email.map(str::to_owned),
+        is_admin: true,
+    };
+    let page = |next_cursor: Option<&str>| PeoplePage {
+        people: vec![person(None)],
+        next_cursor: next_cursor.map(str::to_owned),
+    };
+    let settings = SignInSettings {
+        issuer: "https://accounts.example".to_owned(),
+        client_id: "fixes".to_owned(),
+        redirect_url: "https://fixes.example/sign-in/callback".to_owned(),
+        first_admin: "ada@example.com".to_owned(),
+    };
+    vec![
+        ("Person", json!(person(None))),
+        ("Person", json!(person(Some("ada@example.com")))),
+        ("PeoplePage", json!(page(None))),
+        ("PeoplePage", json!(page(Some("a-cursor")))),
+        ("SignInSettings", json!(settings)),
+    ]
 }

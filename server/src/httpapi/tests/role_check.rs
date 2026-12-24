@@ -1,0 +1,212 @@
+//! The role check with a session that needs no database.
+
+use axum::extract::Extension;
+use axum::http::header::CONTENT_TYPE;
+
+use super::super::roles::{LowestRole, Rule};
+use super::contract::{PERSON, operations};
+use super::*;
+use crate::access::Session;
+
+/// The same operation with the two answers that a role can have for a person below it.
+static PLANTED: [Rule; 2] = [
+    Rule {
+        method: Method::GET,
+        path: "/api/v1/hidden/{id}",
+        lowest_role: LowestRole::Admin {
+            below: Error::NotFound,
+        },
+    },
+    Rule {
+        method: Method::GET,
+        path: "/api/v1/open",
+        lowest_role: LowestRole::None,
+    },
+];
+
+pub fn as_admin(v1: Router<Access>, _: &Access) -> Router<Access> {
+    v1.route_layer(Extension(Session::of_a_person(true)))
+}
+
+pub fn without_a_role(v1: Router<Access>, _: &Access) -> Router<Access> {
+    v1.route_layer(Extension(Session::of_a_person(false)))
+}
+
+/// The real API with the session of `sessions`, and a database at `port` of this machine.
+async fn call(sessions: Sessions, port: u16, request: Request) -> Response {
+    let url = format!("postgres://fixes@127.0.0.1:{port}/fixes");
+    let access = access(PgPool::connect_lazy(&url).unwrap(), true);
+    let router = api(access::api_routes(), access, sessions);
+    router.oneshot(request).await.unwrap()
+}
+
+fn json_request(method: Method, path: &str, content_type: Option<&str>, body: Body) -> Request {
+    let mut request = api_request(method, path, &[FIXES], None);
+    if let Some(content_type) = content_type {
+        let content_type = HeaderValue::from_str(content_type).unwrap();
+        request.headers_mut().insert(CONTENT_TYPE, content_type);
+    }
+    *request.body_mut() = body;
+    request
+}
+
+fn change(body: impl Into<Body>) -> Request {
+    let path = format!("/api/v1/people/{PERSON}");
+    json_request(Method::PATCH, &path, Some("application/json"), body.into())
+}
+
+/// The clock of this test jumps to the next limit, because each question to the database waits for one.
+#[tokio::test(start_paused = true)]
+async fn a_call_below_the_role_gets_the_declared_refusal() {
+    for operation in operations() {
+        let path = operation.path.replace("{person_id}", PERSON);
+        let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
+        let request = |method: &Method| {
+            let body = Body::from(r#"{"is_admin": true}"#);
+            json_request(method.clone(), &path, Some("application/json"), body)
+        };
+        let name = format!("{method} {path}");
+        let below = call(without_a_role, 1, request(&method)).await;
+        if let Some((status, code)) = operation.below {
+            assert_eq!(refusal(below).await, (status, code.to_owned()), "{name}");
+            if method == Method::GET {
+                let (head, body) =
+                    read(call(without_a_role, 1, request(&Method::HEAD)).await).await;
+                assert_eq!((head.as_u16(), &*body), (status, ""), "HEAD {path}");
+            }
+        } else {
+            assert!(![403, 404].contains(&below.status().as_u16()), "{name}");
+        }
+        for method in [&method, &Method::HEAD] {
+            if method == Method::HEAD && operation.method != "GET" {
+                continue;
+            }
+            let of_admin = call(as_admin, 1, request(method)).await.status();
+            assert!(
+                [200, 503].contains(&of_admin.as_u16()),
+                "{name}: {of_admin}"
+            );
+        }
+    }
+}
+
+/// The operations of `PLANTED`, and one at the address of another one that has no row.
+fn planted(sessions: Sessions) -> Router {
+    let pool = PgPool::connect_lazy("postgres://fixes@127.0.0.1:1/fixes").unwrap();
+    let access = access(pool, true);
+    let v1 = access::api_routes()
+        .route("/hidden/{id}", get(async || "data"))
+        .route("/open", get(async || "data").post(async || "data"));
+    let v1 = sessions(check_roles(v1, &PLANTED), &access);
+    Router::new().nest("/api/v1", v1).with_state(access)
+}
+
+#[tokio::test]
+async fn a_rule_is_only_for_its_own_method() {
+    for sessions in [as_admin as Sessions, without_a_role] {
+        let request = api_request(Method::POST, "/api/v1/open", &[], None);
+        let answer = planted(sessions).oneshot(request).await.unwrap();
+        assert_eq!(refusal(answer).await, (404, "not_found".to_owned()));
+    }
+}
+
+#[tokio::test]
+async fn a_rule_can_hide_an_operation_from_a_person_below_the_role() {
+    for (sessions, path, expected) in [
+        (
+            without_a_role as Sessions,
+            "/api/v1/hidden/x",
+            Some("not_found"),
+        ),
+        (as_admin, "/api/v1/hidden/x", None),
+        (without_a_role, "/api/v1/open", None),
+        // An operation without a row.
+        (as_admin, "/api/v1/people/me", Some("not_found")),
+    ] {
+        for method in [Method::GET, Method::HEAD] {
+            let request = api_request(method.clone(), path, &[], None);
+            let answer = planted(sessions).oneshot(request).await.unwrap();
+            if method == Method::HEAD {
+                let status = if expected.is_some() { 404 } else { 200 };
+                assert_eq!(answer.status(), status, "HEAD {path}");
+            } else if let Some(code) = expected {
+                assert_eq!(refusal(answer).await, (404, code.to_owned()), "{path}");
+            } else {
+                assert_eq!(read(answer).await, (StatusCode::OK, "data".to_owned()));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
+    let good = r#"{"is_admin": true}"#;
+    let path = format!("/api/v1/people/{PERSON}");
+    let with_type = |content_type| json_request(Method::PATCH, &path, content_type, good.into());
+    let list = |query: &str| {
+        let path = format!("/api/v1/people?{query}");
+        api_request(Method::GET, &path, &[], None)
+    };
+    let requests = || {
+        let mut requests = vec![with_type(None), with_type(Some("text/plain"))];
+        // 3 MB is more than Fixes reads, although the text is good JSON.
+        requests.push(change(" ".repeat(3 * 1024 * 1024) + good));
+        requests.push(change(vec![0xff, 0xfe]));
+        requests.extend(
+            [
+                "",
+                "{}",
+                "true",
+                "[true]",
+                r#""is_admin""#,
+                r#"{"is_admin": 1}"#,
+                r#"{"is_admin": null}"#,
+                r#"{"is_admin": true, "is_admin": false}"#,
+                r#"{"is_admin": true, "name": "Mallory"}"#,
+                r#"{"is_admin": true} {}"#,
+            ]
+            .map(change),
+        );
+        requests.extend(["cursor=", "cursor=x", "cursor=x&cursor=y"].map(list));
+        requests
+    };
+    for (number, request) in requests().into_iter().enumerate() {
+        let refused = refusal(call(as_admin, 1, request).await).await;
+        assert_eq!(refused, (400, "invalid_request".to_owned()), "{number}");
+    }
+    for (number, request) in requests().into_iter().enumerate() {
+        let refused = refusal(call(without_a_role, 1, request).await).await;
+        assert_eq!(refused, (403, "forbidden".to_owned()), "{number}");
+    }
+}
+
+/// The clock of this test jumps to the next limit when nothing else can happen.
+#[tokio::test(start_paused = true)]
+async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_time() {
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let list = api_request(Method::GET, "/api/v1/people", &[], None);
+    for request in [list, change(r#"{"is_admin": true}"#)] {
+        let start = tokio::time::Instant::now();
+        assert_not_ready(read(call(as_admin, port, request).await).await);
+        // The session check can need the same time before, and the page waits 5 s.
+        assert!(start.elapsed() < Duration::from_millis(2400));
+    }
+}
+
+#[tokio::test]
+async fn an_admin_sees_the_sign_in_settings_without_the_secret() {
+    let request = api_request(Method::GET, "/api/v1/sign-in-settings", &[], None);
+    let answer = call(as_admin, 1, request).await;
+    assert_eq!(answer.headers()[CACHE_CONTROL], "no-store");
+    let (status, body) = read(answer).await;
+    assert_eq!(status, StatusCode::OK);
+    let body: Value = serde_json::from_str(&body).unwrap();
+    let expected = json!({
+        "issuer": "https://accounts.example",
+        "client_id": "a-value",
+        "redirect_url": format!("{FIXES}/sign-in/callback"),
+        "first_admin": "a-value",
+    });
+    assert_eq!(body, expected);
+}

@@ -1,9 +1,11 @@
 import { type Page, type Route, expect, test as base } from '@playwright/test';
-import type { Person } from './lib/api/client';
+import type { PeoplePage, Person, SignInSettings } from './lib/api/client';
 
 export { expect };
 
-const ORIGIN = 'http://fixes.test';
+// NOTE: https, because the browser refuses a cookie with the prefix `__Host-` at an http address.
+const ORIGIN = 'https://fixes.test';
+const SESSION_COOKIE = { name: '__Host-fixes-session', value: 'the-secret-of-the-session' };
 
 export type Answer = (route: Route) => Promise<void>;
 
@@ -22,6 +24,10 @@ export const answers = {
 		route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' }),
 	proxyPage: (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Sign in</h1>' }),
 	otherProgram: (route) => route.fulfill({ json: { id: 'not-a-person', name: 'x', status: 'ok' } }),
+	personWithoutName: (route) => {
+		const { id, email, is_admin } = people.admin;
+		return route.fulfill({ json: { id, email, is_admin } });
+	},
 	networkError: (route) => route.abort('connectionrefused'),
 	silence: () => Promise.resolve(),
 	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.'),
@@ -46,13 +52,6 @@ export const people = {
 		is_admin: false
 	}
 } satisfies Record<string, Person>;
-
-// TODO: take these two types from the generated client when the contract has the operations.
-export type PeoplePage = { people: Person[]; next_cursor: string | null };
-export type SignInSettings = Record<
-	'issuer' | 'client_id' | 'redirect_url' | 'first_admin',
-	string
->;
 
 export const signInSettings: SignInSettings = {
 	issuer: 'https://accounts.example',
@@ -97,6 +96,9 @@ export class Server {
 	settingsAnswer: Answer | undefined;
 	changeAnswer: Answer | undefined;
 
+	/** Whether the last call to the API had the cookie of the session, without which nobody is signed in. */
+	#hasCookie = false;
+
 	async handle(route: Route): Promise<void> {
 		const request = route.request();
 		const { origin, pathname, searchParams } = new URL(request.url());
@@ -114,8 +116,11 @@ export class Server {
 			const body = `<script>location.replace(${target})</script>`;
 			return route.fulfill({ contentType: 'text/html', body });
 		}
-		if (SESSION_PATHS.includes(pathname)) return this.#session(route);
-		if (pathname.startsWith('/api/')) return this.#access(route);
+		if (pathname.startsWith('/api/')) {
+			const cookies = (await request.allHeaders()).cookie?.split('; ') ?? [];
+			this.#hasCookie = cookies.includes(`${SESSION_COOKIE.name}=${SESSION_COOKIE.value}`);
+			return SESSION_PATHS.includes(pathname) ? this.#session(route) : this.#access(route);
+		}
 		const isFile = pathname.startsWith('/_app/') || pathname === '/theme.js';
 		return route.fulfill({ path: `build${isFile ? pathname : '/index.html'}` });
 	}
@@ -127,7 +132,7 @@ export class Server {
 		const isSignOut = pathname === '/api/v1/sessions/current' && request.method() === 'DELETE';
 		if (isSignOut) this.signOuts += 1;
 		if (this.sessionAnswer) return this.sessionAnswer(route);
-		if (!this.person) return answers.signedOut(route);
+		if (!this.person || !this.#hasCookie) return answers.signedOut(route);
 		if (pathname === '/api/v1/people/me' && request.method() === 'GET') {
 			return route.fulfill({ json: this.person, headers: { 'cache-control': 'no-store' } });
 		}
@@ -146,14 +151,15 @@ export class Server {
 		const isChange = operation === 'PATCH /api/v1/people/:id';
 		if (isChange) {
 			expect(request.headers().origin, 'the real server refuses another origin').toBe(ORIGIN);
-		} else if (!['GET /api/v1/people', 'GET /api/v1/sign-in-settings'].includes(operation)) {
-			return answers.notFound(route);
 		}
-		if (!this.person) return answers.signedOut(route);
+		if (!this.person || !this.#hasCookie) return answers.signedOut(route);
+		// Also for an address that does not exist, so that `refused` counts each call without the role.
 		if (!this.person.is_admin) {
 			this.refused += 1;
 			return answers.forbidden(route);
 		}
+		const reads = ['GET /api/v1/people', 'GET /api/v1/sign-in-settings'];
+		if (!isChange && !reads.includes(operation)) return answers.notFound(route);
 		if (isChange && id) return this.#changeRole(route, id);
 		if (pathname === '/api/v1/sign-in-settings') {
 			this.settingsAsked += 1;
@@ -198,8 +204,10 @@ export class Server {
 export const test = base.extend<{ server: Server }>({
 	baseURL: ORIGIN,
 	server: [
-		async ({ page }, use) => {
+		async ({ page, context }, use) => {
 			const server = new Server();
+			const attributes = { secure: true, httpOnly: true, sameSite: 'Strict' } as const;
+			await context.addCookies([{ ...SESSION_COOKIE, url: ORIGIN, ...attributes }]);
 			const problems = collectProblems(page);
 			await page.route('**/*', (route) => server.handle(route));
 			await use(server);

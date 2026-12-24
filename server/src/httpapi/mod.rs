@@ -1,5 +1,7 @@
 //! The HTTP routes: health, readiness, sign-in, the API and the web interface.
 
+mod roles;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -20,6 +22,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::{SetResponseHeader, SetResponseHeaderLayer};
 
 use crate::access::{self, Access};
+use roles::{RULES, check_roles};
 
 // Together well below 3 s, the longest time that a readiness request may take.
 const READY_LIMIT: Duration = Duration::from_secs(1);
@@ -32,10 +35,11 @@ const PROTECTION: [(HeaderName, &str); 3] = [
     (REFERRER_POLICY, "same-origin"),
 ];
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 enum Error {
     NotReady,
     WrongOrigin,
+    Forbidden,
     NotFound,
     MethodNotAllowed,
 }
@@ -52,6 +56,11 @@ impl IntoResponse for Error {
                 StatusCode::FORBIDDEN,
                 "wrong_origin",
                 "This request does not come from the address of Fixes.",
+            ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Your role does not permit this.",
             ),
             Self::NotFound => (
                 StatusCode::NOT_FOUND,
@@ -83,7 +92,7 @@ pub fn router(pool: PgPool, access: Access, web: &Path) -> Router {
         .fallback_service(page)
         .with_state(pool)
         .merge(access::sign_in_routes().with_state(access.clone()))
-        .merge(api(access::api_routes(), access));
+        .merge(api(access::api_routes(), access, require_sessions));
     PROTECTION
         .into_iter()
         .fold(router, |router, (name, value)| {
@@ -92,13 +101,23 @@ pub fn router(pool: PgPool, access: Access, web: &Path) -> Router {
         })
 }
 
-/// Closes each operation in `v1` to a request without a session, and all of `/api` to other sites.
-fn api(v1: Router<Access>, access: Access) -> Router {
-    let session = middleware::from_fn_with_state(access.clone(), access::require_session);
-    // NOTE: the 405 comes after the session check here, so that it goes around that check.
-    let v1 = v1
-        .route_layer(session)
-        .method_not_allowed_fallback(async || Error::MethodNotAllowed);
+/// Puts the session of a request before the operations.
+type Sessions = fn(Router<Access>, &Access) -> Router<Access>;
+
+fn require_sessions(v1: Router<Access>, access: &Access) -> Router<Access> {
+    v1.route_layer(middleware::from_fn_with_state(
+        access.clone(),
+        access::require_session,
+    ))
+}
+
+/// Closes each operation in `v1` to a request without a session or below its role, and all of `/api` to other sites.
+/// `sessions` is `require_sessions`; only a test without a database gives another one.
+fn api(v1: Router<Access>, access: Access, sessions: Sessions) -> Router {
+    // The last layer runs first, so the role check gets the session.
+    let v1 = sessions(check_roles(v1, &RULES), &access);
+    // NOTE: the 405 comes after both checks here, so that it goes around them.
+    let v1 = v1.method_not_allowed_fallback(async || Error::MethodNotAllowed);
     let origin = middleware::from_fn_with_state(access.clone(), require_own_origin);
     let no_store = HeaderValue::from_static("no-store");
     let api = Router::new()

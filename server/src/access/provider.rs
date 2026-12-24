@@ -14,9 +14,9 @@ use openidconnect::{
 };
 use url::Url;
 
-use super::Error;
 use super::cookies::Attempt;
 use super::settings::{SignIn, is_protected};
+use super::{Error, SignInSettings};
 
 const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 const ANSWER_BYTES: usize = 1024 * 1024;
@@ -96,6 +96,19 @@ impl Provider {
 
     pub fn first_admin(&self) -> &str {
         &self.settings.first_admin
+    }
+
+    pub fn issuer(&self) -> &str {
+        self.settings.issuer.as_str()
+    }
+
+    pub fn shown_settings(&self) -> SignInSettings {
+        SignInSettings {
+            issuer: self.settings.issuer.to_string(),
+            client_id: self.settings.client_id.to_string(),
+            redirect_url: self.callback.to_string(),
+            first_admin: self.settings.first_admin.clone(),
+        }
     }
 
     /// Reads the metadata and the keys. The browser gets one of the addresses, so each is checked here too.

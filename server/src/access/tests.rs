@@ -28,6 +28,7 @@ use super::identity_provider::{CLIENT_ID, CLIENT_SECRET, Person, Provider as Pee
 use super::provider::Provider;
 use super::{Access, Error, Settings};
 
+mod logs;
 mod tls;
 
 type TestResult<T = ()> = Result<T, Box<dyn StdError>>;
@@ -278,7 +279,9 @@ async fn the_client_secret_goes_in_the_body_only_when_the_provider_wants_it() ->
         let peer = odd_peer(changes, no_token()).await?;
         let client = client(&peer.issuer)?;
         let (_, attempt) = client.start("/".to_owned()).await?;
-        assert!(client.finish("a-code".to_owned(), &attempt).await.is_err());
+        let refused = client.finish("a-code".to_owned(), &attempt).await.err();
+        let refused = refused.ok_or("a token")?.to_string();
+        assert_eq!(refused, "provider: token_answer_is_not_usable");
         let forms = peer.forms.lock().unwrap();
         let secret = forms[0].get("client_secret").map(String::as_str);
         assert_eq!(secret, is_in_body.then_some(CLIENT_SECRET), "{methods}");
@@ -361,41 +364,6 @@ fn assert_failed(answer: &Response, reason: &str, return_to: &str) -> TestResult
     assert!(cookie.ends_with("Max-Age=0"), "{cookie}");
     let cookies = answer.headers().get_all(SET_COOKIE).iter().count();
     assert_eq!(cookies, 1, "a failure sets no session cookie");
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_token_answer_that_is_not_json_stays_out_of_the_log() -> TestResult {
-    const TOKEN: &str = "an-access-token-that-no-log-may-have";
-    let log = Log::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.clone())
-        .with_max_level(tracing::Level::DEBUG)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
-
-    for (status, content_type) in [
-        (StatusCode::OK, "application/json"),
-        (StatusCode::OK, "text/html"),
-        (StatusCode::BAD_REQUEST, "application/json"),
-    ] {
-        let body = format!("access_token={TOKEN}");
-        let peer = odd_peer(json!({}), (status, content_type, body)).await?;
-        let routes = routes(&peer.issuer)?;
-        let (address, cookie) = begin(&routes).await?;
-        let callback = format!(
-            "/sign-in/callback?code=a-code&state={}",
-            state_of(&address)?
-        );
-        let answer = open(&routes, &callback, &cookie).await?;
-        assert_failed(&answer, "provider", PAGE)?;
-        assert_eq!(peer.forms.lock().unwrap().len(), 1);
-    }
-    let log = log.text();
-    assert!(log.contains("token_answer_is_not_usable"), "{log}");
-    assert!(!log.contains(TOKEN), "{log}");
-    let as_bytes = format!("{:?}", TOKEN.as_bytes());
-    assert!(!log.contains(as_bytes.trim_matches(['[', ']'])), "{log}");
     Ok(())
 }
 

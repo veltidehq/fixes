@@ -1,0 +1,254 @@
+import type { Page } from '@playwright/test';
+import { type Answer, answers, expect, people, test } from './built-interface';
+
+const GRACE = people.withoutRole.name;
+const ADA = people.admin.name;
+const LIME = 'rgb(200, 241, 105)';
+const earlierAdmin = {
+	id: '019b4f2b-1c55-7e04-b6a1-3f9d2c7e5a10',
+	name: 'Hedy Lamarr',
+	email: null,
+	is_admin: true
+};
+
+const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title]');
+const row = (page: Page, name: string) =>
+	panel(page).getByRole('listitem').filter({ hasText: name });
+const button = (page: Page, name: string) => panel(page).getByRole('button', { name });
+const part = (page: Page, name: string) => page.getByRole('heading', { level: 3, name });
+const oneTurn = (page: Page) =>
+	page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+/** An answer that waits until the test lets it go. */
+function held(answer: Answer) {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const later: Answer = async (route) => {
+		await released;
+		await answer(route);
+	};
+	return { answer: later, release: () => release() };
+}
+
+test('an answer to an earlier page does not replace the open page', async ({ page, server }) => {
+	const old = held((route) =>
+		route.fulfill({ json: { people: [earlierAdmin], next_cursor: null } })
+	);
+	server.peopleAnswer = old.answer;
+	await page.goto('/settings/access?cursor=25%2B%2F%3D');
+	await expect.poll(() => server.peopleAsked).toEqual(['25+/=']);
+	server.peopleAnswer = undefined;
+	// The same document, as Back and Forward do it.
+	await page.getByRole('link', { name: /^Access/ }).click();
+	await expect(page).toHaveURL('/settings/access');
+	await expect(row(page, GRACE)).toBeVisible();
+	const answered = page.waitForResponse('**/api/v1/people?cursor=*');
+	old.release();
+	await (await answered).finished();
+	await oneTurn(page);
+	await expect(row(page, GRACE)).toBeVisible();
+	await expect(row(page, earlierAdmin.name)).toHaveCount(0);
+});
+
+test('the confirmation names the person, the address and the effect', async ({ page, server }) => {
+	server.everyone = [people.admin, earlierAdmin, people.withoutRole];
+	await page.goto('/settings/access');
+	for (const [action, name, sentence] of [
+		['Make Admin', GRACE, /Grace Hopper \(grace@example\.com\).* can then do everything in Fixes/],
+		['Remove Admin', earlierAdmin.name, /Hedy Lamarr \(No email address\) loses the role Admin/],
+		['Remove Admin', ADA, /^You, Ada Lovelace \(ada@example\.com\), lose the role Admin/]
+	] as const) {
+		await button(page, `${action} (${name})`).click();
+		// The focus goes to Confirm, so a screen reader must read the sentence with it.
+		await expect(button(page, `Confirm (${name})`)).toHaveAccessibleDescription(sentence);
+	}
+	for (const one of await panel(page).getByRole('button').all()) {
+		await expect(one).not.toHaveCSS('background-color', LIME);
+	}
+	// The own row has the action, because an Admin of an earlier provider is in the list too.
+	server.changeAnswer = answers.lastAdmin;
+	await button(page, `Confirm (${ADA})`).click();
+	await expect(row(page, ADA).getByRole('alert')).toContainText('Make another person Admin first.');
+	await expect(page).toHaveURL('/settings/access');
+});
+
+test('a change that is on its way is sent one time, and Cancel does not hide it', async ({
+	page,
+	server
+}) => {
+	const change = held((route) =>
+		route.fulfill({ json: { ...people.withoutRole, is_admin: true } })
+	);
+	server.changeAnswer = change.answer;
+	await page.goto('/settings/access');
+	await button(page, `Make Admin (${GRACE})`).click();
+	await page.keyboard.press('Enter');
+	const sending = button(page, `Changing… (${GRACE})`);
+	await expect(sending).toBeFocused();
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Escape');
+	await button(page, `Cancel (${GRACE})`).focus();
+	await page.keyboard.press('Enter');
+	await expect(sending).toBeVisible();
+	change.release();
+	await expect(button(page, `Remove Admin (${GRACE})`)).toBeFocused();
+	expect(server.roleChanges).toHaveLength(1);
+});
+
+test('the skeleton is hidden from a screen reader', async ({ page, server }) => {
+	server.peopleAnswer = answers.silence;
+	server.settingsAnswer = answers.silence;
+	await page.goto('/settings/access');
+	await expect(panel(page).getByRole('status')).toHaveText('Loading');
+	const skeletons = panel(page).locator('div[aria-hidden=true]');
+	await expect(skeletons).toHaveCount(2);
+	await expect(skeletons.first()).toHaveText('');
+	expect((await skeletons.first().boundingBox())?.height).toBeGreaterThan(100);
+	const animations = await page.evaluate(() => document.getAnimations().length);
+	expect(animations, 'the skeleton is still').toBe(0);
+});
+
+test('Try again says a second failure again, and then moves the focus to the part', async ({
+	page,
+	server
+}) => {
+	server.peopleAnswer = answers.databaseDown;
+	await page.goto('/settings/access');
+	const alert = panel(page).getByRole('alert');
+	const announced = await alert.elementHandle();
+	await button(page, 'Try again').focus();
+	await page.keyboard.press('Enter');
+	// A screen reader says an alert again only when it is a new element.
+	await expect.poll(() => announced?.evaluate((element) => element.isConnected)).toBe(false);
+	await expect(alert).toBeVisible();
+	await expect(button(page, 'Try again')).toBeFocused();
+	server.peopleAnswer = undefined;
+	await page.keyboard.press('Enter');
+	await expect(row(page, GRACE)).toBeVisible();
+	await expect(part(page, 'People')).toBeFocused();
+});
+
+test('a role that is lost moves the focus to the title that takes the place of the panel', async ({
+	page,
+	server
+}) => {
+	await page.goto('/settings/access');
+	await button(page, `Make Admin (${GRACE})`).click();
+	server.person = { ...people.admin, is_admin: false };
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('heading', { name: 'This page does not exist.' })).toBeFocused();
+});
+
+test('the panel asks for nothing until Fixes knows who the person is', async ({ page, server }) => {
+	server.answer = answers.networkError;
+	server.sessionAnswer = answers.networkError;
+	await page.goto('/settings/access');
+	await expect(page.getByText('Fixes does not know yet who you are')).toBeVisible();
+	await expect(page.getByText('This page does not exist.')).toHaveCount(0);
+	expect(server.peopleAsked).toEqual([]);
+	expect(server.settingsAsked).toBe(0);
+	server.answer = answers.ready;
+	server.sessionAnswer = undefined;
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(row(page, GRACE)).toBeVisible();
+});
+
+test('an answer about the session from before the own change does not bring Access back', async ({
+	page,
+	server
+}) => {
+	server.everyone = [people.admin, { ...people.withoutRole, is_admin: true }];
+	await page.goto('/settings/personal');
+	const old = held((route) => route.fulfill({ json: people.admin }));
+	await expect(page.getByRole('link', { name: /^Access/ })).toBeVisible();
+	server.sessionAnswer = old.answer;
+	await page.getByRole('link', { name: /^Access/ }).click();
+	await button(page, `Remove Admin (${ADA})`).click();
+	await button(page, `Confirm (${ADA})`).click();
+	await expect(page).toHaveURL('/settings');
+	await expect(page.getByRole('link', { name: /^Access/ })).toHaveCount(0);
+	const answered = page.waitForResponse('**/api/v1/people/me');
+	old.release();
+	await (await answered).finished();
+	await oneTurn(page);
+	await expect(page.getByRole('link', { name: /^Access/ })).toHaveCount(0);
+});
+
+for (const { name, person, expected } of [
+	{ name: 'role', person: people.withoutRole, expected: 'This page does not exist.' },
+	{ name: 'session', person: undefined, expected: 'Your session ended.' }
+]) {
+	test(`Try again without the ${name} closes the panel`, async ({ page, server }) => {
+		server.peopleAnswer = answers.databaseDown;
+		await page.goto('/settings/access');
+		await expect(panel(page).getByRole('alert')).toBeVisible();
+		server.peopleAnswer = undefined;
+		server.person = person;
+		await button(page, 'Try again').click();
+		await expect(page.getByText(expected)).toBeVisible();
+		await expect(panel(page)).toHaveCount(0);
+	});
+}
+
+test('Confirm without a session leads to the sign-in page', async ({ page, server }) => {
+	await page.goto('/settings/access');
+	await button(page, `Make Admin (${GRACE})`).click();
+	server.person = undefined;
+	await button(page, `Confirm (${GRACE})`).click();
+	await expect(page.getByText('Your session ended.')).toBeVisible();
+	await expect(panel(page)).toHaveCount(0);
+});
+
+test('Try again asks one time while the answer is on its way', async ({ page, server }) => {
+	server.peopleAnswer = answers.databaseDown;
+	server.settingsAnswer = answers.databaseDown;
+	await page.goto('/settings/access');
+	await expect(panel(page).getByRole('alert')).toHaveCount(2);
+	await expect(button(page, 'Try again (Sign-in settings)')).toBeVisible();
+	const list = held((route) =>
+		route.fulfill({ json: { people: server.everyone, next_cursor: null } })
+	);
+	server.peopleAnswer = list.answer;
+	await button(page, 'Try again (People)').focus();
+	await page.keyboard.press('Enter');
+	await expect(button(page, 'Trying… (People)')).toBeFocused();
+	await page.keyboard.press('Enter');
+	await oneTurn(page);
+	list.release();
+	await expect(row(page, GRACE)).toBeVisible();
+	expect(server.peopleAsked).toEqual([null, null]);
+});
+
+test('an open confirmation closes when another change leaves only this Admin', async ({
+	page,
+	server
+}) => {
+	server.everyone = [people.admin, { ...people.withoutRole, is_admin: true }];
+	await page.goto('/settings/access');
+	await button(page, `Remove Admin (${ADA})`).click();
+	await button(page, `Remove Admin (${GRACE})`).click();
+	await button(page, `Confirm (${GRACE})`).click();
+	await expect(button(page, `Make Admin (${GRACE})`)).toBeFocused();
+	await expect(row(page, ADA).getByRole('button')).toHaveCount(0);
+});
+
+test('a person who leaves the panel while the own role goes away stays on the new page', async ({
+	page,
+	server
+}) => {
+	server.everyone = [people.admin, { ...people.withoutRole, is_admin: true }];
+	const change = held((route) => route.fulfill({ json: { ...people.admin, is_admin: false } }));
+	server.changeAnswer = change.answer;
+	await page.goto('/settings/access');
+	await button(page, `Remove Admin (${ADA})`).click();
+	await button(page, `Confirm (${ADA})`).click();
+	const menu = page.getByRole('button', { name: 'Ada Lovelace' });
+	const answered = page.waitForResponse('**/api/v1/people/me');
+	await page.getByRole('link', { name: 'Problems' }).click();
+	await (await answered).finished();
+	await expect(menu).toContainText('Admin');
+	change.release();
+	await expect(menu).toContainText('No role');
+	await oneTurn(page);
+	await expect(page).toHaveURL('/problems');
+});

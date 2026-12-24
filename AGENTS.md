@@ -29,6 +29,7 @@ reason and the proof for each check.
   `src/app.css` has the design tokens, `src/lib/text.ts` all UI text, `src/lib/shell/` the layout and `src/lib/ui/` the shadcn components.
 - `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
 - `api/openapi.yaml`: the API contract. Change it first, then run `npm run generate` in `web/`.
+  A new operation needs `x-access` there and the same row in `RULES` (`server/src/httpapi/roles.rs`). Without the row, it is closed to everybody.
 - Planned: `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
 
 ## Code rules

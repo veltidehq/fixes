@@ -138,12 +138,12 @@ fn failure(answer: &Answer) -> TestResult<(String, String)> {
 
 /// The cookie has exactly the attributes that keep it from page scripts, other sites and plain HTTP.
 fn assert_protected(cookie: Option<&str>, same_site: &str, seconds: u32) {
-    let mut attributes: Vec<_> = cookie
-        .unwrap_or_default()
-        .split(';')
-        .skip(1)
-        .map(str::trim)
-        .collect();
+    let (pair, attributes) = cookie
+        .and_then(|cookie| cookie.split_once(';'))
+        .unwrap_or_default();
+    // A cookie that is cleared has no value, and each other one has a value.
+    assert_eq!(pair.ends_with('='), seconds == 0, "{same_site}");
+    let mut attributes: Vec<_> = attributes.split(';').map(str::trim).collect();
     attributes.sort_unstable();
     let (max_age, same_site) = (
         format!("Max-Age={seconds}"),
@@ -178,11 +178,7 @@ async fn container_a_person_signs_in() -> TestResult {
         asked["redirect_uri"],
         format!("{}/sign-in/callback", install.fixes.url)
     );
-    assert_eq!(
-        asked["code_challenge"].len(),
-        43,
-        "the SHA-256 of the verifier"
-    );
+    assert_eq!(asked["code_challenge"].len(), 43, "as long as a SHA-256");
     assert_protected(start.cookie(SIGN_IN), "Lax", 600);
 
     let back = browser

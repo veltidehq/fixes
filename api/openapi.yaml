@@ -1,5 +1,10 @@
 # The contract of the API. After a change, run `npm run generate` in web/.
 # Outside this file: /healthz, /readyz, and the addresses /sign-in and /sign-in/callback that a browser opens.
+#
+# Each operation has `x-access`. The list `RULES` in server/src/httpapi/roles.rs has the same roles and answers, and a test compares them.
+#   lowest_role: `none` (each signed-in person) or `admin`.
+#   project_scope: `none`, because there are no Projects yet.
+#   below: the answer to a person below the lowest role, `forbidden` or `not_found`. Only with a lowest role.
 openapi: 3.1.0
 info:
   title: Fixes
@@ -12,18 +17,102 @@ servers:
 security:
   - session: []
 paths:
+  /api/v1/people:
+    get:
+      operationId: listPeople
+      summary: The people who signed in at some time
+      description: At most 25 on each page. Admins come first, then the newest people.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      parameters:
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the page before. Without it, the answer is the first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of people.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PeoplePage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/people/{person_id}:
+    patch:
+      operationId: changeRole
+      summary: Give or take the role Admin
+      description: The change applies to the next request of the person. It ends no session.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      parameters:
+        - name: person_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoleChange"
+      responses:
+        "200":
+          description: The person after the change, also when the person already had this role.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          description: >-
+            `forbidden`: the role of this person does not permit the operation.
+            `wrong_origin`: the header `Origin` is missing or is not the address of Fixes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/LastAdmin"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /api/v1/people/me:
     get:
       operationId: getMe
       summary: The person of this session
+      x-access:
+        lowest_role: none
+        project_scope: none
       responses:
         "200":
           description: The person, with the role of this moment.
           headers:
             Cache-Control:
-              description: Always `no-store`.
-              schema:
-                type: string
+              $ref: "#/components/headers/NoStore"
           content:
             application/json:
               schema:
@@ -36,6 +125,9 @@ paths:
     delete:
       operationId: signOut
       summary: End this session
+      x-access:
+        lowest_role: none
+        project_scope: none
       description: Ends only the session of Fixes. The person stays signed in at the identity provider.
       responses:
         "204":
@@ -46,7 +138,37 @@ paths:
           $ref: "#/components/responses/WrongOrigin"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /api/v1/sign-in-settings:
+    get:
+      operationId: getSignInSettings
+      summary: How people sign in
+      description: Read-only, because the install configuration owns these settings. The client secret is not here.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      responses:
+        "200":
+          description: The settings with which Fixes started.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInSettings"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
+  headers:
+    NoStore:
+      description: Always `no-store`.
+      schema:
+        type: string
   securitySchemes:
     session:
       type: apiKey
@@ -54,14 +176,38 @@ components:
       name: __Host-fixes-session
       description: Set after a sign-in. It ends 12 hours later. Page scripts cannot read it.
   responses:
+    InvalidRequest:
+      description: "`invalid_request`: Fixes cannot read the cursor or the body."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     SignedOut:
       description: "`signed_out`: there is no session, or it ended."
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: "`forbidden`: the role of this person does not permit the operation."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     WrongOrigin:
       description: "`wrong_origin`: the header `Origin` is missing or is not the address of Fixes."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: "`not_found`: there is no person with this ID."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    LastAdmin:
+      description: "`last_admin`: afterwards no Admin could sign in with the identity provider of this install."
       content:
         application/json:
           schema:
@@ -88,6 +234,39 @@ components:
           description: Only for display. Some identity providers send none.
         is_admin:
           type: boolean
+    PeoplePage:
+      type: object
+      required: [people, next_cursor]
+      properties:
+        people:
+          type: array
+          maxItems: 25
+          items:
+            $ref: "#/components/schemas/Person"
+        next_cursor:
+          type: [string, "null"]
+          description: The `cursor` of the next page. `null` on the last page.
+    RoleChange:
+      type: object
+      required: [is_admin]
+      additionalProperties: false
+      properties:
+        is_admin:
+          type: boolean
+    SignInSettings:
+      type: object
+      required: [issuer, client_id, redirect_url, first_admin]
+      properties:
+        issuer:
+          type: string
+        client_id:
+          type: string
+        redirect_url:
+          type: string
+          description: The address of Fixes to which the identity provider sends a person back.
+        first_admin:
+          type: string
+          description: The email address or the subject of the person who becomes Admin while Fixes has none.
     Error:
       type: object
       required: [error]

@@ -12,11 +12,16 @@ export class Session {
 	/** Why nobody knows yet who uses the page. */
 	cause = $state<Cause>();
 	#request: Promise<void> | undefined;
-	#signOuts = 0;
+	/** Counts the changes that this page made: an answer from before one is old. */
+	#changes = 0;
 
 	/** False before the first answer, when the page must show nothing. */
 	get isKnown(): boolean {
 		return Boolean(this.person ?? this.closed ?? this.cause);
+	}
+
+	get isAdmin(): boolean {
+		return this.person?.is_admin === true;
 	}
 
 	get hasNoRole(): boolean {
@@ -29,23 +34,30 @@ export class Session {
 		return this.#request;
 	}
 
+	/** Takes the person of this session as a role change gave it back. */
+	update(person: Person) {
+		if (this.person?.id !== person.id) return;
+		this.#changes += 1;
+		this.person = person;
+	}
+
 	/** Says whether the session is over. */
 	async signOut(): Promise<boolean> {
 		const isOver = await signOut();
 		if (isOver) {
-			this.#signOuts += 1;
+			this.#changes += 1;
 			this.#close('left');
 		}
 		return isOver;
 	}
 
 	async #ask(): Promise<void> {
-		const signOuts = this.#signOuts;
+		const changes = this.#changes;
 		const answer = await askWhoIAm();
 		// An answer from before the sign-out would open the page again.
-		if (signOuts !== this.#signOuts) return;
-		if (answer && 'person' in answer) {
-			this.person = answer.person;
+		if (changes !== this.#changes) return;
+		if (answer && 'data' in answer) {
+			this.person = answer.data;
 			this.closed = undefined;
 			this.cause = undefined;
 		} else if (answer?.refusal === 'signed_out') {

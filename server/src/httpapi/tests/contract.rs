@@ -1,13 +1,18 @@
 //! `api/openapi.yaml` and the router say the same. No test here needs a database.
 
+use super::super::roles::{LowestRole, RULES};
 use super::*;
 
 #[path = "../../../tests/contract/mod.rs"]
-mod openapi;
+pub mod openapi;
 
-const PERSON: &str = "019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21";
+pub const PERSON: &str = "019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21";
 const COOKIE: Option<&str> = Some("__Host-fixes-session=a-secret");
 const ADMIN_ONLY: Option<(u16, &str)> = Some((403, "forbidden"));
+
+pub fn operations() -> Vec<openapi::Operation> {
+    openapi::read(openapi::FILE).unwrap()
+}
 
 /// A contract with one operation, whose `x-access` is the text of `access`.
 fn planted(access: &str) -> String {
@@ -19,7 +24,7 @@ const DECLARED: &str = "      x-access:\n        lowest_role: admin\n        pro
 
 #[test]
 fn each_operation_declares_its_role_and_scope() {
-    let operations = openapi::read(openapi::FILE).unwrap();
+    let operations = operations();
     let declared: Vec<_> = operations
         .iter()
         .map(|operation| (&*operation.method, &*operation.path, operation.below))
@@ -33,6 +38,32 @@ fn each_operation_declares_its_role_and_scope() {
     ] {
         assert!(declared.contains(&expected), "{expected:?} in {declared:?}");
     }
+}
+
+#[tokio::test]
+async fn the_server_enforces_what_the_contract_declares() {
+    let mut enforced = Vec::new();
+    for rule in &RULES {
+        let below = match rule.lowest_role {
+            LowestRole::None => None,
+            LowestRole::Admin { below } => Some(refusal(below.into_response()).await),
+        };
+        enforced.push((rule.method.to_string(), rule.path.to_owned(), below));
+    }
+    let mut declared: Vec<_> = operations()
+        .into_iter()
+        .map(|operation| {
+            let below = operation.below;
+            // The refusal is also an answer of the operation, so a reader of the contract sees it.
+            let is_named = below.is_none_or(|(status, code)| operation.declares(status, code));
+            assert!(is_named, "{} {}", operation.method, operation.path);
+            let below = below.map(|(status, code)| (status, code.to_owned()));
+            (operation.method, operation.path, below)
+        })
+        .collect();
+    enforced.sort_unstable();
+    declared.sort_unstable();
+    assert_eq!(enforced, declared, "RULES, then api/openapi.yaml");
 }
 
 #[test]
@@ -112,7 +143,7 @@ async fn assert_refused(
 /// The clock of this test jumps to the next limit, because each question to the database waits for one.
 #[tokio::test(start_paused = true)]
 async fn each_operation_of_the_contract_is_closed_as_the_contract_says() {
-    let operations = openapi::read(openapi::FILE).unwrap();
+    let operations = operations();
     for operation in &operations {
         let path = operation.path.replace("{person_id}", PERSON);
         assert!(!path.contains('{'), "this test has no value for {path}");
@@ -150,5 +181,40 @@ async fn each_operation_of_the_contract_is_closed_as_the_contract_says() {
             let expected = (405, "method_not_allowed".to_owned());
             assert_eq!(refused, expected, "{other} {path}");
         }
+    }
+}
+
+/// Some of these need a database, so without one no request of a test gets them.
+#[tokio::test]
+async fn the_contract_names_each_refusal_after_the_role_check() {
+    let operations = operations();
+    let named = |id: (&str, &str), status: u16, code: &str| {
+        let is_same = |one: &&openapi::Operation| (&*one.method, &*one.path) == id;
+        let operation = operations.iter().find(is_same).unwrap();
+        operation.declares(status, code)
+    };
+    let list = ("GET", "/api/v1/people");
+    let change = ("PATCH", "/api/v1/people/{person_id}");
+    for (operation, error, expected) in [
+        (
+            list,
+            access::Error::InvalidRequest,
+            (400, "invalid_request"),
+        ),
+        (
+            change,
+            access::Error::InvalidRequest,
+            (400, "invalid_request"),
+        ),
+        (change, access::Error::Forbidden, (403, "forbidden")),
+        (change, access::Error::NotFound, (404, "not_found")),
+        (change, access::Error::LastAdmin, (409, "last_admin")),
+    ] {
+        let (status, code) = refusal(error.into_response()).await;
+        assert_eq!((status, &*code), expected);
+        assert!(
+            named(operation, status, &code),
+            "{operation:?}: {expected:?}"
+        );
     }
 }

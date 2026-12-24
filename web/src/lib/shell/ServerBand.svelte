@@ -48,9 +48,9 @@
 				<Icon name="unplugged" class="mt-0.5 size-5 text-clay" />
 				<p>
 					<strong class="font-semibold">{text.server[cause]}</strong>
-					{#if server.cause && server.answeredAt}
+					{#if server.cause && server.dataFrom}
 						<span class="text-text-2">
-							{text.server.dataFrom(timeInWords(server.answeredAt, server.askedAt))}
+							{text.server.dataFrom(timeInWords(server.dataFrom, server.askedAt))}
 						</span>
 					{/if}
 				</p>

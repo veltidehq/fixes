@@ -2,7 +2,7 @@
 	import '../app.css';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { ServerStatus } from '#lib/server-status.svelte.js';
+	import { ServerStatus, setServerStatus } from '#lib/server-status.svelte.js';
 	import { Session, setSession } from '#lib/session.svelte.js';
 	import ServerBand from '#lib/shell/ServerBand.svelte';
 	import Sidebar from '#lib/shell/Sidebar.svelte';
@@ -15,7 +15,7 @@
 	let main = $state<HTMLElement>();
 	let hasShownShell = $state(false);
 	let signOutFailures = $state(0);
-	const server = new ServerStatus();
+	const server = setServerStatus(new ServerStatus());
 	const session = setSession(new Session());
 	// The failure page is for a person without a session, so it needs no answer about one.
 	const isPublic = $derived(page.route.id === '/sign-in-failed');

@@ -131,7 +131,12 @@ test('high contrast mode still shows what is selected', async ({ page }) => {
 test('at 400% zoom no page scrolls horizontally', async ({ page, server }) => {
 	await page.setViewportSize({ width: 320, height: 256 });
 	server.answer = (route) => route.abort();
-	for (const path of [...pages.map((entry) => entry.path), '/settings/personal', '/nothing-here']) {
+	for (const path of [
+		...pages.map((entry) => entry.path),
+		'/settings/personal',
+		'/settings/access',
+		'/nothing-here'
+	]) {
 		await page.goto(path);
 		await expect(page.getByRole('alert')).toBeVisible();
 		const [content, visible] = await page.evaluate(() => {

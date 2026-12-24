@@ -1,3 +1,5 @@
+import { createContext } from 'svelte';
+
 export type Cause = 'unreachable' | 'database';
 
 const ANSWER_LIMIT_MS = 5000;
@@ -8,7 +10,14 @@ export class ServerStatus {
 	/** Times in milliseconds, as Date.now() gives them. */
 	answeredAt = $state<number>();
 	askedAt = $state(Date.now());
+	/** When the data of the open page was loaded. Only a page that shows such data sets it. */
+	loadedAt = $state<number>();
 	#request: Promise<void> | undefined;
+
+	/** The time of what the person sees. */
+	get dataFrom(): number | undefined {
+		return this.loadedAt ?? this.answeredAt;
+	}
 
 	/** Asks one time also when several callers ask together, so an old answer never replaces a new one. */
 	ask(): Promise<void> {
@@ -22,6 +31,8 @@ export class ServerStatus {
 		if (!this.cause) this.answeredAt = this.askedAt;
 	}
 }
+
+export const [getServerStatus, setServerStatus] = createContext<ServerStatus>();
 
 async function findCause(): Promise<Cause | undefined> {
 	try {

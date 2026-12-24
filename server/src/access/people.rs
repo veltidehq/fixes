@@ -6,30 +6,52 @@ use aws_lc_rs::{digest, rand};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Serialize;
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::Error;
 use super::provider::Identity;
 
-// Shorter than the 5 s that the web interface waits for an answer.
-const ANSWER_LIMIT: Duration = Duration::from_secs(3);
+// The web interface waits 5 s for an answer, and a request asks two times: for the session, then for its own data.
+const ANSWER_LIMIT: Duration = Duration::from_secs(2);
 
 /// A person as the API shows it.
 #[derive(Clone, Debug, FromRow, Serialize)]
 pub struct Person {
-    id: Uuid,
-    name: String,
-    email: Option<String>,
-    is_admin: bool,
+    pub id: Uuid,
+    pub name: String,
+    pub email: Option<String>,
+    pub is_admin: bool,
 }
 
 /// The session of a request.
 #[derive(Clone)]
 pub struct Session {
-    pub person: Person,
+    pub(super) person: Person,
     token_hash: Vec<u8>,
+}
+
+impl Session {
+    /// The role at the start of this request.
+    pub fn is_admin(&self) -> bool {
+        self.person.is_admin
+    }
+
+    /// A session without a database, for the tests of the role check.
+    #[cfg(test)]
+    pub fn of_a_person(is_admin: bool) -> Self {
+        let person = Person {
+            id: Uuid::now_v7(),
+            name: "Ada Lovelace".to_owned(),
+            email: None,
+            is_admin,
+        };
+        Self {
+            person,
+            token_hash: hash("a-secret"),
+        }
+    }
 }
 
 fn hash(secret: &str) -> Vec<u8> {
@@ -76,9 +98,7 @@ async fn save(
     if is_named {
         // Two people who match at the same time must not both become Admin.
         // ponytail: this locks the whole table also when an Admin exists. Ask for one first if sign-ins wait.
-        sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
-            .execute(&mut *transaction)
-            .await?;
+        lock_people(&mut transaction).await?;
     }
     let person: Uuid = sqlx::query_scalar(
         "INSERT INTO access.people (id, issuer, subject, name, email) VALUES ($1, $2, $3, $4, $5)
@@ -117,6 +137,18 @@ async fn save(
     transaction.commit().await
 }
 
+/// Until the end of the transaction, no other one that needs this lock goes on.
+pub async fn lock_people(transaction: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+    // NOTE: shorter than ANSWER_LIMIT, because PostgreSQL waits on after Fixes gave up, and that keeps a connection.
+    sqlx::query("SET LOCAL lock_timeout = '1500ms'")
+        .execute(&mut **transaction)
+        .await?;
+    sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 /// The session with this secret, if it did not end. The role is the one of this moment.
 pub async fn find_session(pool: &PgPool, secret: &str) -> Result<Option<Session>, Error> {
     let token_hash = hash(secret);
@@ -140,7 +172,7 @@ pub async fn end_session(pool: &PgPool, session: &Session) -> Result<(), Error> 
 }
 
 /// Keeps the SQLSTATE and not the text of an error, because that text can have data of a person.
-async fn in_time<T>(answer: impl Future<Output = Result<T, sqlx::Error>>) -> Result<T, Error> {
+pub async fn in_time<T>(answer: impl Future<Output = Result<T, sqlx::Error>>) -> Result<T, Error> {
     match timeout(ANSWER_LIMIT, answer).await {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(sqlx::Error::Database(error))) => {
@@ -201,6 +233,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_database_gets_the_sha_256_of_a_session_secret() {
+        // The example "abc" of FIPS 180-4.
+        let expected = [
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae,
+            0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61,
+            0xf2, 0x00, 0x15, 0xad,
+        ];
+        assert_eq!(hash("abc"), expected);
+    }
+
     #[tokio::test]
     async fn a_refusal_of_the_database_keeps_only_its_code() {
         let refused = async { Err::<(), _>(sqlx::Error::Database(Box::new(Refusal))) };
@@ -251,6 +294,8 @@ mod tests {
                 .text()
                 .contains("the provider did not verify the address");
             assert_eq!(is_said, is_same_but_not_verified, "{setting} {identity:?}");
+            let text = log.text().to_ascii_lowercase();
+            assert!(!text.contains("ada@example.com"), "{text}");
         }
     }
 }
