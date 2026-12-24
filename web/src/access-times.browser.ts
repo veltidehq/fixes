@@ -7,6 +7,9 @@ const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title
 const row = (page: Page) =>
 	panel(page).getByRole('listitem').filter({ hasText: people.withoutRole.name });
 
+const expectSettings = (page: Page) =>
+	expect(panel(page).getByText(signInSettings.issuer)).toBeVisible();
+
 /** Does the step, then waits for the answer to /readyz and for one turn of the page. */
 async function afterReadyz(page: Page, step: () => Promise<unknown>) {
 	const answered = page.waitForResponse('**/readyz');
@@ -34,6 +37,7 @@ test('with the server away, the band gives the time when the people were loaded'
 	await page.clock.install({ time: START });
 	await afterReadyz(page, () => page.goto('/settings/access'));
 	await expect(row(page)).toBeVisible();
+	await expectSettings(page);
 	// Two more answers of the server, at 09:12:30 and at 09:13:00: the people are still from 09:12.
 	for (const asked of [2, 3]) {
 		await afterReadyz(page, () => page.clock.fastForward(30_000));
@@ -80,10 +84,12 @@ test('sign-in settings that load later do not change the time of the people', as
 	server.settingsAnswer = answers.databaseDown;
 	await afterReadyz(page, () => page.goto('/settings/access'));
 	await expect(row(page)).toBeVisible();
+	const tryAgain = panel(page).getByRole('button', { name: 'Try again (Sign-in settings)' });
+	await expect(tryAgain).toBeVisible();
 	await afterReadyz(page, () => page.clock.fastForward(60_000));
 	server.settingsAnswer = undefined;
-	await panel(page).getByRole('button', { name: 'Try again (Sign-in settings)' }).click();
-	await expect(panel(page).getByText(signInSettings.issuer)).toBeVisible();
+	await tryAgain.click();
+	await expectSettings(page);
 	server.answer = answers.networkError;
 	await page.clock.fastForward(30_000);
 	await expectTime(page, '09:12');

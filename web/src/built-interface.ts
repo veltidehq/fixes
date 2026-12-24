@@ -223,6 +223,8 @@ export const test = base.extend<{ server: Server }>({
 			await page.route('**/*', (route) => server.handle(route));
 			await use(server);
 			expect(problems).toEqual([]);
+			// A request that comes at the end of a test would fail another test, because the page closes.
+			await page.unrouteAll({ behavior: 'ignoreErrors' });
 		},
 		{ auto: true }
 	]

@@ -55,7 +55,8 @@
 		isAsking = false;
 		failure = '';
 		await tick();
-		if (!hasMovedOn) action?.focus();
+		// This change can also close the open question of another row, which then loses the focus.
+		if (!hasMovedOn || document.activeElement === document.body) action?.focus();
 	}
 
 	function closeOnEscape(event: KeyboardEvent) {

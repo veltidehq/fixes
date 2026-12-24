@@ -195,6 +195,7 @@ test('an Admin who takes the own role away goes to Settings without Access', asy
 	await page.goto('/problems');
 	await shell(page).getByRole('link', { name: 'Settings' }).click();
 	await accessLink(page).click();
+	await expect(setting(page, 'issuer')).toBeVisible();
 	await take(page, ADA).click();
 	await confirm(page, ADA).click();
 	await expect(page).toHaveURL('/settings');
@@ -241,6 +242,8 @@ test('a role that is lost while the panel is open closes the panel at the next a
 	server
 }) => {
 	await page.goto('/settings/access');
+	// The sign-in settings too, because a question that is still open would be refused as well.
+	await expect(setting(page, 'issuer')).toBeVisible();
 	await give(page, GRACE).click();
 	const asked = server.sessionAsked;
 	server.person = { ...people.admin, is_admin: false };
@@ -262,6 +265,7 @@ test('a session that ends while the panel is open leads to the sign-in page and 
 	server.everyone = manyPeople;
 	await page.goto('/settings/access');
 	await expect(rows(page, GRACE)).toBeVisible();
+	await expect(setting(page, 'issuer')).toBeVisible();
 	server.person = undefined;
 	await panel(page).getByRole('link', { name: 'Next page' }).click();
 	await expect(page.getByText('Your session ended.')).toBeVisible();

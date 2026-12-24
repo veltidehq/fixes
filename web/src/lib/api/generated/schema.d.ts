@@ -39,7 +39,7 @@ export interface paths {
         head?: never;
         /**
          * Give or take the role Admin
-         * @description The change applies to the next request of the person. It ends no session.
+         * @description The change applies to the next request of the person. It ends no session. After a 503, the change is perhaps done. The same request again is safe.
          */
         patch: operations["changeRole"];
         trace?: never;

@@ -16,6 +16,10 @@ const row = (page: Page, name: string) =>
 	panel(page).getByRole('listitem').filter({ hasText: name });
 const button = (page: Page, name: string) => panel(page).getByRole('button', { name });
 const part = (page: Page, name: string) => page.getByRole('heading', { level: 3, name });
+const notFound = (page: Page) => page.getByRole('heading', { name: 'This page does not exist.' });
+/** A question that is still open when the role or the session goes away would be refused too. */
+const expectSettings = (page: Page) =>
+	expect(panel(page).getByText(signInSettings.issuer)).toBeVisible();
 const oneTurn = (page: Page) =>
 	page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
@@ -112,6 +116,23 @@ test('an answer about an earlier change does not take the focus from another row
 	await expect(other).toBeFocused();
 });
 
+test('a question that closes because of another change gives the focus to that row', async ({
+	page,
+	server
+}) => {
+	server.everyone = [people.admin, { ...people.withoutRole, is_admin: true }];
+	const change = held((route) => route.fulfill({ json: people.withoutRole }));
+	server.changeAnswer = change.answer;
+	await page.goto('/settings/access');
+	await button(page, `Remove Admin (${GRACE})`).click();
+	await page.keyboard.press('Enter');
+	await button(page, `Remove Admin (${ADA})`).click();
+	await expect(button(page, `Confirm (${ADA})`)).toBeFocused();
+	change.release();
+	await expect(button(page, `Make Admin (${GRACE})`)).toBeFocused();
+	await expect(row(page, ADA).getByRole('button')).toHaveCount(0);
+});
+
 for (const { name, answer } of [
 	{ name: 'an answer of another program', answer: answers.otherProgram },
 	{ name: 'no answer in 5 s', answer: answers.silence }
@@ -188,7 +209,7 @@ test('while only the sign-in settings are on their way, a status says Loading', 
 	await expect(row(page, GRACE)).toBeVisible();
 	await expect(panel(page).getByRole('status')).toHaveText('Loading');
 	settings.release();
-	await expect(panel(page).getByText(signInSettings.issuer)).toBeVisible();
+	await expectSettings(page);
 	await expect(panel(page).getByRole('status')).toHaveText('');
 });
 
@@ -232,18 +253,57 @@ test('a role that is lost moves the focus to the title that takes the place of t
 	server
 }) => {
 	await page.goto('/settings/access');
+	await expectSettings(page);
 	await button(page, `Make Admin (${GRACE})`).click();
 	server.person = { ...people.admin, is_admin: false };
 	await page.keyboard.press('Enter');
-	await expect(page.getByRole('heading', { name: 'This page does not exist.' })).toBeFocused();
+	await expect(notFound(page)).toBeFocused();
 });
 
+test('a role that is lost takes no focus from a control outside the panel', async ({
+	page,
+	server
+}) => {
+	await page.goto('/settings/access');
+	await expectSettings(page);
+	await button(page, `Make Admin (${GRACE})`).click();
+	const withoutRole = { ...people.admin, is_admin: false };
+	server.person = withoutRole;
+	const session = held((route) => route.fulfill({ json: withoutRole }));
+	server.sessionAnswer = session.answer;
+	await page.keyboard.press('Enter');
+	const problems = page.getByRole('link', { name: 'Problems' });
+	await problems.focus();
+	session.release();
+	await expect(notFound(page)).toBeVisible();
+	await oneTurn(page);
+	await expect(problems).toBeFocused();
+});
+
+for (const address of ['/nothing-here', '/settings/access']) {
+	test(`the first load of ${address} without the role leaves the focus at the start`, async ({
+		page,
+		server
+	}) => {
+		server.person = people.withoutRole;
+		await page.goto(address);
+		await expect(notFound(page)).toBeVisible();
+		await oneTurn(page);
+		await expect(notFound(page)).not.toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(page.getByRole('link', { name: 'Skip to the content' })).toBeFocused();
+	});
+}
+
 test('the panel asks for nothing until Fixes knows who the person is', async ({ page, server }) => {
+	// In a window with one column, the panel must take the place of the list of Settings.
+	await page.setViewportSize({ width: 1023, height: 768 });
 	server.answer = answers.networkError;
 	server.sessionAnswer = answers.networkError;
 	await page.goto('/settings/access');
 	await expect(page.getByText('Fixes does not know yet who you are')).toBeVisible();
-	await expect(page.getByText('This page does not exist.')).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Back to Settings' })).toBeVisible();
+	await expect(notFound(page)).toHaveCount(0);
 	await expect(page.getByRole('link', { name: /^Access/ })).toHaveCount(0);
 	expect(server.peopleAsked).toEqual([]);
 	expect(server.settingsAsked).toBe(0);
@@ -263,6 +323,7 @@ test('an answer about the session from before the own change does not bring Acce
 	await expect(page.getByRole('link', { name: /^Access/ })).toBeVisible();
 	server.sessionAnswer = old.answer;
 	await page.getByRole('link', { name: /^Access/ }).click();
+	await expectSettings(page);
 	await button(page, `Remove Admin (${ADA})`).click();
 	await button(page, `Confirm (${ADA})`).click();
 	await expect(page).toHaveURL('/settings');
@@ -282,6 +343,7 @@ for (const { name, person, expected } of [
 		server.peopleAnswer = answers.databaseDown;
 		await page.goto('/settings/access');
 		await expect(panel(page).getByRole('alert')).toBeVisible();
+		await expectSettings(page);
 		server.peopleAnswer = undefined;
 		server.person = person;
 		await button(page, 'Try again').click();
@@ -292,6 +354,7 @@ for (const { name, person, expected } of [
 
 test('Confirm without a session leads to the sign-in page', async ({ page, server }) => {
 	await page.goto('/settings/access');
+	await expectSettings(page);
 	await button(page, `Make Admin (${GRACE})`).click();
 	server.person = undefined;
 	await button(page, `Confirm (${GRACE})`).click();
@@ -341,6 +404,7 @@ test('a person who leaves the panel while the own role goes away stays on the ne
 	const change = held((route) => route.fulfill({ json: { ...people.admin, is_admin: false } }));
 	server.changeAnswer = change.answer;
 	await page.goto('/settings/access');
+	await expectSettings(page);
 	await button(page, `Remove Admin (${ADA})`).click();
 	await button(page, `Confirm (${ADA})`).click();
 	const menu = page.getByRole('button', { name: 'Ada Lovelace' });
