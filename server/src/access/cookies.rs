@@ -110,6 +110,37 @@ mod tests {
     }
 
     #[test]
+    fn each_cookie_has_the_attributes_that_protect_it() {
+        let attempt = Attempt {
+            state: "a-state".to_owned(),
+            nonce: "a-nonce".to_owned(),
+            verifier: "a-verifier".to_owned(),
+            return_to: "/".to_owned(),
+        };
+        for (cookie, expected) in [
+            (
+                session("s"),
+                "__Host-fixes-session=s; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=43200",
+            ),
+            // A browser refuses a `__Host-` cookie without `Secure` and `Path=/`, also one that clears.
+            (
+                clear_session(),
+                "__Host-fixes-session=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0",
+            ),
+            (
+                attempt.cookie(),
+                "__Host-fixes-sign-in=a-state.a-nonce.a-verifier.Lw; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=600",
+            ),
+            (
+                clear_sign_in(),
+                "__Host-fixes-sign-in=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0",
+            ),
+        ] {
+            assert_eq!(cookie, expected);
+        }
+    }
+
+    #[test]
     fn a_cookie_of_another_program_with_other_letters_does_not_hide_the_session() {
         let header = b"name=Zo\xc3\xab; __Host-fixes-session=a-secret; old=caf\xe9";
         let header = HeaderValue::from_bytes(header).unwrap();

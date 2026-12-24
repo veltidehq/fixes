@@ -286,6 +286,10 @@ impl Browser {
             if pair.len() > COOKIE_LIMIT {
                 return Err(format!("a browser drops {name}: {} bytes", pair.len()).into());
             }
+            let has = |wanted| attributes.split(';').any(|one| one.trim() == wanted);
+            if name.starts_with("__Host-") && !(has("Secure") && has("Path=/")) {
+                return Err(format!("a browser refuses {name}: {attributes}").into());
+            }
             if value.is_empty() || attributes.contains("Max-Age=0") {
                 self.cookies.remove(name);
             } else {

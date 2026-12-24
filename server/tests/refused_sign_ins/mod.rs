@@ -3,7 +3,7 @@
 use crate::identity_provider::Token;
 use crate::running_fixes::Fixes;
 use crate::{ADA, CURRENT_SESSION, ME, PEOPLE, SESSION, SESSIONS, SIGN_IN, TestResult};
-use crate::{error_code, failure, install};
+use crate::{assert_protected, error_code, failure, install};
 
 #[tokio::test]
 async fn container_a_refused_token_creates_no_session() -> TestResult {
@@ -28,7 +28,7 @@ async fn container_a_refused_token_creates_no_session() -> TestResult {
         assert_eq!(failure(&back)?, expected, "{token:?}");
         assert!(back.cookie(SESSION).is_none(), "{token:?} {back:?}");
         assert!(!browser.cookies.contains_key(SIGN_IN), "{token:?}");
-        assert_eq!(browser.get(ME).await?.status, 401, "{token:?}");
+        assert_eq!(back.headers("set-cookie").len(), 1, "{token:?} {back:?}");
         assert_eq!(install.fixes.number(SESSIONS).await?, 0, "{token:?}");
         assert_eq!(install.fixes.number(PEOPLE).await?, 0, "{token:?}");
         browsers.push(browser);
@@ -61,6 +61,7 @@ async fn container_a_return_without_its_sign_in_is_refused() -> TestResult {
     let stolen = other_browser.get(&callback).await?;
     assert_eq!(failure(&stolen)?, ("expired".to_owned(), "/".to_owned()));
     assert!(stolen.cookie(SESSION).is_none(), "{stolen:?}");
+    assert_protected(stolen.cookie(SIGN_IN), "Lax", 0);
 
     let (with_code, _state) = callback.split_once("&state=").ok_or("no state")?;
     let other_state = format!("{with_code}&state=another-state");
@@ -98,6 +99,7 @@ async fn container_an_unsafe_return_path_becomes_home() -> TestResult {
         "https://evil.example/",
         "evil.example",
         "/settings\u{7}",
+        "/\t/evil.example",
         too_long.as_str(),
     ];
     let mut browser = install.fixes.browser();

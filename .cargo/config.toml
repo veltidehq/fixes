@@ -1,0 +1,3 @@
+# The proxy of a workstation cannot reach the providers that the tests start on this machine.
+[env]
+NO_PROXY = "127.0.0.1,localhost"

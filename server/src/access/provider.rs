@@ -310,6 +310,15 @@ mod tests {
     }
 
     #[test]
+    fn only_signatures_with_a_public_key_are_permitted() {
+        let expected = json!([
+            "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512",
+            "EdDSA"
+        ]);
+        assert_eq!(json!(ALGORITHMS), expected);
+    }
+
+    #[test]
     fn the_name_is_the_first_claim_that_has_text() {
         let all = json!({"name": "Ada", "preferred_username": "ada", "email": "a@a.example"});
         assert_eq!(identity(all).name, "Ada");

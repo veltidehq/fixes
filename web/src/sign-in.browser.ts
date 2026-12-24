@@ -3,6 +3,9 @@ import { answers, expect, people, test } from './built-interface';
 
 const NO_ROLE = 'You have no role in Fixes yet. Ask an Admin for access.';
 const SESSION_ENDED = 'Your session ended.';
+const SIGNED_OUT = 'You signed out of Fixes only.';
+/** Two query pairs, an encoded sign and a fragment: each of them can get lost on the way. */
+const LONG_ADDRESS = '/outcomes?period=30&team=a%2Bb#top';
 
 const title = (page: Page, name?: string) => page.getByRole('heading', { level: 1, name });
 const shell = (page: Page) => page.getByRole('navigation', { name: 'Main' });
@@ -44,23 +47,40 @@ test('a person without a role sees no Project and reads why', async ({ page, ser
 });
 
 test('an Admin has the pages, and the user menu names the role', async ({ page }) => {
-	await page.goto('/projects');
+	await page.goto('/');
+	await expect(page.getByText('Nothing is ready to review')).toBeVisible();
+	await expect(page.getByText(NO_ROLE)).toHaveCount(0);
+	await shell(page).getByRole('link', { name: 'Projects' }).click();
 	await expect(page.getByText('There are no Projects yet.')).toBeVisible();
 	await expect(page.getByText(NO_ROLE)).toHaveCount(0);
 
 	await openUserMenu(page, 'Ada Lovelace');
 	await expect(page.getByRole('menu')).toContainText('Admin');
+	await expect(page.getByRole('menu')).toContainText('ada@example.com');
 	await expect(page.getByRole('menu')).not.toContainText('No role');
 	await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
+});
+
+test('a person whose name is the address sees it one time in the user menu', async ({
+	page,
+	server
+}) => {
+	const email = people.withoutRole.email;
+	server.person = { ...people.withoutRole, name: email };
+	await page.goto('/');
+	await openUserMenu(page, email);
+	await expect(page.getByRole('menu').getByText(email)).toHaveCount(1);
 });
 
 test('a session that ended asks for sign-in, then returns to the same page', async ({
 	page,
 	server
 }) => {
-	await page.goto('/outcomes?period=30#top');
+	await page.goto(LONG_ADDRESS);
 	await shell(page).getByRole('link', { name: 'Problems' }).click();
 	await expect(title(page, 'Problems')).toBeVisible();
+	// The question of this page change must still get the person.
+	await expect.poll(() => server.sessionAsked).toBe(2);
 
 	server.person = undefined;
 	await page.goBack();
@@ -80,8 +100,8 @@ test('a session that ended asks for sign-in, then returns to the same page', asy
 
 	await signIn(page).click();
 	await expect(title(page, 'Outcomes')).toBeVisible();
-	await expect(page).toHaveURL('/outcomes?period=30#top');
-	expect(server.signIns).toEqual(['/outcomes?period=30#top']);
+	await expect(page).toHaveURL(LONG_ADDRESS);
+	expect(server.signIns).toEqual([LONG_ADDRESS]);
 	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
 });
 
@@ -91,14 +111,36 @@ test('Sign out ends the session and shows the sign-in page', async ({ page, serv
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(signIn(page)).toBeVisible();
 	expect(server.signOuts).toBe(1);
-	await expect(page.getByText('You signed out of Fixes only.')).toBeVisible();
+	await expect(page.getByText(SIGNED_OUT)).toBeVisible();
 	await expect(title(page)).toBeFocused();
 	await expect(shell(page)).toHaveCount(0);
 	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
 });
 
+test('after a sign-out, a page change keeps the sentence and changes the page to return to', async ({
+	page,
+	server
+}) => {
+	await page.goto(LONG_ADDRESS);
+	await shell(page).getByRole('link', { name: 'Problems' }).click();
+	await expect(title(page, 'Problems')).toBeVisible();
+	await openUserMenu(page, 'Ada Lovelace');
+	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(page.getByText(SIGNED_OUT)).toBeVisible();
+
+	const refused = page.waitForResponse('**/api/v1/people/me');
+	await page.goBack();
+	await (await refused).finished();
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+	await expect(page.getByText(SIGNED_OUT)).toBeVisible();
+	await signIn(page).click();
+	await expect(title(page, 'Outcomes')).toBeVisible();
+	expect(server.signIns).toEqual([LONG_ADDRESS]);
+});
+
 const failedSignOuts = [
-	{ name: 'without an answer', answer: answers.networkError },
+	{ name: 'without an answer in 5 s', answer: answers.silence },
+	{ name: 'without a connection', answer: answers.networkError },
 	{ name: 'that the server refuses', answer: answers.databaseDown }
 ];
 
@@ -108,17 +150,20 @@ for (const { name, answer } of failedSignOuts) {
 		await expect(title(page, 'Problems')).toBeVisible();
 		server.sessionAnswer = answer;
 		const alert = page.getByRole('alert');
+		const inTime = { timeout: 8000 };
 		for (let attempt = 0; attempt < 2; attempt += 1) {
 			const announced = await alert.elementHandles();
+			expect(announced).toHaveLength(attempt);
 			await openUserMenu(page, 'Ada Lovelace');
 			await page.getByRole('menuitem', { name: 'Sign out' }).click();
 			for (const earlier of announced) {
-				await expect.poll(() => earlier.evaluate((element) => element.isConnected)).toBe(false);
+				const isShown = () => earlier.evaluate((element) => element.isConnected);
+				await expect.poll(isShown, inTime).toBe(false);
 			}
-			await expect(alert).toHaveText('Fixes did not sign you out. Try again.');
+			await expect(alert).toHaveText('Fixes did not sign you out. Try again.', inTime);
 		}
 		await expect(title(page, 'Problems')).toBeVisible();
-		expect(server.signOuts).toBe(0);
+		expect(server.signOuts).toBe(2);
 
 		await shell(page).getByRole('link', { name: 'Outcomes' }).click();
 		await expect(title(page, 'Outcomes')).toBeVisible();
@@ -138,6 +183,14 @@ test('after somebody sets up sign-in, a page change offers it', async ({ page, s
 	await page.goto('/problems');
 	await shell(page).getByRole('link', { name: 'Projects' }).click();
 	await expect(title(page, 'Projects')).toBeVisible();
+	server.sessionAnswer = answers.notSetUp;
+	await page.goBack();
+	await expect(title(page, 'Sign-in is not set up')).toBeVisible();
+	server.sessionAnswer = undefined;
+	await page.goForward();
+	await expect(title(page, 'Projects')).toBeVisible();
+	await expect(shell(page)).toBeVisible();
+
 	server.sessionAnswer = answers.notSetUp;
 	await page.goBack();
 	await expect(title(page, 'Sign-in is not set up')).toBeVisible();
@@ -192,7 +245,10 @@ test('no answer about the session in 5 s shows the shell with the band', async (
 }) => {
 	server.sessionAnswer = answers.silence;
 	await page.goto('/problems');
-	await expect(page.getByRole('alert')).toHaveText("Fixes can't be reached.", { timeout: 8000 });
+	await expect.poll(() => server.sessionAsked).toBe(1);
+	const start = Date.now();
+	await expect(page.getByRole('alert')).toHaveText("Fixes can't be reached.", { timeout: 6500 });
+	expect(Date.now() - start).toBeGreaterThan(4000);
 	await expect(shell(page)).toBeVisible();
 });
 
@@ -211,16 +267,29 @@ for (const { reason, sentence } of reasons) {
 		server
 	}) => {
 		server.person = undefined;
-		const query = new URLSearchParams({ reason, return_to: '/projects?tab=people#top' });
+		const query = new URLSearchParams({ reason, return_to: LONG_ADDRESS });
 		await page.goto(`/sign-in-failed?${query}`);
 		await expect(title(page, 'Fixes did not sign you in')).toBeVisible();
 		await expect(page.getByText(sentence)).toBeVisible();
 		await expect(shell(page)).toHaveCount(0);
+		await expect.poll(() => server.asked).toBe(1);
+		expect(server.sessionAsked).toBe(0);
 		await page.getByRole('link', { name: 'Try again' }).click();
-		await expect(page).toHaveURL('/projects?tab=people#top');
-		expect(server.signIns).toEqual(['/projects?tab=people#top']);
+		await expect(page).toHaveURL(LONG_ADDRESS);
+		expect(server.signIns).toEqual([LONG_ADDRESS]);
+		await expect(title(page, 'Outcomes')).toBeVisible();
+		expect(server.sessionAsked, 'only the page after the sign-in asks').toBe(1);
 	});
 }
+
+test('the failure page without a reason and a page leads to Home', async ({ page, server }) => {
+	server.person = undefined;
+	await page.goto('/sign-in-failed');
+	await expect(page.getByText('Something went wrong during the sign-in.')).toBeVisible();
+	await page.getByRole('link', { name: 'Try again' }).click();
+	await expect(title(page, 'Home')).toBeVisible();
+	expect(server.signIns).toEqual(['/']);
+});
 
 const away = [
 	{ name: 'no answer', answer: answers.networkError, sentence: "Fixes can't be reached." },
@@ -244,10 +313,12 @@ for (const { name, answer, sentence } of away) {
 	}) => {
 		server.answer = answer;
 		server.sessionAnswer = answer;
-		await page.goto('/problems');
+		await page.goto('/projects');
 		await expect(page.getByRole('alert')).toHaveText(sentence);
 		await expect(shell(page)).toBeVisible();
 		await expect(shell(page).getByRole('button')).toHaveCount(0);
+		await expect(title(page, 'Projects')).toBeVisible();
+		await expect(page.getByText(NO_ROLE), 'nobody knows the role yet').toHaveCount(0);
 
 		// The server is back, but it still says nothing about the session.
 		server.answer = answers.ready;

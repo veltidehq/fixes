@@ -43,7 +43,7 @@ To run the server without a container, build the interface (`npm ci && npm run b
 
 People sign in at the identity provider of your company, with OpenID Connect. Fixes has no passwords of its own.
 
-1. Add Fixes to your identity provider as a web application (a confidential client with the authorization code flow). Its redirect address is `<FIXES_URL>/sign-in/callback`, for example `https://fixes.example.com/sign-in/callback`.
+1. Add Fixes to your identity provider as a web application (a confidential client with the authorization code flow and the scopes `openid`, `email` and `profile`). Its redirect address is `<FIXES_URL>/sign-in/callback`, for example `https://fixes.example.com/sign-in/callback`.
 2. Give Fixes these settings, for example in the file `deploy/.env`, and start it again:
 
 | Setting | Meaning | Default |
@@ -61,7 +61,7 @@ Set all four sign-in settings or none of them. With only some, the server stops 
 - **The ID token** must have the claims `name`, `email` and `email_verified`. Fixes does not ask the UserInfo address of the provider. Without these claims, Fixes shows the subject as the name, and an email address in `FIXES_FIRST_ADMIN` matches nobody.
 - **Everybody else** who can sign in at the provider gets an account without a role, and sees no Project. If anybody can make an account at your provider, for example at a public one, permit only your own people in the settings of the provider.
 - **One address.** Fixes works only at `FIXES_URL`. `localhost` is not `127.0.0.1`: at the wrong one of the two, the sign-in fails.
-- **Safari needs HTTPS,** also on your own machine. At an `http://` address it refuses the cookies of Fixes, and each sign-in fails as expired. Chrome works without HTTPS on your own machine.
+- **Safari needs HTTPS,** also on your own machine. At an `http://` address it refuses the cookies of Fixes, and each sign-in fails as expired. Chrome works without HTTPS on your own machine. Firefox is not tested.
 - **A session** ends 12 hours after the sign-in. An account that you close at the provider can use Fixes until then, also after a change of provider. Sign out ends only the session of Fixes, not the one at the provider. To end all sessions now, see [the last part](#when-the-only-admin-has-left-or-the-provider-changes).
 
 ### Let other people open Fixes
@@ -82,7 +82,7 @@ services:
       - ./certificates.pem:/certificates.pem:ro
 ```
 
-Compose reads `./certificates.pem` from the folder of the first file, which is `deploy/`. Put the file there, or write its full path. The file in `SSL_CERT_FILE` replaces the usual list of certificate authorities. If you also need public ones, put them in the same file.
+Compose reads `./certificates.pem` from the folder of the first file, which is `deploy/`. Put the file there, or write its full path. The server does not run as root, so everybody must have read permission for the file. The file in `SSL_CERT_FILE` replaces the usual list of certificate authorities. If you also need public ones, put them in the same file.
 
 ### When the only Admin has left, or the provider changes
 

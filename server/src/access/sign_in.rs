@@ -128,6 +128,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_path_of_fixes_is_a_safe_return_path() {
+        let longest = format!("/{}", "a".repeat(1999));
+        for path in ["/", "/settings?x=1", "/projects?tab=people#top", &longest] {
+            assert_eq!(safe_return_path(path.to_owned()), path);
+        }
+        let too_long = format!("{longest}a");
+        for path in [
+            "",
+            "//evil.example",
+            "/\\evil.example",
+            "https://evil.example/",
+            "evil.example",
+            "/settings\u{7}",
+            // A browser removes the tab, and then the address starts with `//`.
+            "/\t/evil.example",
+            &too_long,
+        ] {
+            assert_eq!(safe_return_path(path.to_owned()), "/", "{path:?}");
+        }
+    }
+
+    #[test]
     fn a_return_path_with_other_letters_is_a_valid_header() {
         let answer = see_other("/projects?name=Zoë 1", []);
         assert_eq!(answer.headers()["location"], "/projects?name=Zo%C3%AB 1");

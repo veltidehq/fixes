@@ -75,6 +75,7 @@ async fn save(
     let mut transaction = pool.begin().await?;
     if is_named {
         // Two people who match at the same time must not both become Admin.
+        // ponytail: this locks the whole table also when an Admin exists. Ask for one first if sign-ins wait.
         sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *transaction)
             .await?;
@@ -159,6 +160,7 @@ mod tests {
 
     use sqlx::error::{DatabaseError, ErrorKind};
 
+    use super::super::tests::Log;
     use super::*;
 
     /// What PostgreSQL says when it refuses a statement, with data of a person in the text.
@@ -204,5 +206,47 @@ mod tests {
         let refused = async { Err::<(), _>(sqlx::Error::Database(Box::new(Refusal))) };
         let error = in_time(refused).await.unwrap_err();
         assert_eq!(error.to_string(), "server: SQLSTATE 23505");
+    }
+
+    #[tokio::test]
+    async fn a_broken_connection_keeps_no_text_of_the_library() {
+        let broken = async { Err::<(), _>(sqlx::Error::Protocol("text of a library".into())) };
+        let error = in_time(broken).await.unwrap_err();
+        assert_eq!(error.to_string(), "server: the connection failed");
+    }
+
+    #[test]
+    fn only_a_verified_address_or_the_exact_subject_names_the_first_admin() {
+        let (address, subject) = ("Ada@Example.com", "subject-of-ada");
+        for (setting, person, email, is_email_verified, expected) in [
+            (address, "s-1", Some("Ada@Example.com"), true, true),
+            (address, "s-1", Some("ADA@example.com"), true, true),
+            (address, "s-1", Some("ada@example.com"), false, false),
+            (address, "s-1", Some("grace@example.com"), true, false),
+            (address, "s-1", None, false, false),
+            (address, address, Some("grace@example.com"), true, false),
+            (subject, subject, None, false, true),
+            (subject, "Subject-Of-Ada", None, false, false),
+            (subject, "s-1", Some(subject), true, false),
+        ] {
+            let identity = Identity {
+                issuer: "https://accounts.example".to_owned(),
+                subject: person.to_owned(),
+                name: subject.to_owned(),
+                email: email.map(str::to_owned),
+                is_email_verified,
+            };
+            let log = Log::default();
+            let is_named = tracing::subscriber::with_default(log.subscriber(), || {
+                is_first_admin(&identity, setting)
+            });
+            assert_eq!(is_named, expected, "{setting} {identity:?}");
+            // The README sends the operator to this line, and only here does it help.
+            let is_same_but_not_verified = email == Some("ada@example.com");
+            let is_said = log
+                .text()
+                .contains("the provider did not verify the address");
+            assert_eq!(is_said, is_same_but_not_verified, "{setting} {identity:?}");
+        }
     }
 }

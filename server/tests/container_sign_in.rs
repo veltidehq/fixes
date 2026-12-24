@@ -5,11 +5,14 @@ mod identity_provider;
 mod refused_sign_ins;
 mod running_fixes;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::error::Error;
 use std::time::Duration;
 
 use aws_lc_rs::digest;
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use identity_provider::{CLIENT_ID, CLIENT_SECRET, Person, Provider, Token};
 use running_fixes::{Answer, Browser, Fixes, SignIn};
 use serde_json::{Value, json};
@@ -35,6 +38,8 @@ const ADA: Person = Person {
 struct Install {
     provider: Provider,
     fixes: Fixes,
+    /// The cookie values of the browsers that `person_after_sign_in` made.
+    cookie_values: RefCell<Vec<String>>,
 }
 
 async fn install(test: &str, first_admin: &str) -> TestResult<Install> {
@@ -46,7 +51,11 @@ async fn install(test: &str, first_admin: &str) -> TestResult<Install> {
         first_admin,
     };
     let fixes = Fixes::start(test, Some(&sign_in)).await?;
-    Ok(Install { provider, fixes })
+    Ok(Install {
+        provider,
+        fixes,
+        cookie_values: RefCell::default(),
+    })
 }
 
 impl Install {
@@ -84,12 +93,16 @@ impl Install {
         assert_eq!((back.status, back.header("location")), (303, Some("/")));
         let me = browser.get(ME).await?;
         assert_eq!(me.status, 200, "{me:?}");
+        self.cookie_values
+            .borrow_mut()
+            .append(&mut browser.cookie_values);
         me.json()
     }
 
     /// Stops Fixes. Fails when its log has the client secret, a code, a token or a cookie value of this test.
     async fn end(self, browsers: &[&Browser]) -> TestResult {
         let mut secrets = self.provider.secrets();
+        secrets.extend(self.cookie_values.take());
         for browser in browsers {
             secrets.extend(browser.cookie_values.iter().cloned());
         }
@@ -177,6 +190,7 @@ async fn container_a_person_signs_in() -> TestResult {
         (303, Some("/settings?x=1"))
     );
     assert_protected(back.cookie(SESSION), "Strict", 43200);
+    assert_eq!(back.header("cache-control"), Some("no-store"));
     assert!(
         !browser.cookies.contains_key(SIGN_IN),
         "the sign-in cookie is cleared"
@@ -192,7 +206,7 @@ async fn container_a_person_signs_in() -> TestResult {
     assert_eq!(person, expected);
 
     let secret = &browser.cookies[SESSION];
-    assert!(secret.len() >= 43, "256 random bits need 43 characters");
+    assert_eq!(URL_SAFE_NO_PAD.decode(secret)?.len(), 32, "256 bits");
     let hashes: Vec<Vec<u8>> = sqlx::query_scalar("SELECT token_hash FROM access.sessions")
         .fetch_all(&install.fixes.database)
         .await?;
@@ -267,11 +281,16 @@ async fn container_a_session_answers_until_sign_out() -> TestResult {
     install.sign_in(&mut browser, ADA, Token::Good, "/").await?;
     assert_eq!(browser.get(ME).await?.status, 200);
     let copy = browser.cookies[SESSION].clone();
+    let bytes = URL_SAFE_NO_PAD.decode(&copy)?;
+    let other_bytes = URL_SAFE_NO_PAD.decode(&other.cookies[SESSION])?;
+    let same = bytes.iter().zip(&other_bytes).filter(|(a, b)| a == b);
+    // Random bytes are the same at 8 of the 32 places in less than one of 10^11 runs.
+    assert!(same.count() < 8, "the whole secret is random");
 
     let own = install.fixes.url.clone();
     let out = browser.send("DELETE", CURRENT_SESSION, Some(&own)).await?;
     assert_eq!(out.status, 204, "{out:?}");
-    assert!(out.cookie(SESSION).is_some(), "{out:?}");
+    assert_protected(out.cookie(SESSION), "Strict", 0);
     assert!(
         !browser.cookies.contains_key(SESSION),
         "the session cookie is cleared"
@@ -350,6 +369,12 @@ async fn container_only_the_named_person_becomes_admin() -> TestResult {
         again, expected,
         "the subject is the person; name and address are only shown"
     );
+    let of_the_issuer: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM access.people WHERE issuer = $1")
+            .bind(install.provider.issuer())
+            .fetch_one(&install.fixes.database)
+            .await?;
+    assert_eq!(of_the_issuer, 6, "a person is a subject of one issuer");
     assert_eq!(install.fixes.number(PEOPLE).await?, 6);
     let admins = "SELECT count(*) FROM access.people WHERE is_admin";
     assert_eq!(install.fixes.number(admins).await?, 1);
@@ -379,7 +404,7 @@ async fn container_two_named_people_at_the_same_time_give_one_admin() -> TestRes
              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
         let all_wait = async {
             while install.fixes.number(waiting).await? < 4 {
-                tokio::task::yield_now().await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
             }
             TestResult::Ok(())
         };
@@ -423,7 +448,12 @@ async fn container_a_subject_names_the_first_admin() -> TestResult {
         name: Some("subject-of-ada"),
         ..nameless
     };
-    for person in [other_case, same_name] {
+    let same_address = Person {
+        subject: "s-2",
+        email: Some("subject-of-ada"),
+        ..ADA
+    };
+    for person in [other_case, same_name, same_address] {
         let me = install.person_after_sign_in(person).await?;
         assert_eq!(me["is_admin"], false, "{person:?}");
     }

@@ -26,6 +26,8 @@ for (const theme of ['light', 'dark']) {
 				for (const answer of [answers.ready, answers.networkError]) {
 					server.answer = answer;
 					await page.goto(path);
+					// The window is empty until the server says who the person is.
+					await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 					await expect(page.getByRole('alert')).toHaveCount(answer === answers.ready ? 0 : 1);
 					await expect(page.locator('html')).toHaveClass(theme === 'dark' ? 'dark' : '');
 					await expectNoFailure(page, path);

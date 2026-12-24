@@ -9,17 +9,16 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Form;
-use axum::http::header::{CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, SET_COOKIE};
 use axum::http::{Request, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rustls::pki_types::PrivatePkcs8KeyDer;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::time::Instant;
 use tower::ServiceExt;
 use tracing_subscriber::fmt::MakeWriter;
 use url::Url;
@@ -28,6 +27,8 @@ use super::cookies::Attempt;
 use super::identity_provider::{CLIENT_ID, CLIENT_SECRET, Person, Provider as Peer, Token};
 use super::provider::Provider;
 use super::{Access, Error, Settings};
+
+mod tls;
 
 type TestResult<T = ()> = Result<T, Box<dyn StdError>>;
 
@@ -99,6 +100,18 @@ async fn each_wrong_token_is_refused_for_its_own_reason() -> TestResult {
     let nameless = Person { name: None, ..ADA };
     let name = finish(&peer, nameless, Token::Good).await?;
     assert_eq!(name, "ada@example.com");
+    Ok(())
+}
+
+#[tokio::test]
+async fn each_sign_in_has_random_values_of_its_own() -> TestResult {
+    let peer = Peer::start().await?;
+    let client = client(peer.issuer())?;
+    let (_, one) = client.start("/".to_owned()).await?;
+    let (_, other) = client.start("/".to_owned()).await?;
+    assert_ne!(one.state, other.state);
+    assert_ne!(one.nonce, other.nonce);
+    assert_ne!(one.verifier, other.verifier);
     Ok(())
 }
 
@@ -224,61 +237,10 @@ async fn a_silent_provider_ends_the_sign_in_in_time() -> TestResult {
     let silent = TcpListener::bind("127.0.0.1:0").await?;
     let issuer = format!("http://{}", silent.local_addr()?);
     let limit = Duration::from_secs(11);
+    let begin = Instant::now();
     let failure = tokio::time::timeout(limit, start_failure(&issuer)).await??;
     assert_eq!(failure, "provider: no_answer_in_time");
-    Ok(())
-}
-
-#[tokio::test]
-async fn an_https_provider_gets_tls_from_the_first_byte() -> TestResult {
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let issuer = format!("https://localhost:{}", listener.local_addr()?.port());
-    let first_byte = async {
-        let (mut stream, _) = listener.accept().await?;
-        let first_byte = stream.read_u8().await?;
-        stream.write_all(b"this is not TLS").await?;
-        std::io::Result::Ok(first_byte)
-    };
-    let (failure, first_byte) = tokio::join!(start_failure(&issuer), first_byte);
-    assert_eq!(first_byte?, 0x16, "a TLS handshake");
-    assert_eq!(failure?, "provider: certificate_or_tls");
-    Ok(())
-}
-
-/// A TLS server with a certificate that it signed itself. Says if the client accepted the certificate.
-#[tokio::test]
-async fn a_certificate_that_nobody_trusts_stops_the_sign_in() -> TestResult {
-    let own = rcgen::generate_simple_self_signed(["localhost".to_owned()])?;
-    let key = PrivatePkcs8KeyDer::from(own.signing_key.serialize_der());
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let server = rustls::ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
-        .with_no_client_auth()
-        .with_single_cert(vec![own.cert.der().clone()], key.into())?;
-    let mut tls = rustls::ServerConnection::new(Arc::new(server))?;
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let issuer = format!("https://localhost:{}", listener.local_addr()?.port());
-    // A task, so that a client that never connects does not keep the test open.
-    let accepted = tokio::spawn(async move {
-        let (stream, _) = listener.accept().await?;
-        let mut stream = stream.into_std()?;
-        stream.set_nonblocking(false)?;
-        let handshake = move || {
-            while tls.is_handshaking() {
-                if tls.complete_io(&mut stream).is_err() {
-                    return false;
-                }
-            }
-            true
-        };
-        let accepted = tokio::task::spawn_blocking(handshake).await;
-        accepted.map_err(std::io::Error::other)
-    });
-    assert_eq!(
-        start_failure(&issuer).await?,
-        "provider: certificate_or_tls"
-    );
-    assert!(!accepted.await??, "the client accepted the certificate");
+    assert!(begin.elapsed() >= Duration::from_secs(10), "too early");
     Ok(())
 }
 
@@ -302,7 +264,7 @@ async fn the_client_secret_goes_in_the_body_only_when_the_provider_wants_it() ->
 }
 
 #[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+pub(super) struct Log(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Log {
     fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
@@ -324,7 +286,12 @@ impl MakeWriter<'_> for Log {
 }
 
 impl Log {
-    fn text(&self) -> String {
+    pub(super) fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + use<> {
+        let subscriber = tracing_subscriber::fmt().with_writer(self.clone());
+        subscriber.with_ansi(false).finish()
+    }
+
+    pub(super) fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 }
@@ -362,11 +329,14 @@ fn state_of(address: &Url) -> TestResult<String> {
 
 fn assert_failed(answer: &Response, reason: &str, return_to: &str) -> TestResult {
     assert_eq!(answer.status(), StatusCode::SEE_OTHER);
+    assert_eq!(header(answer, CACHE_CONTROL)?, "no-store");
     let expected = format!("/sign-in-failed?reason={reason}&return_to={return_to}");
     assert_eq!(header(answer, LOCATION)?, expected);
     let cookie = header(answer, SET_COOKIE)?;
     assert!(cookie.starts_with("__Host-fixes-sign-in=;"), "{cookie}");
     assert!(cookie.ends_with("Max-Age=0"), "{cookie}");
+    let cookies = answer.headers().get_all(SET_COOKIE).iter().count();
+    assert_eq!(cookies, 1, "a failure sets no session cookie");
     Ok(())
 }
 
@@ -408,11 +378,7 @@ async fn a_token_answer_that_is_not_json_stays_out_of_the_log() -> TestResult {
 #[tokio::test]
 async fn an_error_of_the_provider_has_a_known_word_in_the_log() -> TestResult {
     let log = Log::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.clone())
-        .with_ansi(false)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = tracing::subscriber::set_default(log.subscriber());
     let peer = Peer::start().await?;
     let routes = routes(peer.issuer())?;
     for (error, reason, cause) in [
@@ -436,6 +402,29 @@ async fn an_error_of_the_provider_has_a_known_word_in_the_log() -> TestResult {
 }
 
 #[tokio::test]
+async fn a_return_that_is_not_the_one_of_this_browser_is_refused() -> TestResult {
+    let peer = Peer::start().await?;
+    let routes = routes(peer.issuer())?;
+    let (_, cookie) = begin(&routes).await?;
+    for query in [
+        "code=a-code&state=another-state",
+        "error=access_denied&state=another-state",
+        "code=a-code",
+    ] {
+        let path = format!("/sign-in/callback?{query}");
+        let answer = open(&routes, &path, &cookie).await?;
+        let expected = "/sign-in-failed?reason=expired&return_to=%2Fprojects";
+        assert_eq!(header(&answer, LOCATION)?, expected, "{query}");
+        let changes = answer.headers().get(SET_COOKIE);
+        assert_eq!(changes, None, "the sign-in cookie stays: {query}");
+        let without_cookie = open(&routes, &path, "").await?;
+        assert_failed(&without_cookie, "expired", "%2F")?;
+    }
+    assert_eq!(peer.metadata_requests(), 1, "only the start");
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_changed_cookie_cannot_send_the_browser_to_another_site() -> TestResult {
     let peer = Peer::start().await?;
     let routes = routes(peer.issuer())?;
@@ -453,11 +442,7 @@ async fn a_changed_cookie_cannot_send_the_browser_to_another_site() -> TestResul
 #[tokio::test]
 async fn without_the_database_a_good_token_gives_no_session() -> TestResult {
     let log = Log::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.clone())
-        .with_ansi(false)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = tracing::subscriber::set_default(log.subscriber());
     let peer = Peer::start().await?;
     let routes = routes(peer.issuer())?;
     let (address, cookie) = begin(&routes).await?;
@@ -467,7 +452,8 @@ async fn without_the_database_a_good_token_gives_no_session() -> TestResult {
     assert_failed(&answer, "server", "%2Fprojects")?;
     assert_eq!(peer.tokens_given(), 1);
     let log = log.text();
-    assert!(log.contains("reason=\"server\" cause="), "{log}");
+    let expected = "reason=\"server\" cause=\"no answer in time\"";
+    assert!(log.contains(expected), "{log}");
     for secret in peer.secrets() {
         assert!(!log.contains(&secret), "{log}");
     }

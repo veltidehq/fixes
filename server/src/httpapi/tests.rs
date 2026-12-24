@@ -102,11 +102,12 @@ async fn readyz_refuses_in_time_when_the_database_is_silent() {
     assert!(start.elapsed() < Duration::from_secs(3));
 }
 
-#[tokio::test]
+/// The clock of this test jumps to the next limit when nothing else can happen.
+#[tokio::test(start_paused = true)]
 async fn a_session_check_ends_in_time_when_the_database_is_silent() {
     let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = silent.local_addr().unwrap().port();
-    let start = Instant::now();
+    let start = tokio::time::Instant::now();
     let request = api_request(Method::GET, ME, &[], Some("__Host-fixes-session=a-secret"));
     assert_not_ready(read(send("silent-session", port, true, request).await).await);
     // The page waits 5 s before it says that Fixes is away.
@@ -142,7 +143,7 @@ async fn a_missing_asset_is_not_the_web_interface() {
 #[tokio::test]
 async fn only_the_own_origin_can_change_something() {
     let current = "/api/v1/sessions/current";
-    let wrong: [&[&str]; 7] = [
+    let wrong: [&[&str]; 8] = [
         &[],
         &["null"],
         &["https://evil.example"],
@@ -150,12 +151,23 @@ async fn only_the_own_origin_can_change_something() {
         &["https://fixes.example.evil.example"],
         &["https://fixes.example:8443"],
         &[FIXES, "https://evil.example"],
+        &["https://evil.example", FIXES],
+    ];
+    let changes = [
+        Method::POST,
+        Method::PUT,
+        Method::PATCH,
+        Method::DELETE,
+        Method::OPTIONS,
     ];
     for origins in wrong {
-        for path in [current, "/api/v1/unknown", "/api"] {
-            let request = api_request(Method::DELETE, path, origins, None);
-            let refused = refusal(send("origin", 1, true, request).await).await;
-            assert_eq!(refused, (403, "wrong_origin".to_owned()), "{origins:?}");
+        for method in &changes {
+            for path in [current, "/api/v1/unknown", "/api"] {
+                let request = api_request(method.clone(), path, origins, None);
+                let refused = refusal(send("origin", 1, true, request).await).await;
+                let expected = (403, "wrong_origin".to_owned());
+                assert_eq!(refused, expected, "{method} {path} {origins:?}");
+            }
         }
     }
     let own = api_request(Method::DELETE, current, &[FIXES], None);
@@ -164,6 +176,10 @@ async fn only_the_own_origin_can_change_something() {
     let read = api_request(Method::GET, ME, &["https://evil.example"], None);
     let refused = refusal(send("read-origin", 1, true, read).await).await;
     assert_eq!(refused, (401, "signed_out".to_owned()));
+    // An answer to HEAD has no body.
+    let head = api_request(Method::HEAD, ME, &["https://evil.example"], None);
+    let answer = send("head-origin", 1, true, head).await;
+    assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

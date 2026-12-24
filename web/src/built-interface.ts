@@ -17,7 +17,7 @@ export const answers = {
 	badGateway: (route) =>
 		route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' }),
 	proxyPage: (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Sign in</h1>' }),
-	otherProgram: (route) => route.fulfill({ json: { id: 'not-a-person', status: 'ok' } }),
+	otherProgram: (route) => route.fulfill({ json: { id: 'not-a-person', name: 'x', status: 'ok' } }),
 	networkError: (route) => route.abort('connectionrefused'),
 	silence: () => Promise.resolve(),
 	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.'),
@@ -56,6 +56,7 @@ export class Server {
 	sessionAnswer: Answer | undefined;
 	/** The return path of each sign-in that the page started. */
 	signIns: (string | null)[] = [];
+	/** How many times the page asked to end the session, also without success. */
 	signOuts = 0;
 
 	async handle(route: Route): Promise<void> {
@@ -84,6 +85,7 @@ export class Server {
 		const request = route.request();
 		const { pathname } = new URL(request.url());
 		if (pathname === '/api/v1/people/me') this.sessionAsked += 1;
+		if (request.method() === 'DELETE') this.signOuts += 1;
 		if (this.sessionAnswer) return this.sessionAnswer(route);
 		if (!this.person) return answers.signedOut(route);
 		if (pathname === '/api/v1/people/me' && request.method() === 'GET') {
@@ -91,7 +93,6 @@ export class Server {
 		}
 		expect(`${request.method()} ${pathname}`).toBe('DELETE /api/v1/sessions/current');
 		expect(request.headers().origin, 'the real server refuses another origin').toBe(ORIGIN);
-		this.signOuts += 1;
 		this.person = undefined;
 		return route.fulfill({ status: 204 });
 	}
