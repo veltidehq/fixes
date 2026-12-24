@@ -53,7 +53,7 @@ must stay below 5 minutes. Slow steps move to CI. They are not removed.
 | R6 | P2 | Exact versions and committed lockfiles | gate `pins` |
 | R7 | P2 | No secret in the repository | gate `secrets`; GitHub push protection |
 | R8 | P2 | No known vulnerable, unlicensed or unsigned dependency | gate `rust` (cargo-deny), `web` (npm signatures) |
-| R9 | P4 | Tests pass; none is skipped, ignored or focused | gate `rust`, `web`, `structure` |
+| R9 | P4 | Tests pass; none is skipped, ignored or focused | gate `rust`, `web` (Vitest and Playwright), `structure` |
 | R10 | P4 | Container tests run in CI and cannot be empty once there is Rust code | CI job `containers` |
 | R11 | P2 | Workflows are read-only, hide no failure and give no secret to a fork; `ci-gate` needs every job | gate `workflows` |
 | R12 | P6 | `AGENTS.md` is the only context file for agents | edit |
@@ -82,7 +82,7 @@ Times are from 2026-12-23. The proofs with product code are from Story 1.1.
 | L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests: both passed in CI run 51474920015 on 2026-12-24. A container test that fails was not seen yet |
 | L9 | A failed or skipped job that looks green | `ci-gate` | The same run: `ci-gate` failed because `check` failed. A skipped job was refused in a local test |
 
-The full gate took 55 s on 2026-12-23, with the Rust dependencies already built.
+The full gate took 55 s on 2026-12-23 and 81 s on 2026-12-24 with the browser tests, with the Rust dependencies already built.
 
 ## Deferred, with the event that ends it
 
@@ -92,8 +92,13 @@ The full gate took 55 s on 2026-12-23, with the Rust dependencies already built.
 | D3 | Proof of L1 with Rust. The proof for Svelte and L7 is done | Daniel agrees to add the component `rust-analyzer` to `mise.toml` |
 | D4 | Renovate for the pinned versions. `renovate.json` is not useful before the app is installed for `veltidehq` | Daniel installs the app |
 | D5 | `SECURITY.md` and private vulnerability reports on GitHub | Before the first public release (Epic 9) |
-| D6 | Accessibility check, prompt-injection cases, hostile Plugin and isolation test in CI | The stories that build them |
+| D6 | Prompt-injection cases, hostile Plugin and isolation test in CI | The stories that build them |
 | D7 | Coverage measurement | A review finds untested logic two times |
+
+Done: the accessibility check of **D6** in Story 1.2. `web/src/accessibility.browser.ts` runs axe with the WCAG 2.1 A and AA
+rules on each page, in both themes, at 1440, 1279 and 320 px, and checks the focus ring and the tab order. It is part of
+`check:web`, so CI runs it too. In the story it found a link with a contrast of 1.16. It is not proven in CI yet.
+Playwright downloads its Chromium by version, without a signature check.
 
 Done: **D1** in Story 1.1. The job `codeql` analyses Rust, TypeScript and Actions without an upload, because
 an upload needs a write permission. Its last step prints and fails on each result. The same analysis on

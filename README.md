@@ -12,7 +12,7 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. Fixes starts, but it has no sign-in and does no work yet.
+Status: early development. Fixes starts and shows its pages, but it has no sign-in and does no work yet. In Settings, Personal you can change the theme.
 
 ## Start Fixes
 

@@ -15,6 +15,8 @@ reason and the proof for each check.
 
 - Run Cargo and npm with the pinned tools: `mise x -- cargo ...`. `npm run format` in `web/` repairs the format.
 - `web/package.json` needs the scripts `lint`, `check`, `build` and `test:unit`.
+- `npm run test:unit` runs Vitest and then the browser tests (`web/src/*.browser.ts`) on the files in `web/build/`: build first.
+  The first run downloads Chromium for Playwright, about 100 MB.
 - **Container tests run only in CI.** Start the name of a Rust test with `container_` when it needs
   PostgreSQL, Docker or Kubernetes. Locally, say that these tests did not run.
 
@@ -22,6 +24,7 @@ reason and the proof for each check.
 
 - `server/`: the Rust server. `src/<module>/`, `migrations/`, and `tests/` for tests of the whole program.
 - `web/`: the SvelteKit interface. The server sends the static files of `web/build/`.
+  `src/app.css` has the design tokens, `src/lib/text.ts` all UI text, `src/lib/shell/` the layout and `src/lib/ui/` the shadcn components.
 - `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
 - Planned: `api/`, `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
 
@@ -35,6 +38,9 @@ reason and the proof for each check.
 - `main.rs` does all the wiring. No global state. `anyhow` only in `main.rs`; each module has one
   error enum.
 - No `unwrap`, `expect` or `unsafe` outside tests. No skipped or ignored tests.
+- Add a shadcn component in `web/` with `mise x -- npx shadcn-svelte add <name>`. Then change its classes to our tokens,
+  because the default colours, sizes and shadows of Tailwind are off. Remove the parts that nothing uses.
+- UI colours only through the roles in `app.css`. A new type size also goes in `web/src/lib/cn.ts`.
 - Generated code goes in a folder with the name `generated/`. Never edit it by hand.
 - Pin every version exactly: tools, crates, npm packages, images by digest, actions by commit.
 - Never write a credential, Signal text or a prompt to a log.
