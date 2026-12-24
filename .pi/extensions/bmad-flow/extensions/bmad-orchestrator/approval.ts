@@ -19,7 +19,7 @@ function serverUrl(cwd: string): string {
   return config.mcpServers.portfolio.url.replace(/\/mcp$/, "");
 }
 
-async function call<T>(url: string, body?: object): Promise<T> {
+async function call<T>(url: string, body?: Record<string, unknown>): Promise<T> {
   const response = await fetch(url, {
     method: body ? "POST" : "GET",
     headers: { "content-type": "application/json", "x-actor": ACTOR },

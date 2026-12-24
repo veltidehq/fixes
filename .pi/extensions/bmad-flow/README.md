@@ -1,10 +1,14 @@
-# fixes-bmad-flow
+# veltide-bmad-flow
 
-A Pi extension that runs the stages of the Fixes story lifecycle
+A Pi extension that runs the stages of the story lifecycle
 (`_bmad/custom/story-lifecycle.md`) one after the other. Each stage runs in a new Pi session with
 the model for that stage.
 
-It is a copy of `armoury-bmad-flow` (2026-12-23), which is a fork of
+Every product gets it from `platform/shared/` in the Veltide root: change it there, then sync. Only
+`flow.json` belongs to the product. Without that file the defaults apply: attended, no high-risk
+stories and a stop at the end of each epic.
+
+It comes from `armoury-bmad-flow` (2026-12-23), which is a fork of
 [`pi-bmad-flow`](https://www.npmjs.com/package/pi-bmad-flow) 0.1.6 (MIT, weblinkdrew). The differences
 from Armoury: Portfolio owns the story status and the deferred work, and the loop records the
 standing plan approval there.
@@ -111,8 +115,8 @@ The loop stops after `maxLaunchesPerStory` stage sessions for one story.
 ### Disk space
 
 Before each stage and before each tool call of a stage session, the loop reads the free disk space.
-Below `cleanBelowGiB` it runs `mise run clean` and goes on. Fixes has no `clean` task yet, so that step
-frees no space until the task exists. During a
+Below `cleanBelowGiB` it runs `mise run clean` and goes on. In a product without a `clean` task, that
+step frees no space. During a
 stage it cleans at most one time in 30 minutes. If less than `stopBelowGiB` is free after the clean, the
 loop also deletes `target/debug`, so the next build is a full one. Only when that is not sufficient, the
 loop stops, and it aborts a stage that runs. The work stays in the working copy: free some space, then
