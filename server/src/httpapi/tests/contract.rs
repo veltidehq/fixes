@@ -1,0 +1,154 @@
+//! `api/openapi.yaml` and the router say the same. No test here needs a database.
+
+use super::*;
+
+#[path = "../../../tests/contract/mod.rs"]
+mod openapi;
+
+const PERSON: &str = "019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21";
+const COOKIE: Option<&str> = Some("__Host-fixes-session=a-secret");
+const ADMIN_ONLY: Option<(u16, &str)> = Some((403, "forbidden"));
+
+/// A contract with one operation, whose `x-access` is the text of `access`.
+fn planted(access: &str) -> String {
+    let answers = "responses:\n        \"403\":\n          description: \"`forbidden`: no role.\"";
+    format!("paths:\n  /api/v1/people:\n    get:\n{access}      {answers}\n")
+}
+
+const DECLARED: &str = "      x-access:\n        lowest_role: admin\n        project_scope: none\n        below: forbidden\n";
+
+#[test]
+fn each_operation_declares_its_role_and_scope() {
+    let operations = openapi::read(openapi::FILE).unwrap();
+    let declared: Vec<_> = operations
+        .iter()
+        .map(|operation| (&*operation.method, &*operation.path, operation.below))
+        .collect();
+    for expected in [
+        ("GET", "/api/v1/people/me", None),
+        ("DELETE", "/api/v1/sessions/current", None),
+        ("GET", "/api/v1/people", ADMIN_ONLY),
+        ("PATCH", "/api/v1/people/{person_id}", ADMIN_ONLY),
+        ("GET", "/api/v1/sign-in-settings", ADMIN_ONLY),
+    ] {
+        assert!(declared.contains(&expected), "{expected:?} in {declared:?}");
+    }
+}
+
+#[test]
+fn a_contract_with_a_wrong_declaration_fails_the_same_check() {
+    let good = openapi::read(&planted(DECLARED)).unwrap();
+    let [operation] = &good[..] else {
+        panic!("not one operation: {good:?}");
+    };
+    assert_eq!(
+        (&*operation.method, &*operation.path),
+        ("GET", "/api/v1/people")
+    );
+    assert_eq!(operation.below, ADMIN_ONLY);
+    assert!(operation.declares(403, "forbidden"));
+    assert!(!operation.declares(403, "wrong_origin"));
+    assert!(!operation.declares(404, "forbidden"));
+    let hidden = DECLARED.replace("below: forbidden", "below: not_found");
+    let hidden = openapi::read(&planted(&hidden)).unwrap();
+    assert_eq!(hidden[0].below, Some((404, "not_found")));
+
+    let without = |line: &str| DECLARED.replace(&format!("        {line}\n"), "");
+    let with = |from: &str, to: &str| DECLARED.replace(from, to);
+    let wrong = [
+        (String::new(), "no x-access"),
+        (without("lowest_role: admin"), "no lowest_role"),
+        (without("project_scope: none"), "no project_scope"),
+        (without("below: forbidden"), "no below"),
+        (
+            with("role: admin", "role: maintainer"),
+            "lowest_role maintainer",
+        ),
+        (
+            with("scope: none", "scope: project"),
+            "project_scope project",
+        ),
+        (with("below: forbidden", "below: gone"), "below gone"),
+        (
+            with("below: forbidden", "below: 403"),
+            "below is not a word",
+        ),
+        (with("role: admin", "role: none"), "no role to be below"),
+        (with("below:", "belw:"), "unknown field belw"),
+    ];
+    for (access, expected) in wrong {
+        assert_ne!(access, DECLARED, "{expected}");
+        let problem = openapi::read(&planted(&access)).unwrap_err();
+        let names_both = problem.starts_with("GET /api/v1/people: ") && problem.contains(expected);
+        assert!(names_both, "{expected}: {problem}");
+    }
+    // The check reads each operation, not only the first one.
+    let later = "  /api/v1/later:\n    post:\n      responses: {}\n";
+    let problem = openapi::read(&(planted(DECLARED) + later)).unwrap_err();
+    assert_eq!(problem, "POST /api/v1/later: no x-access");
+    assert_eq!(
+        openapi::read("paths: {}").unwrap_err(),
+        "the contract has no operations"
+    );
+}
+
+/// The real router refuses with `expected`, and the contract names that answer for the operation.
+async fn assert_refused(
+    operation: &openapi::Operation,
+    is_set_up: bool,
+    request: Request,
+    expected: (u16, &str),
+) {
+    let name = format!("{} {}", request.method(), request.uri());
+    let (status, code) = refusal(send("contract", 1, is_set_up, request).await).await;
+    assert_eq!((status, &*code), expected, "{name}");
+    let is_named = operation.declares(status, &code);
+    assert!(
+        is_named,
+        "the contract does not name {expected:?} for {name}"
+    );
+}
+
+/// The clock of this test jumps to the next limit, because each question to the database waits for one.
+#[tokio::test(start_paused = true)]
+async fn each_operation_of_the_contract_is_closed_as_the_contract_says() {
+    let operations = openapi::read(openapi::FILE).unwrap();
+    for operation in &operations {
+        let path = operation.path.replace("{person_id}", PERSON);
+        assert!(!path.contains('{'), "this test has no value for {path}");
+        let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
+        for (is_set_up, cookie, expected) in [
+            (false, COOKIE, (503, "sign_in_not_set_up")),
+            (true, None, (401, "signed_out")),
+            (true, COOKIE, (503, "not_ready")),
+        ] {
+            let request = api_request(method.clone(), &path, &[FIXES], cookie);
+            assert_refused(operation, is_set_up, request, expected).await;
+        }
+        if method != Method::GET {
+            let other_site = api_request(method.clone(), &path, &["https://evil.example"], COOKIE);
+            assert_refused(operation, true, other_site, (403, "wrong_origin")).await;
+        }
+
+        // A method that the contract does not have for this address is no operation.
+        let is_declared = |other: &Method| {
+            let is_same = |one: &openapi::Operation| {
+                one.path == operation.path && one.method == other.as_str()
+            };
+            operations.iter().any(is_same)
+        };
+        let methods = [
+            Method::GET,
+            Method::PUT,
+            Method::POST,
+            Method::PATCH,
+            Method::DELETE,
+        ];
+        for other in methods.iter().filter(|other| !is_declared(other)) {
+            let request = api_request(other.clone(), &path, &[FIXES], COOKIE);
+            let refused = refusal(send("contract-method", 1, true, request).await).await;
+            let expected = (405, "method_not_allowed".to_owned());
+            assert_eq!(refused, expected, "{other} {path}");
+        }
+    }
+}

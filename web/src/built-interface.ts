@@ -11,6 +11,10 @@ const refusal = (status: number, code: string, message: string): Answer => {
 	return (route) => route.fulfill({ status, json: { error: { code, message, details: {} } } });
 };
 
+const json = (body: Person | PeoplePage | SignInSettings): Answer => {
+	return (route) => route.fulfill({ json: body, headers: { 'cache-control': 'no-store' } });
+};
+
 export const answers = {
 	ready: (route) => route.fulfill({ json: { status: 'ready' } }),
 	databaseDown: refusal(503, 'not_ready', 'The database does not answer.'),
@@ -21,7 +25,11 @@ export const answers = {
 	networkError: (route) => route.abort('connectionrefused'),
 	silence: () => Promise.resolve(),
 	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.'),
-	notSetUp: refusal(503, 'sign_in_not_set_up', 'Sign-in is not set up in this installation.')
+	notSetUp: refusal(503, 'sign_in_not_set_up', 'Sign-in is not set up in this installation.'),
+	forbidden: refusal(403, 'forbidden', 'Your role does not permit this.'),
+	notFound: refusal(404, 'not_found', 'This address does not exist.'),
+	invalidRequest: refusal(400, 'invalid_request', 'Fixes cannot read this request.'),
+	lastAdmin: refusal(409, 'last_admin', 'Fixes needs one Admin who can sign in.')
 } satisfies Record<string, Answer>;
 
 export const people = {
@@ -39,7 +47,24 @@ export const people = {
 	}
 } satisfies Record<string, Person>;
 
+// TODO: take these two types from the generated client when the contract has the operations.
+export type PeoplePage = { people: Person[]; next_cursor: string | null };
+export type SignInSettings = Record<
+	'issuer' | 'client_id' | 'redirect_url' | 'first_admin',
+	string
+>;
+
+export const signInSettings: SignInSettings = {
+	issuer: 'https://accounts.example',
+	client_id: 'fixes-of-the-company',
+	redirect_url: 'https://fixes.example/sign-in/callback',
+	first_admin: 'subject-of-ada'
+};
+
 const SESSION_PATHS = ['/api/v1/people/me', '/api/v1/sessions/current'];
+const PAGE_SIZE = 25;
+/** A cursor has signs that an address must encode, as a real one can have. */
+const cursorAfter = (rows: number) => `${rows}+/=`;
 
 /**
  * The server of Fixes as the page sees it: the built files, an answer to /readyz that a test can
@@ -58,6 +83,19 @@ export class Server {
 	signIns: (string | null)[] = [];
 	/** How many times the page asked to end the session, also without success. */
 	signOuts = 0;
+	/** Everybody who signed in at some time, in the order of the list. */
+	everyone: Person[] = [people.admin, people.withoutRole];
+	/** The cursor of each question for people that an Admin asked; `null` is the first page. */
+	peopleAsked: (string | null)[] = [];
+	settingsAsked = 0;
+	/** Each role change that an Admin asked for, also without success. */
+	roleChanges: { id: string; is_admin: boolean }[] = [];
+	/** How many calls got `forbidden`, because the person has no role. */
+	refused = 0;
+	/** Each of these takes the place of the answer to an Admin for one operation. */
+	peopleAnswer: Answer | undefined;
+	settingsAnswer: Answer | undefined;
+	changeAnswer: Answer | undefined;
 
 	async handle(route: Route): Promise<void> {
 		const request = route.request();
@@ -77,6 +115,7 @@ export class Server {
 			return route.fulfill({ contentType: 'text/html', body });
 		}
 		if (SESSION_PATHS.includes(pathname)) return this.#session(route);
+		if (pathname.startsWith('/api/')) return this.#access(route);
 		const isFile = pathname.startsWith('/_app/') || pathname === '/theme.js';
 		return route.fulfill({ path: `build${isFile ? pathname : '/index.html'}` });
 	}
@@ -96,6 +135,62 @@ export class Server {
 		expect(request.headers().origin, 'the real server refuses another origin').toBe(ORIGIN);
 		this.person = undefined;
 		return route.fulfill({ status: 204 });
+	}
+
+	/** The operations for an Admin, with the checks of the real server in the same order. */
+	#access(route: Route): Promise<void> {
+		const request = route.request();
+		const { pathname, searchParams } = new URL(request.url());
+		const id = /^\/api\/v1\/people\/([^/]+)$/.exec(pathname)?.[1];
+		const operation = `${request.method()} ${id ? '/api/v1/people/:id' : pathname}`;
+		const isChange = operation === 'PATCH /api/v1/people/:id';
+		if (isChange) {
+			expect(request.headers().origin, 'the real server refuses another origin').toBe(ORIGIN);
+		} else if (!['GET /api/v1/people', 'GET /api/v1/sign-in-settings'].includes(operation)) {
+			return answers.notFound(route);
+		}
+		if (!this.person) return answers.signedOut(route);
+		if (!this.person.is_admin) {
+			this.refused += 1;
+			return answers.forbidden(route);
+		}
+		if (isChange && id) return this.#changeRole(route, id);
+		if (pathname === '/api/v1/sign-in-settings') {
+			this.settingsAsked += 1;
+			return (this.settingsAnswer ?? json(signInSettings))(route);
+		}
+		const cursor = searchParams.get('cursor');
+		this.peopleAsked.push(cursor);
+		if (this.peopleAnswer) return this.peopleAnswer(route);
+		const pages = Math.ceil(this.everyone.length / PAGE_SIZE);
+		const starts = Array.from({ length: pages }, (_, page) => page * PAGE_SIZE);
+		const start = starts.find((rows) => cursor === (rows ? cursorAfter(rows) : null));
+		if (start === undefined) return answers.invalidRequest(route);
+		const end = start + PAGE_SIZE;
+		const page: PeoplePage = {
+			people: this.everyone.slice(start, end),
+			next_cursor: end < this.everyone.length ? cursorAfter(end) : null
+		};
+		return json(page)(route);
+	}
+
+	#changeRole(route: Route, id: string): Promise<void> {
+		const body: unknown = route.request().postDataJSON();
+		expect(route.request().headers()['content-type']).toBe('application/json');
+		expect(body, 'the real server refuses each other body').toEqual({
+			is_admin: expect.any(Boolean)
+		});
+		const { is_admin } = body as { is_admin: boolean };
+		this.roleChanges.push({ id, is_admin });
+		if (this.changeAnswer) return this.changeAnswer(route);
+		const person = this.everyone.find((one) => one.id === id);
+		if (!person) return answers.notFound(route);
+		const others = this.everyone.filter((one) => one.id !== id);
+		if (!is_admin && !others.some((one) => one.is_admin)) return answers.lastAdmin(route);
+		const changed = { ...person, is_admin };
+		this.everyone = this.everyone.map((one) => (one.id === id ? changed : one));
+		if (this.person?.id === id) this.person = changed;
+		return json(changed)(route);
 	}
 }
 
@@ -121,7 +216,7 @@ function collectProblems(page: Page): string[] {
 		// The browser itself reports each failed answer of these paths, which some tests ask for.
 		const { origin, pathname } = new URL(message.location().url || ORIGIN);
 		const isExpected =
-			origin === ORIGIN && (pathname === '/readyz' || SESSION_PATHS.includes(pathname));
+			origin === ORIGIN && (pathname === '/readyz' || pathname.startsWith('/api/v1/'));
 		if (['error', 'warning'].includes(message.type()) && !isExpected) problems.push(message.text());
 	});
 	return problems;

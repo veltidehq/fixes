@@ -261,8 +261,32 @@ impl Browser {
         path: &str,
         origin: Option<&str>,
     ) -> TestResult<Answer> {
+        self.send_body(method, path, origin, None).await
+    }
+
+    /// A request from a page of Fixes with a JSON body.
+    pub async fn send_json(&mut self, method: &str, path: &str, body: &str) -> TestResult<Answer> {
+        let (origin, content) = (self.url.clone(), ("application/json", body));
+        self.send_body(method, path, Some(&origin), Some(content))
+            .await
+    }
+
+    /// `content` is the `Content-Type`, which a request can leave out, and the body.
+    pub async fn send_body(
+        &mut self,
+        method: &str,
+        path: &str,
+        origin: Option<&str>,
+        content: Option<(&str, &str)>,
+    ) -> TestResult<Answer> {
         let address = self.url.trim_start_matches("http://");
         let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {address}\r\n");
+        if let Some((content_type, body)) = content {
+            if !content_type.is_empty() {
+                request += &format!("Content-Type: {content_type}\r\n");
+            }
+            request += &format!("Content-Length: {}\r\n", body.len());
+        }
         if let Some(origin) = origin {
             request += &format!("Origin: {origin}\r\n");
         }
@@ -274,6 +298,7 @@ impl Browser {
             request += &format!("Cookie: {}\r\n", cookies.collect::<Vec<_>>().join("; "));
         }
         request += "Connection: close\r\n\r\n";
+        request += content.map_or("", |(_, body)| body);
 
         let mut stream = TcpStream::connect(address).await?;
         stream.write_all(request.as_bytes()).await?;

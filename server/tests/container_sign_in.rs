@@ -2,6 +2,7 @@
 //! It runs in CI, and on a workstation with a PostgreSQL server in `FIXES_TEST_DATABASE_URL`.
 
 mod identity_provider;
+mod people_access;
 mod provider_change;
 mod refused_sign_ins;
 mod running_fixes;

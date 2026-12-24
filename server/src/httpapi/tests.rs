@@ -5,6 +5,8 @@ use std::time::Instant;
 use tokio::net::TcpListener;
 use tower::ServiceExt;
 
+mod contract;
+
 const FIXES: &str = "https://fixes.example";
 const ME: &str = "/api/v1/people/me";
 
