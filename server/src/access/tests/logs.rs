@@ -66,7 +66,7 @@ async fn a_token_answer_with_an_error_stays_out_of_the_log() -> TestResult {
     Ok(())
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn the_secret_of_a_session_stays_out_of_the_log() -> TestResult {
     const SECRET: &str = "a-session-secret-that-no-log-may-have";
     let log = Log::default();

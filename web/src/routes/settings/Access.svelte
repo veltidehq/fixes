@@ -18,13 +18,8 @@
 		return listPeople(cursor);
 	}
 
-	/** Each value with its setting, so that the Admin knows what to change. */
-	const settings = [
-		{ field: 'issuer', setting: 'FIXES_OIDC_ISSUER' },
-		{ field: 'client_id', setting: 'FIXES_OIDC_CLIENT_ID' },
-		{ field: 'redirect_url', setting: 'FIXES_URL + /sign-in/callback' },
-		{ field: 'first_admin', setting: 'FIXES_FIRST_ADMIN' }
-	] as const;
+	/** Each value shows with its setting, so that the Admin knows what to change. */
+	const fields = ['issuer', 'client_id', 'redirect_url', 'first_admin'] as const;
 </script>
 
 <SettingsColumns panel="access" isDetailAddress>
@@ -35,17 +30,17 @@
 		title={signIn.title}
 		detail={signIn.detail}
 		failed={signIn.failed}
-		rows={settings.length}
+		rows={fields.length}
 		ask={getSignInSettings}
 		bind:isLoading={areSettingsLoading}
 	>
 		{#snippet children(values)}
 			<dl class="border-b border-rule">
-				{#each settings as { field, setting } (field)}
+				{#each fields as field (field)}
 					<div class="border-t border-rule py-3.5">
 						<dt class="flex flex-wrap items-baseline gap-x-3 text-second-line text-text-2">
 							{signIn[field]}
-							<span class="font-mono text-mono-small wrap-anywhere">{setting}</span>
+							<span class="font-mono text-mono-small wrap-anywhere">{signIn.setting[field]}</span>
 						</dt>
 						<dd class="mt-1 wrap-anywhere">{values[field]}</dd>
 					</div>

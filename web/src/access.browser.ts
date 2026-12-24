@@ -52,6 +52,25 @@ const adminInWords = (page: Page, name: string) =>
 	rows(page, name).getByText('Admin', { exact: true });
 const cursorOfTheAddress = (page: Page) => new URL(page.url()).searchParams.get('cursor');
 
+/** Each main title that the page shows, also one that is there only for a moment. */
+async function recordTitles(page: Page): Promise<() => Promise<string[]>> {
+	await page.addInitScript(() => {
+		const titles: string[] = [];
+		const record = () => {
+			const title = document.querySelector('h1')?.textContent;
+			if (!title || title === titles.at(-1)) return;
+			titles.push(title);
+			sessionStorage.setItem('titles-of-the-test', titles.join('\n'));
+		};
+		new MutationObserver(record).observe(document, {
+			childList: true,
+			subtree: true,
+			characterData: true
+		});
+	});
+	return () => page.evaluate(() => sessionStorage.getItem('titles-of-the-test')?.split('\n') ?? []);
+}
+
 const oneTurn = (page: Page) =>
 	page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
@@ -192,6 +211,7 @@ test('an Admin who takes the own role away goes to Settings without Access', asy
 	server
 }) => {
 	server.everyone = twoAdmins;
+	const titles = await recordTitles(page);
 	await page.goto('/problems');
 	await shell(page).getByRole('link', { name: 'Settings' }).click();
 	await accessLink(page).click();
@@ -201,6 +221,8 @@ test('an Admin who takes the own role away goes to Settings without Access', asy
 	await expect(page).toHaveURL('/settings');
 	await expect(title(page, 'Settings')).toBeVisible();
 	await expect(panels(page)).toHaveText([/^Personal/]);
+	// The address changes before the role, so the page that does not exist never shows.
+	expect(await titles()).toEqual(['Problems', 'Settings']);
 	expect(server.roleChanges).toEqual([{ id: people.admin.id, is_admin: false }]);
 	expect(server.refused).toBe(0);
 	// The address of Access is not in the history, because it does not exist for this person now.

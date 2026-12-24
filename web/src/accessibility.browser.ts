@@ -48,9 +48,9 @@ for (const theme of ['light', 'dark']) {
 			const names: string[] = [];
 			for (let step = 0; step < 12; step += 1) {
 				await page.keyboard.press('Tab');
-				const name = await nameOfVisibleFocus(page);
-				if (!name) break;
-				names.push(name);
+				const focused = await nameOfVisibleFocus(page);
+				if (!focused) break;
+				names.push(focused);
 			}
 			const list = ['Access People and sign-in', 'Personal Theme'];
 			const fromList = name === '320px' ? ['Back to Settings'] : list;

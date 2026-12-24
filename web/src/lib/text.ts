@@ -57,7 +57,14 @@ export const text = {
 			issuer: 'Issuer of the identity provider',
 			client_id: 'Client ID',
 			redirect_url: 'Redirect address',
-			first_admin: 'First Admin'
+			first_admin: 'First Admin',
+			/** The name of each setting in the configuration of the install. */
+			setting: {
+				issuer: 'FIXES_OIDC_ISSUER',
+				client_id: 'FIXES_OIDC_CLIENT_ID',
+				redirect_url: 'FIXES_URL + /sign-in/callback',
+				first_admin: 'FIXES_FIRST_ADMIN'
+			}
 		},
 		people: {
 			title: 'People',

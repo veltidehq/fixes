@@ -15,6 +15,9 @@ use super::provider::Identity;
 
 // The web interface waits 5 s for an answer, and a request asks two times: for the session, then for its own data.
 const ANSWER_LIMIT: Duration = Duration::from_secs(2);
+// NOTE: PostgreSQL waits on for a lock after Fixes gave up, and that keeps a connection. So this limit ends first.
+const LOCK_LIMIT: Duration = Duration::from_millis(1500);
+const _: () = assert!(LOCK_LIMIT.as_millis() < ANSWER_LIMIT.as_millis());
 
 /// A person as the API shows it.
 #[derive(Clone, Debug, FromRow, Serialize)]
@@ -140,8 +143,9 @@ async fn save(
 /// Starts a transaction that writes people. Each sign-in needs its limit, because a new row waits for `lock_people` too.
 pub async fn begin(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
     let mut transaction = pool.begin().await?;
-    // NOTE: shorter than ANSWER_LIMIT, because PostgreSQL waits on after Fixes gave up, and that keeps a connection.
-    sqlx::query("SET LOCAL lock_timeout = '1500ms'")
+    // As SET LOCAL, which takes no parameter.
+    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
+        .bind(format!("{}ms", LOCK_LIMIT.as_millis()))
         .execute(&mut *transaction)
         .await?;
     Ok(transaction)

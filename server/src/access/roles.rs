@@ -55,6 +55,7 @@ pub struct PeoplePage {
 pub async fn list(pool: &PgPool, after: Option<Cursor>) -> Result<PeoplePage, Error> {
     // One row more than the page has, which says whether there is a next page.
     let limit = i64::try_from(PAGE_SIZE + 1).unwrap_or(i64::MAX);
+    // ponytail: no index has this order, so each page sorts all people. Add one on (is_admin, id) if the list gets slow.
     let people = sqlx::query_as(
         "SELECT id, name, email, is_admin FROM access.people
          WHERE $1::boolean IS NULL OR (is_admin, id) < ($1, $2)

@@ -24,7 +24,8 @@
 	}
 </script>
 
-<ul class="border-b border-rule">
+<!-- Safari takes the list role from a list without markers, and a screen reader then names no list. -->
+<ul role="list" class="border-b border-rule">
 	{#each people as person (person.id)}
 		<PersonRow {person} canChange={!(person.is_admin && hasOneAdmin)} onchange={show} />
 	{/each}

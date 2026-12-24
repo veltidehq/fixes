@@ -54,7 +54,7 @@ export class Session {
 	async #ask(): Promise<void> {
 		const changes = this.#changes;
 		const answer = await askWhoIAm();
-		// An answer from before the sign-out would open the page again.
+		// An answer from before a sign-out or a role change would bring back what is gone.
 		if (changes !== this.#changes) return;
 		if (answer && 'data' in answer) {
 			this.person = answer.data;

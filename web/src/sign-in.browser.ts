@@ -288,7 +288,8 @@ test('no answer about the session in 5 s shows the shell with the band', async (
 	await page.goto('/problems');
 	await expect.poll(() => server.sessionAsked).toBe(1);
 	await expect(page.getByRole('alert')).toHaveText("Fixes can't be reached.", { timeout: 6500 });
-	expect(Date.now() - start).toBeGreaterThanOrEqual(5000);
+	// The limit of the page started some milliseconds before the fake server got the question.
+	expect(Date.now() - start).toBeGreaterThanOrEqual(4900);
 	await expect(shell(page)).toBeVisible();
 });
 
