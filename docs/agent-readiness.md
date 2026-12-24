@@ -79,7 +79,7 @@ Times are from 2026-12-23. The proofs with product code are from Story 1.1.
 | L5 | `unwrap` in Rust code | `check:rust`, clippy with file and line | Throwaway crate: failed in 1.1 s at `lib.rs:4`, passed after the repair |
 | L6 | Wrong Rust behaviour | `check:rust`, nextest with expected and actual value | Throwaway crate: `left: 1, right: 2` in 5.7 s, passed after the repair |
 | L7 | Wrong web code | `check:web` | Planted in a copy of `web/`: a type error (`svelte-check`, file and line), an unused variable (ESLint, file and line) and an image from another address (Vitest, with the address). Each failed |
-| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests: both passed in CI run 51474920015 on 2026-12-24. A container test that fails was not seen yet |
+| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests, 2026-12-24: the traffic test failed in CI run 51485592906 after 11 minutes, and `gh` showed the packet and the capture. After the repair, both passed in run 51490834538 |
 | L9 | A failed or skipped job that looks green | `ci-gate` | The same run: `ci-gate` failed because `check` failed. A skipped job was refused in a local test |
 
 The full gate took 55 s on 2026-12-23 and 81 s on 2026-12-24 with the browser tests, with the Rust dependencies already built.
@@ -97,7 +97,7 @@ The full gate took 55 s on 2026-12-23 and 81 s on 2026-12-24 with the browser te
 
 Done: the accessibility check of **D6** in Story 1.2. `web/src/accessibility.browser.ts` runs axe with the WCAG 2.1 A and AA
 rules on each page, in both themes, at 1440, 1279 and 320 px, and checks the focus ring and the tab order. It is part of
-`check:web`, so CI runs it too. In the story it found a link with a contrast of 1.16. It is not proven in CI yet.
+`check:web`, so CI runs it too. In the story it found a link with a contrast of 1.16. It passed in CI run 51490834538.
 Playwright downloads its Chromium by version, without a signature check.
 
 Done: **D1** in Story 1.1. The job `codeql` analyses Rust, TypeScript and Actions without an upload, because
