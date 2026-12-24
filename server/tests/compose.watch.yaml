@@ -11,6 +11,8 @@ services:
       - -i
       - any
       - "(tcp[tcpflags] & (tcp-syn|tcp-ack) == tcp-syn) or (ip6 proto 6 and ip6[53] & 0x12 == 0x02) or udp"
+    # Without the search domain of the host, a lookup has exactly the name that the server asked for.
+    dns_search: ["."]
     ports:
       - "127.0.0.1:8080:8080"
     healthcheck:
