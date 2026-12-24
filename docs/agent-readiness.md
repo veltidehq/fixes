@@ -5,9 +5,10 @@ it works. Owner: Daniel decides, Vera (`bmad-agent-steward`) maintains.
 
 ## Status
 
-**building** (2026-12-23). The local loops and CI are proven, except the items in
+**building** (2026-12-24). The local loops and CI are proven, except the items in
 [Deferred](#deferred-with-the-event-that-ends-it). Open before `ready`: the readiness score, which has
-no result yet, the Rust part of L1 (D3), and the first CI run of the jobs `codeql` and `containers` with code.
+no result yet, and the Rust part of L1 (D3). The jobs `codeql` and `containers` passed with code for the
+first time in CI run 51474920015.
 
 Daniel starts the story loop before `ready` (S1).
 
@@ -78,7 +79,7 @@ Times are from 2026-12-23. The proofs with product code are from Story 1.1.
 | L5 | `unwrap` in Rust code | `check:rust`, clippy with file and line | Throwaway crate: failed in 1.1 s at `lib.rs:4`, passed after the repair |
 | L6 | Wrong Rust behaviour | `check:rust`, nextest with expected and actual value | Throwaway crate: `left: 1, right: 2` in 5.7 s, passed after the repair |
 | L7 | Wrong web code | `check:web` | Planted in a copy of `web/`: a type error (`svelte-check`, file and line), an unused variable (ESLint, file and line) and an image from another address (Vitest, with the address). Each failed |
-| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests: `container_compose_starts_fixes` exists, but has not run yet |
+| L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests: both passed in CI run 51474920015 on 2026-12-24. A container test that fails was not seen yet |
 | L9 | A failed or skipped job that looks green | `ci-gate` | The same run: `ci-gate` failed because `check` failed. A skipped job was refused in a local test |
 
 The full gate took 55 s on 2026-12-23, with the Rust dependencies already built.
@@ -96,7 +97,8 @@ The full gate took 55 s on 2026-12-23, with the Rust dependencies already built.
 
 Done: **D1** in Story 1.1. The job `codeql` analyses Rust, TypeScript and Actions without an upload, because
 an upload needs a write permission. Its last step prints and fails on each result. The same analysis on
-this Mac (CodeQL 2.27.4) gave no result, and a planted result failed the step.
+this Mac (CodeQL 2.27.4) gave no result, and a planted result failed the step. In CI it ran for the first
+time in run 51474920015, without a result.
 
 ## Environment and threat model
 
