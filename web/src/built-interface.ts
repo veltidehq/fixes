@@ -18,7 +18,8 @@ export const answers = {
 	proxyPage: (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Sign in</h1>' }),
 	networkError: (route) => route.abort('connectionrefused'),
 	silence: () => Promise.resolve(),
-	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.')
+	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.'),
+	notSetUp: refusal(503, 'sign_in_not_set_up', 'Sign-in is not set up in this installation.')
 } satisfies Record<string, Answer>;
 
 export type Person = { id: string; name: string; email: string | null; is_admin: boolean };
@@ -49,6 +50,10 @@ export class Server {
 	asked = 0;
 	/** The person of the session; without one, the server refuses as the real one does. */
 	person: Person | undefined = people.admin;
+	/** How many times the page asked who the person is. */
+	sessionAsked = 0;
+	/** Takes the place of each answer about the session. */
+	sessionAnswer: Answer | undefined;
 	/** The return path of each sign-in that the page started. */
 	signIns: (string | null)[] = [];
 	signOuts = 0;
@@ -78,6 +83,8 @@ export class Server {
 	#session(route: Route): Promise<void> {
 		const request = route.request();
 		const { pathname } = new URL(request.url());
+		if (pathname === '/api/v1/people/me') this.sessionAsked += 1;
+		if (this.sessionAnswer) return this.sessionAnswer(route);
 		if (!this.person) return answers.signedOut(route);
 		if (pathname === '/api/v1/people/me' && request.method() === 'GET') {
 			return route.fulfill({ json: this.person, headers: { 'cache-control': 'no-store' } });

@@ -7,6 +7,7 @@ mod running_fixes;
 
 use std::collections::HashMap;
 use std::error::Error;
+use std::time::Duration;
 
 use aws_lc_rs::digest;
 use identity_provider::{CLIENT_ID, CLIENT_SECRET, Person, Provider, Token};
@@ -199,6 +200,12 @@ async fn container_a_person_signs_in() -> TestResult {
     assert_eq!(hashes, [hash.as_ref()], "the database has only the SHA-256");
     let seconds = "SELECT extract(epoch FROM expires_at - created_at)::bigint FROM access.sessions";
     assert_eq!(install.fixes.number(seconds).await?, 12 * 60 * 60);
+
+    sqlx::query("UPDATE access.people SET is_admin = false")
+        .execute(&install.fixes.database)
+        .await?;
+    let me = browser.get(ME).await?.json()?;
+    assert_eq!(me["is_admin"], false, "each request reads the role again");
     install.end(&[&browser]).await
 }
 
@@ -336,6 +343,55 @@ async fn container_only_the_named_person_becomes_admin() -> TestResult {
     let admins = "SELECT count(*) FROM access.people WHERE is_admin";
     assert_eq!(install.fixes.number(admins).await?, 1);
     install.end(&[]).await
+}
+
+#[tokio::test]
+async fn container_two_named_people_at_the_same_time_give_one_admin() -> TestResult {
+    let install = install("admin_race", "ada@example.com").await?;
+    let mut returns = Vec::new();
+    for subject in ["s-1", "s-2", "s-3", "s-4"] {
+        let mut browser = install.fixes.browser();
+        let start = browser.get("/sign-in").await?;
+        let person = Person { subject, ..ADA };
+        returns.push((browser, install.approve(&start, person, Token::Good)?));
+    }
+    let [(a, to_a), (b, to_b), (c, to_c), (d, to_d)] = &mut returns[..] else {
+        return Err("not four people".into());
+    };
+    // Nobody can save a session before all four wait, so the four sign-ins really overlap.
+    let mut barrier = install.fixes.database.begin().await?;
+    sqlx::query("LOCK TABLE access.sessions IN EXCLUSIVE MODE")
+        .execute(&mut *barrier)
+        .await?;
+    let open_barrier = async {
+        let waiting = "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
+        let all_wait = async {
+            while install.fixes.number(waiting).await? < 4 {
+                tokio::task::yield_now().await;
+            }
+            TestResult::Ok(())
+        };
+        // A sign-in that fails early never waits, and the loop would not end.
+        let in_time = tokio::time::timeout(Duration::from_secs(20), all_wait).await;
+        in_time.map_err(|_| "fewer than four sign-ins wait for the lock")??;
+        Ok(barrier.commit().await?)
+    };
+    let answers = tokio::try_join!(
+        a.get(to_a),
+        b.get(to_b),
+        c.get(to_c),
+        d.get(to_d),
+        open_barrier
+    )?;
+    for answer in [answers.0, answers.1, answers.2, answers.3] {
+        assert_eq!(answer.header("location"), Some("/"), "{answer:?}");
+    }
+    assert_eq!(install.fixes.number(PEOPLE).await?, 4);
+    let admins = "SELECT count(*) FROM access.people WHERE is_admin";
+    assert_eq!(install.fixes.number(admins).await?, 1);
+    let browsers: Vec<_> = returns.iter().map(|(browser, _)| browser).collect();
+    install.end(&browsers).await
 }
 
 #[tokio::test]

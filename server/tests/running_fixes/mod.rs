@@ -198,9 +198,13 @@ impl Fixes {
         let log = std::fs::read_to_string(&self.log)?;
         assert!(log.contains("Fixes listens"), "the log is not complete");
         assert!(!secrets.is_empty(), "the test names no secret");
-        for secret in secrets {
-            assert!(secret.len() >= 8, "{secret} is too short to be a secret");
-            assert!(!log.contains(secret.as_str()), "the log has {secret}");
+        // The messages give only the position, because CodeQL refuses a secret in the output of a test too.
+        for (position, secret) in secrets.iter().enumerate() {
+            assert!(secret.len() >= 8, "secret {position} is too short");
+            assert!(
+                !log.contains(secret.as_str()),
+                "the log has secret {position}"
+            );
         }
         Ok(())
     }

@@ -1,11 +1,15 @@
-//! The HTTP routes: health, readiness and the web interface.
+//! The HTTP routes: health, readiness, sign-in, the API and the web interface.
 
 use std::path::Path;
 use std::time::Duration;
 
-use axum::extract::State;
-use axum::http::header::CACHE_CONTROL;
-use axum::http::{HeaderValue, StatusCode};
+use axum::extract::{Request, State};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, HeaderName, ORIGIN, REFERRER_POLICY,
+    X_CONTENT_TYPE_OPTIONS,
+};
+use axum::http::{HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
@@ -13,15 +17,27 @@ use serde_json::{Value, json};
 use sqlx::{ConnectOptions, PgPool};
 use tokio::time::timeout;
 use tower_http::services::{ServeDir, ServeFile};
-use tower_http::set_header::SetResponseHeader;
+use tower_http::set_header::{SetResponseHeader, SetResponseHeaderLayer};
+
+use crate::access::{self, Access};
 
 // Together well below 3 s, the longest time that a readiness request may take.
 const READY_LIMIT: Duration = Duration::from_secs(1);
 const CAUSE_LIMIT: Duration = Duration::from_millis(500);
 
+/// On each answer. The page itself has a stricter policy, which cannot say who may put it in a frame.
+const PROTECTION: [(HeaderName, &str); 3] = [
+    (CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"),
+    (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    (REFERRER_POLICY, "same-origin"),
+];
+
 #[derive(Debug)]
 enum Error {
     NotReady,
+    WrongOrigin,
+    NotFound,
+    MethodNotAllowed,
 }
 
 impl IntoResponse for Error {
@@ -32,25 +48,86 @@ impl IntoResponse for Error {
                 "not_ready",
                 "The database does not answer.",
             ),
+            Self::WrongOrigin => (
+                StatusCode::FORBIDDEN,
+                "wrong_origin",
+                "This request does not come from the address of Fixes.",
+            ),
+            Self::NotFound => (
+                StatusCode::NOT_FOUND,
+                "not_found",
+                "This address does not exist.",
+            ),
+            Self::MethodNotAllowed => (
+                StatusCode::METHOD_NOT_ALLOWED,
+                "method_not_allowed",
+                "This address does not permit this method.",
+            ),
         };
         let body = json!({"error": {"code": code, "message": message, "details": {}}});
         (status, Json(body)).into_response()
     }
 }
 
-pub fn router(pool: PgPool, web: &Path) -> Router {
+pub fn router(pool: PgPool, access: Access, web: &Path) -> Router {
     let assets = ServeDir::new(web.join("_app")).append_index_html_on_directories(false);
     let page = ServeDir::new(web).fallback(ServeFile::new(web.join("index.html")));
     // The browser asks each time, so that it does not show an old page after an upgrade.
     let no_cache = HeaderValue::from_static("no-cache");
     let page = SetResponseHeader::overriding(page, CACHE_CONTROL, no_cache);
-    Router::new()
+    let router = Router::new()
         .route("/healthz", get(healthz))
         .route("/readyz", get(readyz))
         // A page from before an upgrade asks for old assets: it needs a 404, not HTML in place of a script.
         .nest_service("/_app", assets)
         .fallback_service(page)
         .with_state(pool)
+        .merge(access::sign_in_routes().with_state(access.clone()))
+        .merge(api(access::api_routes(), access));
+    PROTECTION
+        .into_iter()
+        .fold(router, |router, (name, value)| {
+            let value = HeaderValue::from_static(value);
+            router.layer(SetResponseHeaderLayer::overriding(name, value))
+        })
+}
+
+/// Closes each operation in `v1` to a request without a session, and all of `/api` to other sites.
+fn api(v1: Router<Access>, access: Access) -> Router {
+    let session = middleware::from_fn_with_state(access.clone(), access::require_session);
+    // NOTE: the 405 comes after the session check here, so that it goes around that check.
+    let v1 = v1
+        .route_layer(session)
+        .method_not_allowed_fallback(async || Error::MethodNotAllowed);
+    let origin = middleware::from_fn_with_state(access.clone(), require_own_origin);
+    let no_store = HeaderValue::from_static("no-store");
+    let api = Router::new()
+        .nest("/v1", v1)
+        .fallback(async || Error::NotFound)
+        .layer(origin)
+        .layer(SetResponseHeaderLayer::overriding(CACHE_CONTROL, no_store))
+        .with_state(access);
+    Router::new()
+        // `nest` leaves this one path to the web interface.
+        .route_service("/api/", api.clone().into_service())
+        .nest("/api", api)
+}
+
+/// A browser always says from which site a change comes, so a missing `Origin` is refused too.
+async fn require_own_origin(
+    State(access): State<Access>,
+    request: Request,
+    next: Next,
+) -> Result<Response, Error> {
+    let is_read = [Method::GET, Method::HEAD].contains(request.method());
+    let mut origins = request.headers().get_all(ORIGIN).iter();
+    let is_own = origins
+        .next()
+        .is_some_and(|origin| origin == access.origin());
+    if is_read || (is_own && origins.next().is_none()) {
+        return Ok(next.run(request).await);
+    }
+    Err(Error::WrongOrigin)
 }
 
 async fn healthz() -> Json<Value> {
@@ -77,90 +154,4 @@ async fn cause(pool: &PgPool) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::body::{Body, to_bytes};
-    use axum::http::Request;
-    use std::time::Instant;
-    use tokio::net::TcpListener;
-    use tower::ServiceExt;
-
-    /// A web folder of its own for each test, and a database at `port` of this machine.
-    async fn respond(test: &str, port: u16, path: &str) -> Response {
-        let web = std::env::temp_dir().join(format!("fixes-httpapi-{}-{test}", std::process::id()));
-        std::fs::create_dir_all(web.join("_app")).unwrap();
-        std::fs::write(web.join("index.html"), "<h1>Fixes</h1>").unwrap();
-        std::fs::write(web.join("_app/start.js"), "start()").unwrap();
-
-        let url = format!("postgres://fixes:hidden@127.0.0.1:{port}/fixes");
-        let router = router(PgPool::connect_lazy(&url).unwrap(), &web);
-        let request = Request::get(path).body(Body::empty()).unwrap();
-        let response = router.oneshot(request).await.unwrap();
-        std::fs::remove_dir_all(web).unwrap();
-        response
-    }
-
-    async fn ask(test: &str, port: u16, path: &str) -> (StatusCode, String) {
-        let response = respond(test, port, path).await;
-        let status = response.status();
-        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, String::from_utf8(body.to_vec()).unwrap())
-    }
-
-    fn assert_not_ready((status, body): (StatusCode, String)) {
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        let body: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(body["error"]["code"], "not_ready");
-        assert_eq!(body["error"]["message"], "The database does not answer.");
-        assert_eq!(
-            body["error"]["details"],
-            json!({}),
-            "the cause is for the log"
-        );
-    }
-
-    #[tokio::test]
-    async fn healthz_answers_without_the_database() {
-        let (status, _) = ask("healthz", 1, "/healthz").await;
-        assert_eq!(status, StatusCode::OK);
-    }
-
-    #[tokio::test]
-    async fn readyz_refuses_when_the_database_is_down() {
-        assert_not_ready(ask("down", 1, "/readyz").await);
-    }
-
-    #[tokio::test]
-    async fn readyz_refuses_in_time_when_the_database_is_silent() {
-        let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let start = Instant::now();
-        assert_not_ready(ask("silent", silent.local_addr().unwrap().port(), "/readyz").await);
-        assert!(start.elapsed() < Duration::from_secs(3));
-    }
-
-    #[tokio::test]
-    async fn root_and_client_routes_give_the_web_interface() {
-        for (test, path) in [("root", "/"), ("client-route", "/projects/x")] {
-            let (status, body) = ask(test, 1, path).await;
-            assert_eq!((status, body.as_str()), (StatusCode::OK, "<h1>Fixes</h1>"));
-        }
-    }
-
-    #[tokio::test]
-    async fn the_browser_checks_the_page_each_time() {
-        for (test, path) in [("cache-root", "/"), ("cache-route", "/projects/x")] {
-            assert_eq!(
-                respond(test, 1, path).await.headers()[CACHE_CONTROL],
-                "no-cache"
-            );
-        }
-    }
-
-    #[tokio::test]
-    async fn a_missing_asset_is_not_the_web_interface() {
-        let (status, body) = ask("asset", 1, "/_app/start.js").await;
-        assert_eq!((status, body.as_str()), (StatusCode::OK, "start()"));
-        let (status, body) = ask("old-asset", 1, "/_app/old.js").await;
-        assert_eq!((status, body.as_str()), (StatusCode::NOT_FOUND, ""));
-    }
-}
+mod tests;

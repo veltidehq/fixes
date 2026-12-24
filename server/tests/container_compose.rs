@@ -15,21 +15,35 @@ const LOOKUP_PORT: u16 = 53;
 const SERVER_PORT: u16 = 8080;
 const PASSWORD: &str = "do-not-log-me/?#";
 const COMPOSE_FILE: &str = "deploy/compose.yaml";
+/// Fixes calls the provider only at a sign-in, so this one does not need to exist.
+const SIGN_IN: [(&str, &str); 5] = [
+    ("FIXES_URL", "https://fixes.example"),
+    ("FIXES_OIDC_ISSUER", "https://accounts.example"),
+    ("FIXES_OIDC_CLIENT_ID", "fixes"),
+    ("FIXES_OIDC_CLIENT_SECRET", PASSWORD),
+    ("FIXES_FIRST_ADMIN", "ada@example.com"),
+];
 
 fn compose(arguments: &[&str]) -> TestResult<String> {
     docker_compose(
         &[COMPOSE_FILE, "server/tests/compose.watch.yaml"],
+        &SIGN_IN,
         arguments,
     )
 }
 
-fn docker_compose(files: &[&str], arguments: &[&str]) -> TestResult<String> {
+fn docker_compose(
+    files: &[&str],
+    settings: &[(&str, &str)],
+    arguments: &[&str],
+) -> TestResult<String> {
     let output = Command::new("docker")
         // A project name of its own, so that the test never removes the data of a real installation.
         .args(["compose", "--project-name", "fixes-test"])
         .args(files.iter().flat_map(|file| ["--file", file]))
         .args(arguments)
         .env("FIXES_DATABASE_PASSWORD", PASSWORD)
+        .envs(settings.iter().copied())
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
         .output()?;
     let text = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -101,6 +115,14 @@ fn assert_web_interface_opens() -> TestResult {
     let (status, theme) = get("/theme.js")?;
     assert_eq!(status, 200);
     assert!(theme.contains("fixes-theme"), "{theme}");
+    Ok(())
+}
+
+/// The image has the certificates that the client of the provider needs; without them the server stops.
+fn assert_sign_in_is_set_up() -> TestResult {
+    let (status, body) = get("/api/v1/people/me")?;
+    assert_eq!(status, 401, "{body}");
+    assert!(body.contains(r#""code":"signed_out""#), "{body}");
     Ok(())
 }
 
@@ -231,6 +253,7 @@ fn container_compose_starts_fixes() -> TestResult {
     compose(&["up", "--build", "--detach"])?;
     wait_until_ready()?;
     assert_web_interface_opens()?;
+    assert_sign_in_is_set_up()?;
     assert_migrations_ran_first()?;
     assert_ready_follows_the_database()?;
     assert_stops_cleanly()?;
@@ -240,7 +263,7 @@ fn container_compose_starts_fixes() -> TestResult {
 /// The other test replaces the ports, so this one reads the file that an Admin uses.
 #[test]
 fn container_compose_publishes_only_the_interface_on_this_machine() -> TestResult {
-    let config = docker_compose(&[COMPOSE_FILE], &["config", "--format", "json"])?;
+    let config = docker_compose(&[COMPOSE_FILE], &[], &["config", "--format", "json"])?;
     let config: serde_json::Value = serde_json::from_str(&config)?;
     let ports = config["services"]["server"]["ports"]
         .as_array()
@@ -249,6 +272,25 @@ fn container_compose_publishes_only_the_interface_on_this_machine() -> TestResul
     assert_eq!(ports[0]["host_ip"], "127.0.0.1");
     assert_eq!(ports[0]["published"], "8080");
     assert!(config["services"]["db"]["ports"].is_null());
+    Ok(())
+}
+
+#[test]
+fn container_compose_gives_the_sign_in_settings_to_the_server() -> TestResult {
+    let read = |settings: &[(&str, &str)]| -> TestResult<serde_json::Value> {
+        let config = docker_compose(&[COMPOSE_FILE], settings, &["config", "--format", "json"])?;
+        let config: serde_json::Value = serde_json::from_str(&config)?;
+        Ok(config["services"]["server"]["environment"].clone())
+    };
+    let (set, default) = (read(&SIGN_IN)?, read(&[])?);
+    for (name, value) in SIGN_IN {
+        assert_eq!(set[name], value);
+        let expected = match name {
+            "FIXES_URL" => "http://127.0.0.1:8080",
+            _ => "",
+        };
+        assert_eq!(default[name], expected, "{name}");
+    }
     Ok(())
 }
 

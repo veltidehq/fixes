@@ -48,6 +48,38 @@ export const text = {
 			'This browser did not save your choice. The theme changes back when you reload the page.'
 	},
 
+	noRole: 'You have no role in Fixes yet. Ask an Admin for access.',
+	userMenu: {
+		admin: 'Admin',
+		noRole: 'No role',
+		signOut: 'Sign out',
+		signOutFailed: 'Fixes did not sign you out. Try again.'
+	},
+	signIn: {
+		title: 'Sign in to Fixes',
+		detail: 'Use your company account.',
+		link: 'Sign in',
+		ended: 'Your session ended.',
+		left: 'You signed out of Fixes only. This browser can still be signed in to your company account.'
+	},
+	notSetUp: {
+		title: 'Sign-in is not set up',
+		detail:
+			'Nobody can use Fixes yet. The person who installed it must add the sign-in settings. The README of Fixes lists them.'
+	},
+	signInFailed: {
+		title: 'Fixes did not sign you in',
+		reasons: {
+			cancelled: 'The sign-in was cancelled, or your company account has no access to Fixes.',
+			expired: 'The sign-in took too long, or a newer one replaced it.',
+			provider: 'The sign-in service of your company did not answer as Fixes expects.',
+			refused: 'Fixes could not prove that the answer of the sign-in service is real and for you.',
+			server: 'Fixes could not save your session, because of a problem in Fixes itself.'
+		},
+		otherReason: 'Something went wrong during the sign-in.',
+		tryAgain: 'Try again'
+	},
+
 	notFound: { title: 'This page does not exist.', link: 'Go to Home' },
 	pageFailed: { title: 'Fixes cannot show this page.', link: 'Go to Home' },
 

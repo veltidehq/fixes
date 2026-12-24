@@ -48,7 +48,7 @@ must stay below 5 minutes. Slow steps move to CI. They are not removed.
 | R1 | P1 | No `utils/`, `helpers/`, `common/`; a file has 500 lines or less | edit (folders); gate `structure` |
 | R2 | P1 | No global state; `anyhow` only in `main.rs` | gate `structure` |
 | R3 | P1 | Only the module calls and crate owners in `mise-tasks/check/modules.json` | gate `structure` |
-| R4 | P3 | No manual change in a `generated/` folder | edit. A drift check comes with the first generated code (D2) |
+| R4 | P3 | No manual change in a `generated/` folder | edit; gate `web` (`generated.test.ts` compares the client with `api/openapi.yaml`) |
 | R5 | P3 | No warnings, `unwrap`, `expect` or `unsafe` outside tests; no lint switched off | gate `rust`, `web`, `structure` |
 | R6 | P2 | Exact versions and committed lockfiles | gate `pins` |
 | R7 | P2 | No secret in the repository | gate `secrets`; GitHub push protection |
@@ -88,7 +88,6 @@ The full gate took 55 s on 2026-12-23 and 81 s on 2026-12-24 with the browser te
 
 | ID | Item | Trigger |
 | --- | --- | --- |
-| D2 | Drift check for generated code | The first `generated/` folder |
 | D3 | Proof of L1 with Rust. The proof for Svelte and L7 is done | Daniel agrees to add the component `rust-analyzer` to `mise.toml` |
 | D4 | Renovate for the pinned versions. `renovate.json` is not useful before the app is installed for `veltidehq` | Daniel installs the app |
 | D5 | `SECURITY.md` and private vulnerability reports on GitHub | Before the first public release (Epic 9) |
@@ -99,6 +98,9 @@ Done: the accessibility check of **D6** in Story 1.2. `web/src/accessibility.bro
 rules on each page, in both themes, at 1440, 1279 and 320 px, and checks the focus ring and the tab order. It is part of
 `check:web`, so CI runs it too. In the story it found a link with a contrast of 1.16. It passed in CI run 51490834538.
 Playwright downloads its Chromium by version, without a signature check.
+
+Done: **D2** in Story 1.3. `web/src/lib/api/generated.test.ts` makes the client again from `api/openapi.yaml` and
+fails when the saved file differs. A planted change in the contract failed the test.
 
 Done: **D1** in Story 1.1. The job `codeql` analyses Rust, TypeScript and Actions without an upload, because
 an upload needs a write permission. Its last step prints and fails on each result. The same analysis on

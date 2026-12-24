@@ -127,7 +127,10 @@ test('Try again keeps the focus until the server answers, then moves it to the m
 
 test('a page change works without the server and asks again', async ({ page, server }) => {
 	await page.goto('/');
-	await expect.poll(() => server.asked).toBe(1);
+	await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+	// The shell waits for the session, so its fonts start to load only now.
+	await page.evaluate(async () => void (await document.fonts.ready));
+	expect(server.asked).toBe(1);
 	await page.route('**/_app/**', (route) => route.abort());
 	server.answer = answers.networkError;
 	await page.getByRole('link', { name: 'Outcomes' }).click();

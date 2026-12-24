@@ -1,3 +1,4 @@
+mod access;
 mod httpapi;
 
 use std::env;
@@ -18,8 +19,7 @@ use tracing_subscriber::EnvFilter;
 // The other crates of the stack: later stories call them, and Cargo warns about an unused dependency.
 use {
     bollard as _, k8s_openapi as _, kube as _, oci_client as _, octocrab as _, oi_kit_agent as _,
-    oi_kit_providers as _, openidconnect as _, riverqueue as _, wasmtime as _, wasmtime_wasi as _,
-    wit_bindgen as _,
+    oi_kit_providers as _, riverqueue as _, wasmtime as _, wasmtime_wasi as _, wit_bindgen as _,
 };
 
 const DATABASE_START_LIMIT: Duration = Duration::from_secs(5);
@@ -49,6 +49,7 @@ const DATABASE_PARAMETERS: [&str; 18] = [
 ];
 
 struct Config {
+    access: access::Settings,
     database: PgConnectOptions,
     listen: SocketAddr,
     web: PathBuf,
@@ -83,13 +84,14 @@ async fn run() -> Result<()> {
         () = stop_signal(&mut terminate, &mut interrupt) => return Ok(()),
     };
 
+    let access = access::Access::new(pool.clone(), config.access)?;
     let listener = TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     tracing::info!(address = %listener.local_addr()?, "Fixes listens");
     let (begin_stop, stop_begins) = oneshot::channel::<()>();
     let mut server = pin!(
-        axum::serve(listener, httpapi::router(pool.clone(), &config.web))
+        axum::serve(listener, httpapi::router(pool.clone(), access, &config.web))
             .with_graceful_shutdown(async { stop_begins.await.unwrap_or_default() })
             .into_future()
     );
@@ -152,6 +154,7 @@ fn read_config(setting: impl Fn(&str) -> Option<String>) -> Result<Config> {
         "FIXES_WEB_DIR has no index.html; build the web interface first"
     );
     Ok(Config {
+        access: access::Settings::read(setting)?,
         database,
         listen,
         web,
@@ -195,7 +198,8 @@ mod tests {
         read_config(|name| match name {
             "DATABASE_URL" => Some("postgres://fixes@localhost/fixes?sslmode=require".to_owned()),
             "FIXES_WEB_DIR" => web.to_str().map(str::to_owned),
-            _ => listen.map(str::to_owned),
+            "FIXES_LISTEN" => listen.map(str::to_owned),
+            _ => None,
         })
     }
 

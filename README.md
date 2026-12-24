@@ -12,7 +12,7 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. Fixes starts and shows its pages, but it has no sign-in and does no work yet. In Settings, Personal you can change the theme.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme.
 
 ## Start Fixes
 
@@ -22,7 +22,7 @@ You need a container engine with Compose, for example Docker. From a checkout of
 docker compose -f deploy/compose.yaml up --build
 ```
 
-The first build takes several minutes. Then open <http://127.0.0.1:8080>. Only your own machine can open this address, because there is no sign-in yet.
+The first build takes several minutes. Then open <http://127.0.0.1:8080>. Only your own machine can open this address. The page says that sign-in is not set up: nobody can use Fixes before you [set it up](#set-up-sign-in).
 
 - The database password is `FIXES_DATABASE_PASSWORD`, with the default `fixes`. Set it before the first start: PostgreSQL keeps the first password. The port of the database is not published.
 - `GET /healthz` answers when the server runs. `GET /readyz` answers 200 only when the database answers too.
@@ -36,4 +36,56 @@ To run the server without a container, build the interface (`npm ci && npm run b
 | `PGPASSWORD` | Database password, when it is not in `DATABASE_URL` | none |
 | `FIXES_LISTEN` | IP address and port of the server | `127.0.0.1:8080` |
 | `FIXES_WEB_DIR` | Folder of the built interface | `web/build` |
+| `FIXES_URL` and the four sign-in settings | See [Set up sign-in](#set-up-sign-in) | |
 | `RUST_LOG` | Log level. `debug` and `trace` also show the logs of the libraries, which can contain private data | `info` |
+
+## Set up sign-in
+
+People sign in at the identity provider of your company, with OpenID Connect. Fixes has no passwords of its own.
+
+1. Add Fixes to your identity provider as a web application (a confidential client with the authorization code flow). Its redirect address is `<FIXES_URL>/sign-in/callback`, for example `https://fixes.example.com/sign-in/callback`.
+2. Give Fixes these settings, for example in the file `deploy/.env`, and start it again:
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| `FIXES_URL` | The address at which people open Fixes, without a path. It must start with `https://`, except on your own machine | `http://127.0.0.1:8080` |
+| `FIXES_OIDC_ISSUER` | Issuer address of the provider, exactly as its `/.well-known/openid-configuration` names it | none |
+| `FIXES_OIDC_CLIENT_ID` | Client ID of Fixes at the provider | none |
+| `FIXES_OIDC_CLIENT_SECRET` | Client secret of Fixes at the provider | none |
+| `FIXES_FIRST_ADMIN` | Email address of the first Admin, or the subject (`sub`) that the provider gives this person | none |
+
+Set all four sign-in settings or none of them. With only some, the server stops and its log names the missing one.
+
+- **The first Admin** becomes Admin at a sign-in while Fixes has no Admin. After that, the setting gives nothing more. An email address works only when the provider sends `email_verified: true`. If your provider does not send it, use the subject. Fixes reads each value with an `@` as an email address.
+- **Everybody else** who can sign in at the provider gets an account without a role, and sees no Project. If anybody can make an account at your provider, for example at a public one, permit only your own people in the settings of the provider.
+- **One address.** Fixes works only at `FIXES_URL`. `localhost` is not `127.0.0.1`: at the wrong one of the two, the sign-in fails.
+- **Safari needs HTTPS,** also on your own machine. At an `http://` address it refuses the cookies of Fixes, and each sign-in fails as expired. Chrome works without HTTPS on your own machine.
+- **A session** ends 12 hours after the sign-in. An account that you close at the provider can use Fixes until then. Sign out ends only the session of Fixes, not the one at the provider.
+
+### Let other people open Fixes
+
+The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
+
+### A company certificate or an outgoing proxy
+
+Fixes calls the provider directly. If that needs a proxy or the certificate authority of your company, add a second Compose file, and start with `-f deploy/compose.yaml -f <your file>`:
+
+```yaml
+services:
+  server:
+    environment:
+      HTTPS_PROXY: http://proxy.example.com:3128
+      SSL_CERT_FILE: /certificates.pem
+    volumes:
+      - ./certificates.pem:/certificates.pem:ro
+```
+
+The file in `SSL_CERT_FILE` replaces the usual list of certificate authorities. If you also need public ones, put them in the same file.
+
+### When the only Admin has left, or the provider changes
+
+A person belongs to one provider, so an Admin of an earlier provider still counts. Take the role away in the database. Then name another person in `FIXES_FIRST_ADMIN`, start Fixes again, and let that person sign in.
+
+```sh
+docker compose -f deploy/compose.yaml exec db psql --username=fixes --command="UPDATE access.people SET is_admin = false"
+```

@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { answers, expect, test } from './built-interface';
+import { answers, expect, people, test } from './built-interface';
 
 const paths = [
 	'/',
@@ -43,7 +43,7 @@ for (const theme of ['light', 'dark']) {
 			await page.goto('/settings/personal');
 			await expect(page.getByRole('alert')).toBeVisible();
 			const names: string[] = [];
-			for (let step = 0; step < 10; step += 1) {
+			for (let step = 0; step < 11; step += 1) {
 				await page.keyboard.press('Tab');
 				const focus = await describeFocus(page);
 				if (!focus) break;
@@ -58,6 +58,7 @@ for (const theme of ['light', 'dark']) {
 				'Projects',
 				'Outcomes',
 				'Settings',
+				'AL Ada Lovelace Admin',
 				'Try again',
 				fromList,
 				theme === 'dark' ? 'Dark' : 'Light'
@@ -75,6 +76,56 @@ for (const theme of ['light', 'dark']) {
 		await expect(page.locator('[data-slot=tooltip-content]')).toBeVisible();
 		await expectNoFailure(page, 'tooltip');
 	});
+}
+
+for (const theme of ['light', 'dark']) {
+	for (const { name, ...size } of windows) {
+		test(`WCAG 2.1 AA: the pages without a session, ${theme}, ${name}`, async ({
+			page,
+			server
+		}) => {
+			await page.setViewportSize(size);
+			await page.addInitScript((value) => localStorage.setItem('fixes-theme', value), theme);
+			server.person = undefined;
+			for (const [path, answer, title] of [
+				['/projects', answers.signedOut, 'Sign in to Fixes'],
+				['/projects', answers.notSetUp, 'Sign-in is not set up'],
+				['/sign-in-failed?reason=refused', answers.signedOut, 'Fixes did not sign you in']
+			] as const) {
+				server.sessionAnswer = answer;
+				await page.goto(path);
+				await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+				await expectNoFailure(page, title);
+				const [content, visible] = await page.evaluate(() => {
+					const root = document.documentElement;
+					return [root.scrollWidth, root.clientWidth];
+				});
+				expect(content, title).toBeLessThanOrEqual(visible ?? 0);
+				if (answer === answers.notSetUp) continue;
+				await page.keyboard.press('Tab');
+				expect((await describeFocus(page))?.name).toMatch(/^(Sign in|Try again)$/);
+				// The colour of the ring changes for some moments, as each colour of a button does.
+				await expect
+					.poll(async () => (await describeFocus(page))?.contrast)
+					.toBeGreaterThanOrEqual(3);
+			}
+		});
+
+		test(`WCAG 2.1 AA: the open user menu, ${theme}, ${name}`, async ({ page, server }) => {
+			await page.setViewportSize(size);
+			await page.addInitScript((value) => localStorage.setItem('fixes-theme', value), theme);
+			server.person = { ...people.withoutRole, name: 'Grace Brewster Murray Hopper-Lovelace' };
+			await page.goto('/');
+			await page.getByRole('button', { name: 'Grace' }).focus();
+			await page.keyboard.press('Enter');
+			await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
+			await expectNoFailure(page, 'user menu');
+			expect((await describeFocus(page))?.contrast).toBeGreaterThanOrEqual(3);
+			await page.keyboard.press('Escape');
+			await expect(page.getByRole('menu')).toHaveCount(0);
+			await expect(page.getByRole('button', { name: 'Grace' })).toBeFocused();
+		});
+	}
 }
 
 test('the focus is visible on a list row and on the link of the error page', async ({ page }) => {

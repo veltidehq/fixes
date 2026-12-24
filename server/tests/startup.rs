@@ -173,6 +173,11 @@ fn an_address_without_protection_stops_the_start() -> TestResult {
         ("FIXES_OIDC_ISSUER", "http://127.0.0.1.example"),
         ("FIXES_URL", "http://fixes.example"),
         ("FIXES_URL", "https://fixes.example/fixes"),
+        ("FIXES_URL", "https://name:hidden@fixes.example"),
+        ("FIXES_URL", "https://fixes.example/?x=1"),
+        ("FIXES_URL", "https://fixes.example/#x"),
+        ("FIXES_OIDC_ISSUER", "https://name:hidden@accounts.example"),
+        ("FIXES_OIDC_ISSUER", "https://accounts.example/?x=1"),
     ] {
         let settings = [&SIGN_IN[..], &[(setting, value)]].concat();
         let output = start_with("sign-in-address", &settings)?;

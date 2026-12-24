@@ -19,6 +19,8 @@ reason and the proof for each check.
   The first run downloads Chromium for Playwright, about 100 MB.
 - **Container tests run only in CI.** Start the name of a Rust test with `container_` when it needs
   PostgreSQL, Docker or Kubernetes. Locally, say that these tests did not run.
+  Exception: `container_sign_in` also runs here, with `FIXES_TEST_DATABASE_URL` set to a PostgreSQL server:
+  `mise x -- cargo nextest run --locked --profile containers -E 'binary(container_sign_in)'`.
 
 ## Layout
 
@@ -26,7 +28,8 @@ reason and the proof for each check.
 - `web/`: the SvelteKit interface. The server sends the static files of `web/build/`.
   `src/app.css` has the design tokens, `src/lib/text.ts` all UI text, `src/lib/shell/` the layout and `src/lib/ui/` the shadcn components.
 - `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
-- Planned: `api/`, `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
+- `api/openapi.yaml`: the API contract. Change it first, then run `npm run generate` in `web/`.
+- Planned: `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
 
 ## Code rules
 

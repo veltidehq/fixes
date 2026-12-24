@@ -1,0 +1,106 @@
+# The contract of the API. After a change, run `npm run generate` in web/.
+# Outside this file: /healthz, /readyz, and the addresses /sign-in and /sign-in/callback that a browser opens.
+openapi: 3.1.0
+info:
+  title: Fixes
+  version: 0.1.0
+  license:
+    name: Apache-2.0
+    identifier: Apache-2.0
+servers:
+  - url: /
+security:
+  - session: []
+paths:
+  /api/v1/people/me:
+    get:
+      operationId: getMe
+      summary: The person of this session
+      responses:
+        "200":
+          description: The person, with the role of this moment.
+          headers:
+            Cache-Control:
+              description: Always `no-store`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Person"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/sessions/current:
+    delete:
+      operationId: signOut
+      summary: End this session
+      description: Ends only the session of Fixes. The person stays signed in at the identity provider.
+      responses:
+        "204":
+          description: The session is deleted and its cookie is cleared.
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/WrongOrigin"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Host-fixes-session
+      description: Set after a sign-in. It ends 12 hours later. Page scripts cannot read it.
+  responses:
+    SignedOut:
+      description: "`signed_out`: there is no session, or it ended."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    WrongOrigin:
+      description: "`wrong_origin`: the header `Origin` is missing or is not the address of Fixes."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: "`not_ready`: the database does not answer. `sign_in_not_set_up`: nobody can sign in."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Person:
+      type: object
+      required: [id, name, email, is_admin]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Only for display. It can change at each sign-in.
+        email:
+          type: [string, "null"]
+          description: Only for display. Some identity providers send none.
+        is_admin:
+          type: boolean
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              description: Also `not_found` and `method_not_allowed`, for an address or a method that does not exist.
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true

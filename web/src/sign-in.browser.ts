@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, people, test } from './built-interface';
+import { answers, expect, people, test } from './built-interface';
 
 const NO_ROLE = 'You have no role in Fixes yet. Ask an Admin for access.';
 const SESSION_ENDED = 'Your session ended.';
@@ -82,6 +82,198 @@ test('Sign out ends the session and shows the sign-in page', async ({ page, serv
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(signIn(page)).toBeVisible();
 	expect(server.signOuts).toBe(1);
+	await expect(page.getByText('You signed out of Fixes only.')).toBeVisible();
+	await expect(title(page)).toBeFocused();
 	await expect(shell(page)).toHaveCount(0);
 	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
+});
+
+test('a sign-out that fails keeps the page and says so each time', async ({ page, server }) => {
+	await page.goto('/problems');
+	await expect(title(page, 'Problems')).toBeVisible();
+	server.sessionAnswer = answers.networkError;
+	const alert = page.getByRole('alert');
+	for (let attempt = 0; attempt < 2; attempt += 1) {
+		const announced = await alert.elementHandles();
+		await openUserMenu(page, 'Ada Lovelace');
+		await page.getByRole('menuitem', { name: 'Sign out' }).click();
+		for (const earlier of announced) {
+			await expect.poll(() => earlier.evaluate((element) => element.isConnected)).toBe(false);
+		}
+		await expect(alert).toHaveText('Fixes did not sign you out. Try again.');
+	}
+	await expect(title(page, 'Problems')).toBeVisible();
+	expect(server.signOuts).toBe(0);
+});
+
+test('an install without sign-in says so and offers no sign-in', async ({ page, server }) => {
+	server.sessionAnswer = answers.notSetUp;
+	await page.goto('/projects');
+	await expect(title(page, 'Sign-in is not set up')).toBeVisible();
+	await expect(signIn(page)).toHaveCount(0);
+	await expect(shell(page)).toHaveCount(0);
+});
+
+test('after somebody sets up sign-in, a page change offers it', async ({ page, server }) => {
+	await page.goto('/problems');
+	await shell(page).getByRole('link', { name: 'Projects' }).click();
+	await expect(title(page, 'Projects')).toBeVisible();
+	server.sessionAnswer = answers.notSetUp;
+	await page.goBack();
+	await expect(title(page, 'Sign-in is not set up')).toBeVisible();
+	server.sessionAnswer = answers.signedOut;
+	await page.goForward();
+	await expect(signIn(page)).toBeVisible();
+	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
+});
+
+test('Sign out of a session that already ended leads to the sign-in page', async ({
+	page,
+	server
+}) => {
+	await page.goto('/problems');
+	await openUserMenu(page, 'Ada Lovelace');
+	server.person = undefined;
+	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(signIn(page)).toBeVisible();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('an answer from before the sign-out does not open the page again', async ({
+	page,
+	server
+}) => {
+	await page.goto('/problems');
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	server.sessionAnswer = async (route) => {
+		await released;
+		await route.fulfill({ json: people.admin });
+	};
+	await shell(page).getByRole('link', { name: 'Outcomes' }).click();
+	await expect.poll(() => server.sessionAsked).toBe(2);
+	server.sessionAnswer = undefined;
+	await openUserMenu(page, 'Ada Lovelace');
+	await page.getByRole('menuitem', { name: 'Sign out' }).click();
+	await expect(signIn(page)).toBeVisible();
+	const late = page.waitForResponse('**/api/v1/people/me');
+	release();
+	await (await late).finished();
+	// One turn of the page, so that a wrong answer would have shown the shell.
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+	await expect(shell(page)).toHaveCount(0);
+	await expect(signIn(page)).toBeVisible();
+});
+
+test('no answer about the session in 5 s shows the shell with the band', async ({
+	page,
+	server
+}) => {
+	server.sessionAnswer = answers.silence;
+	await page.goto('/problems');
+	await expect(page.getByRole('alert')).toHaveText("Fixes can't be reached.", { timeout: 8000 });
+	await expect(shell(page)).toBeVisible();
+});
+
+const reasons = [
+	{ reason: 'cancelled', sentence: 'The sign-in was cancelled' },
+	{ reason: 'expired', sentence: 'The sign-in took too long' },
+	{ reason: 'provider', sentence: 'The sign-in service of your company did not answer' },
+	{ reason: 'refused', sentence: 'Fixes could not prove' },
+	{ reason: 'server', sentence: 'Fixes could not save your session' },
+	{ reason: 'constructor', sentence: 'Something went wrong during the sign-in.' }
+];
+
+for (const { reason, sentence } of reasons) {
+	test(`the failure page explains "${reason}", and Try again keeps the page`, async ({
+		page,
+		server
+	}) => {
+		server.person = undefined;
+		const query = new URLSearchParams({ reason, return_to: '/projects?tab=people#top' });
+		await page.goto(`/sign-in-failed?${query}`);
+		await expect(title(page, 'Fixes did not sign you in')).toBeVisible();
+		await expect(page.getByText(sentence)).toBeVisible();
+		await expect(shell(page)).toHaveCount(0);
+		await page.getByRole('link', { name: 'Try again' }).click();
+		await expect(page).toHaveURL('/projects?tab=people#top');
+		expect(server.signIns).toEqual(['/projects?tab=people#top']);
+	});
+}
+
+const away = [
+	{ name: 'no answer', answer: answers.networkError, sentence: "Fixes can't be reached." },
+	{ name: 'a page of a proxy', answer: answers.proxyPage, sentence: "Fixes can't be reached." },
+	{
+		name: 'a database that is down',
+		answer: answers.databaseDown,
+		sentence: 'The database of Fixes does not answer.'
+	}
+];
+
+for (const { name, answer, sentence } of away) {
+	test(`${name} at the first load shows the shell without a user menu`, async ({
+		page,
+		server
+	}) => {
+		server.answer = answer;
+		server.sessionAnswer = answer;
+		await page.goto('/problems');
+		await expect(page.getByRole('alert')).toHaveText(sentence);
+		await expect(shell(page)).toBeVisible();
+		await expect(shell(page).getByRole('button')).toHaveCount(0);
+
+		// The server is back, but it still says nothing about the session.
+		server.answer = answers.ready;
+		const tryAgain = page.getByRole('button', { name: 'Try again' });
+		await tryAgain.click();
+		await expect.poll(() => server.sessionAsked).toBe(2);
+		await expect(tryAgain).toBeVisible();
+		await expect(page.getByRole('alert')).toHaveText(sentence);
+
+		server.sessionAnswer = undefined;
+		await tryAgain.click();
+		await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+		await expect(page.getByRole('alert')).toHaveCount(0);
+		await expect(page.getByRole('main')).toBeFocused();
+	});
+}
+
+test('Try again without a session leads to the sign-in page', async ({ page, server }) => {
+	server.answer = answers.networkError;
+	server.sessionAnswer = answers.networkError;
+	await page.goto('/problems');
+	await expect(page.getByRole('alert')).toBeVisible();
+	server.answer = answers.ready;
+	server.sessionAnswer = answers.signedOut;
+	await page.getByRole('button', { name: 'Try again' }).click();
+	await expect(signIn(page)).toBeVisible();
+	await expect(title(page)).toBeFocused();
+	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
+});
+
+test('the window is empty until the server says who the person is', async ({ page, server }) => {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	server.sessionAnswer = async (route) => {
+		await released;
+		await answers.signedOut(route);
+	};
+	await page.goto('/problems');
+	await expect.poll(() => server.asked).toBe(1);
+	expect((await page.locator('body').innerText()).trim()).toBe('');
+	release();
+	await expect(signIn(page)).toBeVisible();
+});
+
+test('a server that is away does not take an open page away', async ({ page, server }) => {
+	await page.goto('/problems');
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+	server.sessionAnswer = answers.badGateway;
+	const asked = page.waitForResponse('**/api/v1/people/me');
+	await shell(page).getByRole('link', { name: 'Outcomes' }).click();
+	await (await asked).finished();
+	await expect(title(page, 'Outcomes')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
 });
