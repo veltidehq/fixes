@@ -58,7 +58,12 @@ fn is_first_admin(identity: &Identity, first_admin: &str) -> bool {
     }
     // ASCII only, because Unicode has other letters whose small letter is an ASCII one.
     let is_same = |email: &String| email.eq_ignore_ascii_case(first_admin);
-    identity.is_email_verified && identity.email.as_ref().is_some_and(is_same)
+    let is_named = identity.email.as_ref().is_some_and(is_same);
+    if is_named && !identity.is_email_verified {
+        // The person sees "No role" and the operator needs the cause. The README says what to do.
+        tracing::warn!("the provider did not verify the address in FIXES_FIRST_ADMIN");
+    }
+    is_named && identity.is_email_verified
 }
 
 async fn save(
@@ -143,5 +148,61 @@ async fn in_time<T>(answer: impl Future<Output = Result<T, sqlx::Error>>) -> Res
         }
         Ok(Err(_)) => Err(Error::Database("the connection failed".to_owned())),
         Err(_) => Err(Error::Database("no answer in time".to_owned())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+    use std::error::Error as StdError;
+    use std::fmt;
+
+    use sqlx::error::{DatabaseError, ErrorKind};
+
+    use super::*;
+
+    /// What PostgreSQL says when it refuses a statement, with data of a person in the text.
+    #[derive(Debug)]
+    struct Refusal;
+
+    impl fmt::Display for Refusal {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str(self.message())
+        }
+    }
+
+    impl StdError for Refusal {}
+
+    impl DatabaseError for Refusal {
+        fn message(&self) -> &str {
+            "Key (subject)=(subject-of-ada) already exists."
+        }
+
+        fn code(&self) -> Option<Cow<'_, str>> {
+            Some("23505".into())
+        }
+
+        fn as_error(&self) -> &(dyn StdError + Send + Sync + 'static) {
+            self
+        }
+
+        fn as_error_mut(&mut self) -> &mut (dyn StdError + Send + Sync + 'static) {
+            self
+        }
+
+        fn into_error(self: Box<Self>) -> Box<dyn StdError + Send + Sync + 'static> {
+            self
+        }
+
+        fn kind(&self) -> ErrorKind {
+            ErrorKind::UniqueViolation
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_of_the_database_keeps_only_its_code() {
+        let refused = async { Err::<(), _>(sqlx::Error::Database(Box::new(Refusal))) };
+        let error = in_time(refused).await.unwrap_err();
+        assert_eq!(error.to_string(), "server: SQLSTATE 23505");
     }
 }

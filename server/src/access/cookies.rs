@@ -66,8 +66,9 @@ fn value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(COOKIE)
         .iter()
-        .filter_map(|header| header.to_str().ok())
-        .flat_map(|header| header.split(';'))
+        // Pair by pair, because a cookie of another program can have bytes that are not text.
+        .flat_map(|header| header.as_bytes().split(|byte| *byte == b';'))
+        .filter_map(|pair| std::str::from_utf8(pair).ok())
         .filter_map(|pair| pair.trim().split_once('='))
         .find_map(|(cookie, value)| (cookie == name).then_some(value))
 }
@@ -106,5 +107,13 @@ mod tests {
         for damaged in ["", "a.b.c", "a.b.c.Lw.e", "a..c.Lw", ".b.c.Lw", "a.b.c.*"] {
             assert!(read(damaged).is_none(), "{damaged}");
         }
+    }
+
+    #[test]
+    fn a_cookie_of_another_program_with_other_letters_does_not_hide_the_session() {
+        let header = b"name=Zo\xc3\xab; __Host-fixes-session=a-secret; old=caf\xe9";
+        let header = HeaderValue::from_bytes(header).unwrap();
+        let headers = HeaderMap::from_iter([(COOKIE, header)]);
+        assert_eq!(session_value(&headers), Some("a-secret"));
     }
 }

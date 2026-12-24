@@ -55,6 +55,7 @@ async fn container_a_return_without_its_sign_in_is_refused() -> TestResult {
     let mut browser = install.fixes.browser();
     let start = browser.get("/sign-in?return_to=%2Fproblems").await?;
     let callback = install.approve(&start, ADA, Token::Good)?;
+    let calls_of_the_start = install.provider.metadata_requests();
 
     let mut other_browser = install.fixes.browser();
     let stolen = other_browser.get(&callback).await?;
@@ -71,6 +72,11 @@ async fn container_a_return_without_its_sign_in_is_refused() -> TestResult {
         assert!(answer.cookie(SIGN_IN).is_none(), "the sign-in cookie stays");
     }
     assert_eq!(install.provider.token_requests(), 0, "Fixes sent no code");
+    assert_eq!(
+        install.provider.metadata_requests(),
+        calls_of_the_start,
+        "Fixes did not call the provider"
+    );
     assert_eq!(install.fixes.number(SESSIONS).await?, 0);
 
     let back = browser.get(&callback).await?;
@@ -139,5 +145,6 @@ async fn container_nobody_gets_in_without_the_sign_in_settings() -> TestResult {
         );
     }
     assert!(browser.cookies.is_empty(), "{:?}", browser.cookies);
+    fixes.stop().await?;
     Ok(())
 }

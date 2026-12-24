@@ -69,6 +69,15 @@ test('a session that ended asks for sign-in, then returns to the same page', asy
 	await expect(title(page, 'Outcomes')).toHaveCount(0);
 	await expect(shell(page)).toHaveCount(0);
 
+	// A second refusal keeps the sentence.
+	for (const step of [() => page.goForward(), () => page.goBack()]) {
+		const refused = page.waitForResponse('**/api/v1/people/me');
+		await step();
+		await (await refused).finished();
+		await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+		await expect(page.getByText(SESSION_ENDED)).toBeVisible();
+	}
+
 	await signIn(page).click();
 	await expect(title(page, 'Outcomes')).toBeVisible();
 	await expect(page).toHaveURL('/outcomes?period=30#top');
@@ -88,23 +97,34 @@ test('Sign out ends the session and shows the sign-in page', async ({ page, serv
 	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
 });
 
-test('a sign-out that fails keeps the page and says so each time', async ({ page, server }) => {
-	await page.goto('/problems');
-	await expect(title(page, 'Problems')).toBeVisible();
-	server.sessionAnswer = answers.networkError;
-	const alert = page.getByRole('alert');
-	for (let attempt = 0; attempt < 2; attempt += 1) {
-		const announced = await alert.elementHandles();
-		await openUserMenu(page, 'Ada Lovelace');
-		await page.getByRole('menuitem', { name: 'Sign out' }).click();
-		for (const earlier of announced) {
-			await expect.poll(() => earlier.evaluate((element) => element.isConnected)).toBe(false);
+const failedSignOuts = [
+	{ name: 'without an answer', answer: answers.networkError },
+	{ name: 'that the server refuses', answer: answers.databaseDown }
+];
+
+for (const { name, answer } of failedSignOuts) {
+	test(`a sign-out ${name} keeps the page and says so each time`, async ({ page, server }) => {
+		await page.goto('/problems');
+		await expect(title(page, 'Problems')).toBeVisible();
+		server.sessionAnswer = answer;
+		const alert = page.getByRole('alert');
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			const announced = await alert.elementHandles();
+			await openUserMenu(page, 'Ada Lovelace');
+			await page.getByRole('menuitem', { name: 'Sign out' }).click();
+			for (const earlier of announced) {
+				await expect.poll(() => earlier.evaluate((element) => element.isConnected)).toBe(false);
+			}
+			await expect(alert).toHaveText('Fixes did not sign you out. Try again.');
 		}
-		await expect(alert).toHaveText('Fixes did not sign you out. Try again.');
-	}
-	await expect(title(page, 'Problems')).toBeVisible();
-	expect(server.signOuts).toBe(0);
-});
+		await expect(title(page, 'Problems')).toBeVisible();
+		expect(server.signOuts).toBe(0);
+
+		await shell(page).getByRole('link', { name: 'Outcomes' }).click();
+		await expect(title(page, 'Outcomes')).toBeVisible();
+		await expect(alert).toHaveCount(0);
+	});
+}
 
 test('an install without sign-in says so and offers no sign-in', async ({ page, server }) => {
 	server.sessionAnswer = answers.notSetUp;
@@ -205,6 +225,11 @@ for (const { reason, sentence } of reasons) {
 const away = [
 	{ name: 'no answer', answer: answers.networkError, sentence: "Fixes can't be reached." },
 	{ name: 'a page of a proxy', answer: answers.proxyPage, sentence: "Fixes can't be reached." },
+	{
+		name: 'JSON of another program',
+		answer: answers.otherProgram,
+		sentence: "Fixes can't be reached."
+	},
 	{
 		name: 'a database that is down',
 		answer: answers.databaseDown,

@@ -14,7 +14,8 @@ export async function askWhoIAm(): Promise<Answer> {
 	try {
 		const signal = AbortSignal.timeout(ANSWER_LIMIT_MS);
 		const { data, error } = await client.GET('/api/v1/people/me', { signal });
-		if (typeof data?.id === 'string') return { person: data };
+		const isPerson = typeof data?.name === 'string' && typeof data.is_admin === 'boolean';
+		if (isPerson) return { person: data };
 		const refusal = error?.error?.code;
 		if (typeof refusal === 'string') return { refusal };
 	} catch {

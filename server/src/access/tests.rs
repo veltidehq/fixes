@@ -15,6 +15,7 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rustls::pki_types::PrivatePkcs8KeyDer;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -244,6 +245,43 @@ async fn an_https_provider_gets_tls_from_the_first_byte() -> TestResult {
     Ok(())
 }
 
+/// A TLS server with a certificate that it signed itself. Says if the client accepted the certificate.
+#[tokio::test]
+async fn a_certificate_that_nobody_trusts_stops_the_sign_in() -> TestResult {
+    let own = rcgen::generate_simple_self_signed(["localhost".to_owned()])?;
+    let key = PrivatePkcs8KeyDer::from(own.signing_key.serialize_der());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
+        .with_no_client_auth()
+        .with_single_cert(vec![own.cert.der().clone()], key.into())?;
+    let mut tls = rustls::ServerConnection::new(Arc::new(server))?;
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let issuer = format!("https://localhost:{}", listener.local_addr()?.port());
+    // A task, so that a client that never connects does not keep the test open.
+    let accepted = tokio::spawn(async move {
+        let (stream, _) = listener.accept().await?;
+        let mut stream = stream.into_std()?;
+        stream.set_nonblocking(false)?;
+        let handshake = move || {
+            while tls.is_handshaking() {
+                if tls.complete_io(&mut stream).is_err() {
+                    return false;
+                }
+            }
+            true
+        };
+        let accepted = tokio::task::spawn_blocking(handshake).await;
+        accepted.map_err(std::io::Error::other)
+    });
+    assert_eq!(
+        start_failure(&issuer).await?,
+        "provider: certificate_or_tls"
+    );
+    assert!(!accepted.await??, "the client accepted the certificate");
+    Ok(())
+}
+
 #[tokio::test]
 async fn the_client_secret_goes_in_the_body_only_when_the_provider_wants_it() -> TestResult {
     for (methods, is_in_body) in [
@@ -393,6 +431,7 @@ async fn an_error_of_the_provider_has_a_known_word_in_the_log() -> TestResult {
     }
     assert!(!log.text().contains("text-of-the-provider"));
     assert_eq!(peer.token_requests(), 0);
+    assert_eq!(peer.metadata_requests(), 3, "only the three starts");
     Ok(())
 }
 

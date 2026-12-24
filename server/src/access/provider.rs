@@ -99,6 +99,7 @@ impl Provider {
     }
 
     /// Reads the metadata and the keys. The browser gets one of the addresses, so each is checked here too.
+    // ponytail: no cache, so one sign-in reads both two times. Keep them some minutes when sign-ins are frequent.
     async fn discover(&self) -> Result<CoreProviderMetadata, Error> {
         let http = |request| send(self.http.clone(), request);
         let issuer = self.settings.issuer.clone();

@@ -206,6 +206,10 @@ async fn container_a_person_signs_in() -> TestResult {
         .await?;
     let me = browser.get(ME).await?.json()?;
     assert_eq!(me["is_admin"], false, "each request reads the role again");
+
+    // The recovery of the README: no Admin is left, and the named person signs in again.
+    let again = install.person_after_sign_in(ADA).await?;
+    assert_eq!(again, expected, "the same person is Admin again");
     install.end(&[&browser]).await
 }
 
@@ -257,6 +261,8 @@ async fn container_another_site_changes_nothing() -> TestResult {
 #[tokio::test]
 async fn container_a_session_answers_until_sign_out() -> TestResult {
     let install = install("sign_out", "ada@example.com").await?;
+    let mut other = install.fixes.browser();
+    install.sign_in(&mut other, ADA, Token::Good, "/").await?;
     let mut browser = install.fixes.browser();
     install.sign_in(&mut browser, ADA, Token::Good, "/").await?;
     assert_eq!(browser.get(ME).await?.status, 200);
@@ -270,7 +276,9 @@ async fn container_a_session_answers_until_sign_out() -> TestResult {
         !browser.cookies.contains_key(SESSION),
         "the session cookie is cleared"
     );
-    assert_eq!(install.fixes.number(SESSIONS).await?, 0);
+    assert_eq!(install.fixes.number(SESSIONS).await?, 1);
+    let me = other.get(ME).await?;
+    assert_eq!(me.status, 200, "a sign-out ends only its own session");
 
     browser.cookies.insert(SESSION.to_owned(), copy);
     for (method, path) in [("GET", ME), ("DELETE", CURRENT_SESSION)] {
@@ -280,7 +288,10 @@ async fn container_a_session_answers_until_sign_out() -> TestResult {
             (401, "signed_out")
         );
     }
-    install.end(&[&browser]).await
+    install.person_after_sign_in(ADA).await?;
+    let me = other.get(ME).await?;
+    assert_eq!(me.status, 200, "a sign-in deletes only ended sessions");
+    install.end(&[&browser, &other]).await
 }
 
 #[tokio::test]

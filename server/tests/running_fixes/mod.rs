@@ -100,6 +100,8 @@ pub struct Fixes {
     /// The address at which the program listens, which is also `FIXES_URL`.
     pub url: String,
     pub database: PgPool,
+    /// The first database of the server, and the name of the one that this test made.
+    made_in: (String, String),
     _server: DatabaseServer,
 }
 
@@ -124,6 +126,7 @@ impl Fixes {
         std::fs::create_dir_all(&folder)?;
         std::fs::write(folder.join("index.html"), "<h1>Fixes</h1>")?;
         let log = folder.join("log.jsonl");
+        let output = File::create(&log)?;
         let address = format!("127.0.0.1:{}", free_port()?);
         let url = format!("http://{address}");
 
@@ -134,7 +137,9 @@ impl Fixes {
             .env("FIXES_LISTEN", &address)
             .env("FIXES_URL", &url)
             .env("FIXES_WEB_DIR", &folder)
-            .stdout(File::create(&log)?);
+            // Also the standard error, where a panic writes.
+            .stderr(output.try_clone()?)
+            .stdout(output);
         if let Some(sign_in) = sign_in {
             program
                 .env("FIXES_OIDC_ISSUER", sign_in.issuer)
@@ -147,6 +152,7 @@ impl Fixes {
             log,
             url,
             database: PgPool::connect_lazy(database.as_str())?,
+            made_in: (first_database, name),
             _server: server,
         };
         fixes.wait_until_ready().await?;
@@ -187,16 +193,28 @@ impl Fixes {
             .await?)
     }
 
-    /// Stops the program and fails when its log has one of the secrets.
-    pub async fn stop_without_a_secret_in_the_log(mut self, secrets: &[String]) -> TestResult {
+    /// Stops the program and gives its log. Removes the database, which a test that fails keeps for the search.
+    pub async fn stop(mut self) -> TestResult<String> {
         self.database.close().await;
         let sent = Command::new("kill")
             .arg(self.program.id().to_string())
             .status()?;
         assert!(sent.success(), "the program got no stop signal");
         self.program.wait()?;
+        let (first_database, name) = &self.made_in;
+        let mut connection = connect(first_database).await?;
+        sqlx::query(AssertSqlSafe(format!("DROP DATABASE {name}")))
+            .execute(&mut connection)
+            .await?;
+        connection.close().await?;
         let log = std::fs::read_to_string(&self.log)?;
         assert!(log.contains("Fixes listens"), "the log is not complete");
+        Ok(log)
+    }
+
+    /// Stops the program and fails when its log has one of the secrets.
+    pub async fn stop_without_a_secret_in_the_log(self, secrets: &[String]) -> TestResult {
+        let log = self.stop().await?;
         assert!(!secrets.is_empty(), "the test names no secret");
         // The messages give only the position, because CodeQL refuses a secret in the output of a test too.
         for (position, secret) in secrets.iter().enumerate() {

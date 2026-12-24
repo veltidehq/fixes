@@ -1,4 +1,5 @@
 import { type Page, type Route, expect, test as base } from '@playwright/test';
+import type { Person } from './lib/api/client';
 
 export { expect };
 
@@ -16,13 +17,12 @@ export const answers = {
 	badGateway: (route) =>
 		route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' }),
 	proxyPage: (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Sign in</h1>' }),
+	otherProgram: (route) => route.fulfill({ json: { id: 'not-a-person', status: 'ok' } }),
 	networkError: (route) => route.abort('connectionrefused'),
 	silence: () => Promise.resolve(),
 	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.'),
 	notSetUp: refusal(503, 'sign_in_not_set_up', 'Sign-in is not set up in this installation.')
 } satisfies Record<string, Answer>;
-
-export type Person = { id: string; name: string; email: string | null; is_admin: boolean };
 
 export const people = {
 	admin: {

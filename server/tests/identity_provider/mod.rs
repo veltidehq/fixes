@@ -65,6 +65,7 @@ struct Shared {
     key: KeyPair,
     unpublished_key: KeyPair,
     grants: Mutex<HashMap<String, Grant>>,
+    metadata_requests: Mutex<u32>,
     token_requests: Mutex<u32>,
     tokens_given: Mutex<u32>,
     secrets: Mutex<Vec<String>>,
@@ -82,9 +83,10 @@ impl Provider {
             key: KeyPair::generate(KeySize::Rsa2048)?,
             unpublished_key: KeyPair::generate(KeySize::Rsa2048)?,
             grants: Mutex::default(),
+            metadata_requests: Mutex::default(),
             token_requests: Mutex::default(),
             tokens_given: Mutex::default(),
-            secrets: Mutex::new(vec![CLIENT_SECRET.to_owned()]),
+            secrets: Mutex::new(vec![CLIENT_SECRET.to_owned(), basic()]),
         });
         let router = Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
@@ -133,6 +135,11 @@ impl Provider {
         Ok(callback.into())
     }
 
+    /// How many times Fixes read the metadata, which it does first in each call of the provider.
+    pub fn metadata_requests(&self) -> u32 {
+        *locked(&self.shared.metadata_requests)
+    }
+
     /// How many times Fixes asked for a token.
     pub fn token_requests(&self) -> u32 {
         *locked(&self.shared.token_requests)
@@ -143,7 +150,7 @@ impl Provider {
         *locked(&self.shared.tokens_given)
     }
 
-    /// The client secret, and each code, state, nonce, verifier and token of this run.
+    /// The client secret, also as the header has it, and each code, state, nonce, verifier and token of this run.
     pub fn secrets(&self) -> Vec<String> {
         locked(&self.shared.secrets).clone()
     }
@@ -163,7 +170,13 @@ fn encoded(value: &Value) -> String {
     URL_SAFE_NO_PAD.encode(value.to_string())
 }
 
+/// The client and its secret as the header `Authorization` has them.
+fn basic() -> String {
+    STANDARD.encode(format!("{CLIENT_ID}:{CLIENT_SECRET}"))
+}
+
 async fn discovery(State(shared): State<Arc<Shared>>) -> Json<Value> {
+    *locked(&shared.metadata_requests) += 1;
     let issuer = &shared.issuer;
     Json(json!({
         "issuer": issuer,
@@ -219,10 +232,9 @@ impl Shared {
                 .map(String::as_str)
                 .ok_or(format!("no {name}"))
         };
-        let basic = STANDARD.encode(format!("{CLIENT_ID}:{CLIENT_SECRET}"));
         let in_header = headers
             .get(AUTHORIZATION)
-            .is_some_and(|value| value.as_bytes() == format!("Basic {basic}").as_bytes());
+            .is_some_and(|value| value.as_bytes() == format!("Basic {}", basic()).as_bytes());
         let in_body = form.get("client_id").is_some_and(|id| id == CLIENT_ID)
             && form
                 .get("client_secret")

@@ -188,6 +188,7 @@ async fn the_api_checks_in_a_fixed_order() {
     }
     for (is_set_up, cookie, expected) in [
         (false, cookie, (503, "sign_in_not_set_up")),
+        (false, None, (503, "sign_in_not_set_up")),
         (true, None, (401, "signed_out")),
         (true, Some("__Host-other=a-secret"), (401, "signed_out")),
         (true, cookie, (503, "not_ready")),

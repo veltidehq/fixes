@@ -38,5 +38,7 @@ wasmtime-wasi = "=48.0.12"
 wit-bindgen = "=0.64.1"
 
 [dev-dependencies]
+# Makes the certificate for the test that the provider's certificate is checked.
+rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs"] }
 tokio = { version = "=1.55.0", features = ["io-util", "test-util"] }
 tower = { version = "=0.5.3", features = ["util"] }

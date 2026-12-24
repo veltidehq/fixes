@@ -56,11 +56,13 @@ People sign in at the identity provider of your company, with OpenID Connect. Fi
 
 Set all four sign-in settings or none of them. With only some, the server stops and its log names the missing one.
 
-- **The first Admin** becomes Admin at a sign-in while Fixes has no Admin. After that, the setting gives nothing more. An email address works only when the provider sends `email_verified: true`. If your provider does not send it, use the subject. Fixes reads each value with an `@` as an email address.
+- **The first Admin** becomes Admin at a sign-in while Fixes has no Admin. While an Admin exists, the setting gives nothing. An email address works only when the provider sends `email_verified: true`. If it does not, the person gets no role, and the log says that the provider did not verify the address. Then use the subject. Fixes reads each value with an `@` as an email address.
+- **The subject** of a person is in the database after the first sign-in of that person. Read it with `SELECT subject, name, email FROM access.people` in the `psql` command at the end of this section.
+- **The ID token** must have the claims `name`, `email` and `email_verified`. Fixes does not ask the UserInfo address of the provider. Without these claims, Fixes shows the subject as the name, and an email address in `FIXES_FIRST_ADMIN` matches nobody.
 - **Everybody else** who can sign in at the provider gets an account without a role, and sees no Project. If anybody can make an account at your provider, for example at a public one, permit only your own people in the settings of the provider.
 - **One address.** Fixes works only at `FIXES_URL`. `localhost` is not `127.0.0.1`: at the wrong one of the two, the sign-in fails.
 - **Safari needs HTTPS,** also on your own machine. At an `http://` address it refuses the cookies of Fixes, and each sign-in fails as expired. Chrome works without HTTPS on your own machine.
-- **A session** ends 12 hours after the sign-in. An account that you close at the provider can use Fixes until then. Sign out ends only the session of Fixes, not the one at the provider.
+- **A session** ends 12 hours after the sign-in. An account that you close at the provider can use Fixes until then, also after a change of provider. Sign out ends only the session of Fixes, not the one at the provider. To end all sessions now, see [the last part](#when-the-only-admin-has-left-or-the-provider-changes).
 
 ### Let other people open Fixes
 
@@ -80,12 +82,18 @@ services:
       - ./certificates.pem:/certificates.pem:ro
 ```
 
-The file in `SSL_CERT_FILE` replaces the usual list of certificate authorities. If you also need public ones, put them in the same file.
+Compose reads `./certificates.pem` from the folder of the first file, which is `deploy/`. Put the file there, or write its full path. The file in `SSL_CERT_FILE` replaces the usual list of certificate authorities. If you also need public ones, put them in the same file.
 
 ### When the only Admin has left, or the provider changes
 
-A person belongs to one provider, so an Admin of an earlier provider still counts. Take the role away in the database. Then name another person in `FIXES_FIRST_ADMIN`, start Fixes again, and let that person sign in.
+A person belongs to one provider, so an Admin of an earlier provider still counts. Take the role away in the database. This command takes it from every Admin. Then name another person in `FIXES_FIRST_ADMIN`, start Fixes again, and let that person sign in.
 
 ```sh
 docker compose -f deploy/compose.yaml exec db psql --username=fixes --command="UPDATE access.people SET is_admin = false"
+```
+
+The sessions continue for up to 12 hours. This command ends all of them now, and each person must sign in again:
+
+```sh
+docker compose -f deploy/compose.yaml exec db psql --username=fixes --command="DELETE FROM access.sessions"
 ```
