@@ -1546,7 +1546,9 @@ name = "fixes-server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "axum",
+ "base64 0.23.1",
  "bollard",
  "k8s-openapi",
  "kube",
@@ -1564,6 +1566,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "url",
  "wasmtime",
  "wasmtime-wasi",
  "wit-bindgen 0.64.1",

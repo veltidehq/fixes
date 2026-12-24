@@ -32,4 +32,8 @@ wasmtime-wasi = "=48.0.12"
 wit-bindgen = "=0.64.1"
 
 [dev-dependencies]
+aws-lc-rs = "=1.20.0"
+base64 = "=0.23.1"
+tokio = { version = "=1.55.0", features = ["io-util"] }
 tower = { version = "=0.5.3", features = ["util"] }
+url = "=2.5.9"

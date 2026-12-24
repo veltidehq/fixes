@@ -137,6 +137,52 @@ fn missing_web_interface_stops_the_start() -> TestResult {
     assert_stops(&output, "FIXES_WEB_DIR")
 }
 
+/// The four sign-in settings with good values. The client secret is the value that no log may have.
+const SIGN_IN: [(&str, &str); 4] = [
+    ("FIXES_OIDC_ISSUER", "https://accounts.example"),
+    ("FIXES_OIDC_CLIENT_ID", "fixes"),
+    ("FIXES_OIDC_CLIENT_SECRET", PASSWORD),
+    ("FIXES_FIRST_ADMIN", "ada@example.com"),
+];
+
+/// Starts with a database that refuses, so only a check of the settings can name a setting.
+fn start_with(test: &str, settings: &[(&str, &str)]) -> std::io::Result<Output> {
+    let database = "postgres://fixes@127.0.0.1:1/fixes?sslmode=disable";
+    let mut program = program(Some(database), &web_folder(test)?);
+    program.envs(settings.iter().copied()).output()
+}
+
+#[test]
+fn some_sign_in_settings_stop_the_start_without_their_values() -> TestResult {
+    for (missing, _) in SIGN_IN {
+        let others: Vec<_> = SIGN_IN
+            .into_iter()
+            .filter(|(name, _)| *name != missing)
+            .collect();
+        assert_stops(&start_with("sign-in-missing", &others)?, missing)?;
+        let empty = [&others[..], &[(missing, "")]].concat();
+        assert_stops(&start_with("sign-in-empty", &empty)?, missing)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn an_address_without_protection_stops_the_start() -> TestResult {
+    for (setting, value) in [
+        ("FIXES_OIDC_ISSUER", "http://accounts.example"),
+        ("FIXES_OIDC_ISSUER", "http://127.0.0.1.example"),
+        ("FIXES_URL", "http://fixes.example"),
+        ("FIXES_URL", "https://fixes.example/fixes"),
+    ] {
+        let settings = [&SIGN_IN[..], &[(setting, value)]].concat();
+        let output = start_with("sign-in-address", &settings)?;
+        assert_stops(&output, setting)?;
+        let log = String::from_utf8_lossy(&output.stdout);
+        assert!(!log.contains(value), "the log has the value: {log}");
+    }
+    Ok(())
+}
+
 #[test]
 fn stop_signal_ends_a_start_that_waits_for_the_database() -> TestResult {
     let silent = TcpListener::bind("127.0.0.1:0")?;
