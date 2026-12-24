@@ -218,12 +218,16 @@ mod tests {
     #[test]
     fn only_a_verified_address_or_the_exact_subject_names_the_first_admin() {
         let (address, subject) = ("Ada@Example.com", "subject-of-ada");
+        let (kelvin, long_s) = ("\u{212A}ate@example.com", "\u{17F}am@example.com");
         for (setting, person, email, is_email_verified, expected) in [
             (address, "s-1", Some("Ada@Example.com"), true, true),
             (address, "s-1", Some("ADA@example.com"), true, true),
             (address, "s-1", Some("ada@example.com"), false, false),
             (address, "s-1", Some("grace@example.com"), true, false),
             (address, "s-1", None, false, false),
+            // Not ASCII letters: the small letter of the Kelvin sign is `k`, the capital of the long s is `S`.
+            ("kate@example.com", "s-1", Some(kelvin), true, false),
+            ("sam@example.com", "s-1", Some(long_s), true, false),
             (address, address, Some("grace@example.com"), true, false),
             (subject, subject, None, false, true),
             (subject, "Subject-Of-Ada", None, false, false),

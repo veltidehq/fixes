@@ -32,6 +32,9 @@ mod tls;
 
 type TestResult<T = ()> = Result<T, Box<dyn StdError>>;
 
+/// `/projects?tab=people&team=a%2Bb#top` as a browser sends it: each part can get lost on the way.
+const PAGE: &str = "%2Fprojects%3Ftab%3Dpeople%26team%3Da%252Bb%23top";
+
 const ADA: Person = Person {
     subject: "subject-of-ada",
     email: Some("ada@example.com"),
@@ -112,6 +115,26 @@ async fn each_sign_in_has_random_values_of_its_own() -> TestResult {
     assert_ne!(one.state, other.state);
     assert_ne!(one.nonce, other.nonce);
     assert_ne!(one.verifier, other.verifier);
+    // As base64url: 128 bits for the state and the nonce, 256 bits for the verifier.
+    for (value, least) in [(&one.state, 22), (&one.nonce, 22), (&one.verifier, 43)] {
+        assert!(
+            value.len() >= least,
+            "{} of {least} characters",
+            value.len()
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn the_provider_gets_the_scopes_and_the_address_of_the_return() -> TestResult {
+    let peer = Peer::start().await?;
+    let (address, _) = client(peer.issuer())?.start("/".to_owned()).await?;
+    let said: HashMap<_, _> = address.query_pairs().into_owned().collect();
+    assert_eq!(said["scope"], "openid email profile");
+    let callback = "http://127.0.0.1:8080/sign-in/callback";
+    assert_eq!(said["redirect_uri"], callback);
+    assert_eq!(said["code_challenge_method"], "S256");
     Ok(())
 }
 
@@ -316,7 +339,8 @@ fn header(answer: &Response, name: axum::http::HeaderName) -> TestResult<&str> {
 
 /// Starts a sign-in. Gives the address of the provider, and the cookie as the browser sends it back.
 async fn begin(routes: &Router) -> TestResult<(Url, String)> {
-    let start = open(routes, "/sign-in?return_to=/projects", "").await?;
+    let start = open(routes, &format!("/sign-in?return_to={PAGE}"), "").await?;
+    assert_eq!(header(&start, CACHE_CONTROL)?, "no-store");
     let cookie = header(&start, SET_COOKIE)?;
     let cookie = cookie.split(';').next().ok_or("no cookie")?.to_owned();
     Ok((Url::parse(header(&start, LOCATION)?)?, cookie))
@@ -364,7 +388,7 @@ async fn a_token_answer_that_is_not_json_stays_out_of_the_log() -> TestResult {
             state_of(&address)?
         );
         let answer = open(&routes, &callback, &cookie).await?;
-        assert_failed(&answer, "provider", "%2Fprojects")?;
+        assert_failed(&answer, "provider", PAGE)?;
         assert_eq!(peer.forms.lock().unwrap().len(), 1);
     }
     let log = log.text();
@@ -391,7 +415,7 @@ async fn an_error_of_the_provider_has_a_known_word_in_the_log() -> TestResult {
         // The error comes before the code, so the code is not used.
         let callback = format!("/sign-in/callback?error={error}&code=a-code&state={state}");
         let answer = open(&routes, &callback, &cookie).await?;
-        assert_failed(&answer, reason, "%2Fprojects")?;
+        assert_failed(&answer, reason, PAGE)?;
         let expected = format!("reason=\"{reason}\" cause=\"{cause}\"");
         assert!(log.text().contains(&expected), "{}", log.text());
     }
@@ -413,8 +437,9 @@ async fn a_return_that_is_not_the_one_of_this_browser_is_refused() -> TestResult
     ] {
         let path = format!("/sign-in/callback?{query}");
         let answer = open(&routes, &path, &cookie).await?;
-        let expected = "/sign-in-failed?reason=expired&return_to=%2Fprojects";
+        let expected = format!("/sign-in-failed?reason=expired&return_to={PAGE}");
         assert_eq!(header(&answer, LOCATION)?, expected, "{query}");
+        assert_eq!(header(&answer, CACHE_CONTROL)?, "no-store", "{query}");
         let changes = answer.headers().get(SET_COOKIE);
         assert_eq!(changes, None, "the sign-in cookie stays: {query}");
         let without_cookie = open(&routes, &path, "").await?;
@@ -449,7 +474,7 @@ async fn without_the_database_a_good_token_gives_no_session() -> TestResult {
     let callback = Url::parse(&peer.approve(address.as_str(), ADA, Token::Good)?)?;
     let path = format!("{}?{}", callback.path(), callback.query().unwrap_or(""));
     let answer = open(&routes, &path, &cookie).await?;
-    assert_failed(&answer, "server", "%2Fprojects")?;
+    assert_failed(&answer, "server", PAGE)?;
     assert_eq!(peer.tokens_given(), 1);
     let log = log.text();
     let expected = "reason=\"server\" cause=\"no answer in time\"";

@@ -2,6 +2,7 @@
 //! It runs in CI, and on a workstation with a PostgreSQL server in `FIXES_TEST_DATABASE_URL`.
 
 mod identity_provider;
+mod provider_change;
 mod refused_sign_ins;
 mod running_fixes;
 
@@ -26,6 +27,7 @@ const ME: &str = "/api/v1/people/me";
 const CURRENT_SESSION: &str = "/api/v1/sessions/current";
 const SESSIONS: &str = "SELECT count(*) FROM access.sessions";
 const PEOPLE: &str = "SELECT count(*) FROM access.people";
+const ADMINS: &str = "SELECT count(*) FROM access.people WHERE is_admin";
 
 const ADA: Person = Person {
     subject: "subject-of-ada",
@@ -376,8 +378,7 @@ async fn container_only_the_named_person_becomes_admin() -> TestResult {
             .await?;
     assert_eq!(of_the_issuer, 6, "a person is a subject of one issuer");
     assert_eq!(install.fixes.number(PEOPLE).await?, 6);
-    let admins = "SELECT count(*) FROM access.people WHERE is_admin";
-    assert_eq!(install.fixes.number(admins).await?, 1);
+    assert_eq!(install.fixes.number(ADMINS).await?, 1);
     install.end(&[]).await
 }
 
@@ -424,8 +425,7 @@ async fn container_two_named_people_at_the_same_time_give_one_admin() -> TestRes
         assert_eq!(answer.header("location"), Some("/"), "{answer:?}");
     }
     assert_eq!(install.fixes.number(PEOPLE).await?, 4);
-    let admins = "SELECT count(*) FROM access.people WHERE is_admin";
-    assert_eq!(install.fixes.number(admins).await?, 1);
+    assert_eq!(install.fixes.number(ADMINS).await?, 1);
     let browsers: Vec<_> = returns.iter().map(|(browser, _)| browser).collect();
     install.end(&browsers).await
 }
@@ -483,7 +483,7 @@ async fn container_an_ended_session_is_refused_and_a_new_one_returns_to_the_page
         (401, "signed_out")
     );
 
-    let page = "/projects?tab=people#top";
+    let page = "/projects?tab=people&team=a%2Bb#top";
     let back = install
         .sign_in(&mut browser, ADA, Token::Good, page)
         .await?;

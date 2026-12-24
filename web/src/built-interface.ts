@@ -43,7 +43,7 @@ const SESSION_PATHS = ['/api/v1/people/me', '/api/v1/sessions/current'];
 
 /**
  * The server of Fixes as the page sees it: the built files, an answer to /readyz that a test can
- * change, and a session. A test without sign-in in its name has the session of an Admin.
+ * change, and a session. Each test starts with the session of an Admin.
  */
 export class Server {
 	answer: Answer = answers.ready;
@@ -85,7 +85,8 @@ export class Server {
 		const request = route.request();
 		const { pathname } = new URL(request.url());
 		if (pathname === '/api/v1/people/me') this.sessionAsked += 1;
-		if (request.method() === 'DELETE') this.signOuts += 1;
+		const isSignOut = pathname === '/api/v1/sessions/current' && request.method() === 'DELETE';
+		if (isSignOut) this.signOuts += 1;
 		if (this.sessionAnswer) return this.sessionAnswer(route);
 		if (!this.person) return answers.signedOut(route);
 		if (pathname === '/api/v1/people/me' && request.method() === 'GET') {

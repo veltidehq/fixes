@@ -11,6 +11,15 @@ const title = (page: Page, name?: string) => page.getByRole('heading', { level: 
 const shell = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const signIn = (page: Page) => page.getByRole('link', { name: 'Sign in' });
 
+/** Does the step, then waits for the answer about the session and for one turn of the page. */
+async function afterTheAnswer(page: Page, step: () => Promise<unknown>) {
+	const answer = page.waitForResponse('**/api/v1/people/me');
+	await step();
+	await (await answer).finished();
+	// One turn, so that a wrong reaction to the answer would show.
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+}
+
 /** Opens the user menu, whose button has the name of the person. */
 async function openUserMenu(page: Page, name: string) {
 	const button = page.getByRole('button', { name });
@@ -22,6 +31,8 @@ test('without a session, the first load shows only the sign-in page', async ({ p
 	server.person = undefined;
 	await page.goto('/projects?tab=people#top');
 	await expect(signIn(page)).toBeVisible();
+	// No page was there before, so no focus is lost.
+	await expect(title(page)).not.toBeFocused();
 	await expect(shell(page)).toHaveCount(0);
 	await expect(title(page, 'Projects')).toHaveCount(0);
 	await expect(page.getByText(SESSION_ENDED)).toHaveCount(0);
@@ -72,6 +83,37 @@ test('a person whose name is the address sees it one time in the user menu', asy
 	await expect(page.getByRole('menu').getByText(email)).toHaveCount(1);
 });
 
+test('the initials are the first letter of the first and of the last word', async ({
+	page,
+	server
+}) => {
+	for (const [name, initials] of [
+		['grace@example.com', 'g'],
+		['Grace Brewster Murray Hopper-Lovelace', 'GH'],
+		// More than one space, and a letter that is two UTF-16 units.
+		[' 𝒜da  Lovelace ', '𝒜L']
+	] as const) {
+		server.person = { ...people.withoutRole, name };
+		await page.goto('/');
+		const shown = shell(page).getByRole('button').locator('[aria-hidden]');
+		await expect(shown, name).toHaveText(initials);
+	}
+});
+
+test('a person who loses the role while a page is open reads it at the next page', async ({
+	page,
+	server
+}) => {
+	await page.goto('/');
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+	server.person = { ...people.admin, is_admin: false };
+	await shell(page).getByRole('link', { name: 'Projects' }).click();
+	await expect(page.getByText(NO_ROLE)).toBeVisible();
+	await openUserMenu(page, 'Ada Lovelace');
+	await expect(page.getByRole('menu')).toContainText('No role');
+	await expect(page.getByRole('menu')).not.toContainText('Admin');
+});
+
 test('a session that ended asks for sign-in, then returns to the same page', async ({
 	page,
 	server
@@ -91,10 +133,7 @@ test('a session that ended asks for sign-in, then returns to the same page', asy
 
 	// A second refusal keeps the sentence.
 	for (const step of [() => page.goForward(), () => page.goBack()]) {
-		const refused = page.waitForResponse('**/api/v1/people/me');
-		await step();
-		await (await refused).finished();
-		await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+		await afterTheAnswer(page, step);
 		await expect(page.getByText(SESSION_ENDED)).toBeVisible();
 	}
 
@@ -128,10 +167,7 @@ test('after a sign-out, a page change keeps the sentence and changes the page to
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(page.getByText(SIGNED_OUT)).toBeVisible();
 
-	const refused = page.waitForResponse('**/api/v1/people/me');
-	await page.goBack();
-	await (await refused).finished();
-	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+	await afterTheAnswer(page, () => page.goBack());
 	await expect(page.getByText(SIGNED_OUT)).toBeVisible();
 	await signIn(page).click();
 	await expect(title(page, 'Outcomes')).toBeVisible();
@@ -230,11 +266,7 @@ test('an answer from before the sign-out does not open the page again', async ({
 	await openUserMenu(page, 'Ada Lovelace');
 	await page.getByRole('menuitem', { name: 'Sign out' }).click();
 	await expect(signIn(page)).toBeVisible();
-	const late = page.waitForResponse('**/api/v1/people/me');
-	release();
-	await (await late).finished();
-	// One turn of the page, so that a wrong answer would have shown the shell.
-	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+	await afterTheAnswer(page, async () => release());
 	await expect(shell(page)).toHaveCount(0);
 	await expect(signIn(page)).toBeVisible();
 });
@@ -244,11 +276,12 @@ test('no answer about the session in 5 s shows the shell with the band', async (
 	server
 }) => {
 	server.sessionAnswer = answers.silence;
+	// From before the question, so that a slow machine cannot make the time too short.
+	const start = Date.now();
 	await page.goto('/problems');
 	await expect.poll(() => server.sessionAsked).toBe(1);
-	const start = Date.now();
 	await expect(page.getByRole('alert')).toHaveText("Fixes can't be reached.", { timeout: 6500 });
-	expect(Date.now() - start).toBeGreaterThan(4000);
+	expect(Date.now() - start).toBeGreaterThanOrEqual(5000);
 	await expect(shell(page)).toBeVisible();
 });
 
@@ -367,9 +400,7 @@ test('a server that is away does not take an open page away', async ({ page, ser
 	await page.goto('/problems');
 	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
 	server.sessionAnswer = answers.badGateway;
-	const asked = page.waitForResponse('**/api/v1/people/me');
-	await shell(page).getByRole('link', { name: 'Outcomes' }).click();
-	await (await asked).finished();
+	await afterTheAnswer(page, () => shell(page).getByRole('link', { name: 'Outcomes' }).click());
 	await expect(title(page, 'Outcomes')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
 });
