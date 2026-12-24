@@ -17,7 +17,9 @@ fn access(pool: PgPool, is_set_up: bool) -> Access {
         let value = match name {
             "FIXES_URL" => FIXES,
             "FIXES_OIDC_ISSUER" => "https://accounts.example",
-            _ => "a-value",
+            "FIXES_OIDC_CLIENT_ID" => "fixes-of-the-company",
+            "FIXES_OIDC_CLIENT_SECRET" => "the-client-secret",
+            _ => "ada@example.com",
         };
         (is_set_up || name == "FIXES_URL").then(|| value.to_owned())
     });
@@ -114,8 +116,8 @@ async fn a_session_check_ends_in_time_when_the_database_is_silent() {
     let start = tokio::time::Instant::now();
     let request = api_request(Method::GET, ME, &[], Some("__Host-fixes-session=a-secret"));
     assert_not_ready(read(send("silent-session", port, true, request).await).await);
-    // The page waits 5 s before it says that Fixes is away.
-    assert!(start.elapsed() < Duration::from_secs(4));
+    // The question for the data can need the same time after this one, and the page waits 5 s.
+    assert!(start.elapsed() < Duration::from_millis(2400));
 }
 
 #[tokio::test]

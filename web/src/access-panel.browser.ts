@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { type Answer, answers, expect, people, signInSettings, test } from './built-interface';
+import { answers, expect, held, people, signInSettings, test } from './built-interface';
 
 const GRACE = people.withoutRole.name;
 const ADA = people.admin.name;
@@ -19,15 +19,12 @@ const part = (page: Page, name: string) => page.getByRole('heading', { level: 3,
 const oneTurn = (page: Page) =>
 	page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
-/** An answer that waits until the test lets it go. */
-function held(answer: Answer) {
-	let release = () => {};
-	const released = new Promise<void>((resolve) => (release = resolve));
-	const later: Answer = async (route) => {
-		await released;
-		await answer(route);
-	};
-	return { answer: later, release: () => release() };
+/** Lime is for the one main action of a page, and this panel has none. */
+async function expectNoLimeButton(page: Page, buttons: number) {
+	await expect(panel(page).getByRole('button')).toHaveCount(buttons);
+	for (const one of await panel(page).getByRole('button').all()) {
+		await expect(one).not.toHaveCSS('background-color', LIME);
+	}
 }
 
 test('an answer to an earlier page does not replace the open page', async ({ page, server }) => {
@@ -53,6 +50,7 @@ test('an answer to an earlier page does not replace the open page', async ({ pag
 test('the confirmation names the person, the address and the effect', async ({ page, server }) => {
 	server.everyone = [people.admin, earlierAdmin, people.withoutRole];
 	await page.goto('/settings/access');
+	await expectNoLimeButton(page, 3);
 	for (const [action, name, sentence] of [
 		['Make Admin', GRACE, /Grace Hopper \(grace@example\.com\).* can then do everything in Fixes/],
 		['Remove Admin', earlierAdmin.name, /Hedy Lamarr \(No email address\) loses the role Admin/],
@@ -62,9 +60,7 @@ test('the confirmation names the person, the address and the effect', async ({ p
 		// The focus goes to Confirm, so a screen reader must read the sentence with it.
 		await expect(button(page, `Confirm (${name})`)).toHaveAccessibleDescription(sentence);
 	}
-	for (const one of await panel(page).getByRole('button').all()) {
-		await expect(one).not.toHaveCSS('background-color', LIME);
-	}
+	await expectNoLimeButton(page, 6);
 	// The own row has the action, because an Admin of an earlier provider is in the list too.
 	server.changeAnswer = answers.lastAdmin;
 	await button(page, `Confirm (${ADA})`).click();
@@ -141,6 +137,21 @@ for (const { name, answer } of [
 	});
 }
 
+test('Confirm says a second equal failure again', async ({ page, server }) => {
+	server.changeAnswer = answers.networkError;
+	await page.goto('/settings/access');
+	await button(page, `Make Admin (${GRACE})`).click();
+	await page.keyboard.press('Enter');
+	const alert = row(page, GRACE).getByRole('alert');
+	await expect(alert).toBeVisible();
+	const announced = await alert.elementHandle();
+	await page.keyboard.press('Enter');
+	// A screen reader says an alert again only when it is a new element.
+	await expect.poll(() => announced?.evaluate((element) => element.isConnected)).toBe(false);
+	await expect(alert).toBeVisible();
+	expect(server.roleChanges).toHaveLength(2);
+});
+
 test('a list or settings without one field are not from Fixes', async ({ page, server }) => {
 	const without = (whole: Record<string, unknown>, field: string) =>
 		Object.fromEntries(Object.entries(whole).filter(([name]) => name !== field));
@@ -167,6 +178,20 @@ test('a list or settings without one field are not from Fixes', async ({ page, s
 	}
 });
 
+test('while only the sign-in settings are on their way, a status says Loading', async ({
+	page,
+	server
+}) => {
+	const settings = held((route) => route.fulfill({ json: signInSettings }));
+	server.settingsAnswer = settings.answer;
+	await page.goto('/settings/access');
+	await expect(row(page, GRACE)).toBeVisible();
+	await expect(panel(page).getByRole('status')).toHaveText('Loading');
+	settings.release();
+	await expect(panel(page).getByText(signInSettings.issuer)).toBeVisible();
+	await expect(panel(page).getByRole('status')).toHaveText('');
+});
+
 test('the skeleton is hidden from a screen reader', async ({ page, server }) => {
 	server.peopleAnswer = answers.silence;
 	server.settingsAnswer = answers.silence;
@@ -174,8 +199,10 @@ test('the skeleton is hidden from a screen reader', async ({ page, server }) => 
 	await expect(panel(page).getByRole('status')).toHaveText('Loading');
 	const skeletons = panel(page).locator('div[aria-hidden=true]');
 	await expect(skeletons).toHaveCount(2);
-	await expect(skeletons.first()).toHaveText('');
-	expect((await skeletons.first().boundingBox())?.height).toBeGreaterThan(100);
+	for (const skeleton of await skeletons.all()) {
+		await expect(skeleton).toHaveText('');
+		expect((await skeleton.boundingBox())?.height).toBeGreaterThan(100);
+	}
 	const animations = await page.evaluate(() => document.getAnimations().length);
 	expect(animations, 'the skeleton is still').toBe(0);
 });
@@ -278,6 +305,7 @@ test('Try again asks one time while the answer is on its way', async ({ page, se
 	await page.goto('/settings/access');
 	await expect(panel(page).getByRole('alert')).toHaveCount(2);
 	await expect(button(page, 'Try again (Sign-in settings)')).toBeVisible();
+	await expectNoLimeButton(page, 2);
 	const list = held((route) =>
 		route.fulfill({ json: { people: server.everyone, next_cursor: null } })
 	);

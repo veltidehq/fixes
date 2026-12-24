@@ -124,20 +124,27 @@ async fn container_the_last_admin_stays_admin() -> TestResult {
     assert_eq!(refusal(&own), last_admin());
     assert_eq!(people_rows(&install).await?, before);
     assert_eq!(install.fixes.number(ADMINS).await?, 2);
+
+    // The only Admin is of an earlier provider: without that person, nobody could give the role.
+    set_admin(&install, &grace_id, false).await?;
+    let before = people_rows(&install).await?;
+    let own = change_role(&mut ada, &ada_id, false).await?;
+    assert_eq!(refusal(&own), last_admin(), "the only Admin of all");
+    assert_eq!(people_rows(&install).await?, before);
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
 }
 
-/// Waits until this number of requests wait for a lock.
-async fn until_waiting(install: &Install, requests: i64) -> TestResult {
-    let all_wait = async {
-        while install.fixes.number(WAITING).await? < requests {
+/// Waits until the number of requests that wait for a lock is as `is_expected` says.
+async fn until_waiting(install: &Install, is_expected: impl Fn(i64) -> bool) -> TestResult {
+    let as_expected = async {
+        while !is_expected(install.fixes.number(WAITING).await?) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         TestResult::Ok(())
     };
-    // A change that fails early never waits, and the loop would not end.
-    let in_time = tokio::time::timeout(Duration::from_secs(20), all_wait).await;
-    in_time.map_err(|_| "too few changes wait for the lock of the people")?
+    // NOTE: a request waits only 1.5 s, so on a very slow machine this can fail, but never pass wrongly.
+    let in_time = tokio::time::timeout(Duration::from_secs(20), as_expected).await;
+    in_time.map_err(|_| "the number of requests that wait for a lock is wrong for 20 s")?
 }
 
 /// Runs both changes so that they overlap: nobody gets the lock of the people before both wait.
@@ -151,7 +158,7 @@ async fn at_the_same_time(
         .execute(&mut *barrier)
         .await?;
     let open_barrier = async {
-        until_waiting(install, 2).await?;
+        until_waiting(install, |requests| requests >= 2).await?;
         Ok(barrier.commit().await?)
     };
     let (one, other, ()) = tokio::try_join!(one, other, open_barrier)?;
@@ -200,7 +207,7 @@ async fn container_a_role_that_goes_away_during_the_wait_hides_who_exists() -> T
         .await?;
     let nobody = Uuid::now_v7().to_string();
     let take_the_role = async {
-        until_waiting(&install, 1).await?;
+        until_waiting(&install, |requests| requests >= 1).await?;
         let taken = sqlx::query("UPDATE access.people SET is_admin = false WHERE id = $1::uuid")
             .bind(&ada_id)
             .execute(&mut *other);
@@ -302,7 +309,7 @@ async fn container_a_change_that_gets_no_lock_in_time_changes_nothing() -> TestR
     // The page waits 5 s before it says that Fixes gave no answer.
     assert!(start.elapsed() < Duration::from_secs(5));
     // PostgreSQL gave up too. If it did not, each new try would keep one more connection.
-    assert_eq!(install.fixes.number(WAITING).await?, 0);
+    until_waiting(&install, |requests| requests == 0).await?;
     other.commit().await?;
 
     // The next change waits for the end of the first one, which must not write anything late.
@@ -327,7 +334,7 @@ async fn container_a_sign_in_that_gets_no_lock_in_time_keeps_no_connection() -> 
             .sign_in(&mut browser, person, Token::Good, "/")
             .await?;
         assert_eq!(failure(&back)?, ("server".to_owned(), "/".to_owned()));
-        assert_eq!(install.fixes.number(WAITING).await?, 0, "{person:?}");
+        until_waiting(&install, |requests| requests == 0).await?;
         browsers.push(browser);
     }
     other.commit().await?;

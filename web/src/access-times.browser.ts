@@ -1,0 +1,90 @@
+import type { Page } from '@playwright/test';
+import { answers, expect, held, people, signInSettings, test } from './built-interface';
+
+const START = new Date('2026-12-23T09:12:00Z');
+
+const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title]');
+const row = (page: Page) =>
+	panel(page).getByRole('listitem').filter({ hasText: people.withoutRole.name });
+
+/** Does the step, then waits for the answer to /readyz and for one turn of the page. */
+async function afterReadyz(page: Page, step: () => Promise<unknown>) {
+	const answered = page.waitForResponse('**/readyz');
+	await step();
+	await (await answered).finished();
+	// One turn, because a question joins an earlier one that is still open.
+	await page.evaluate(() => new Promise((resolve) => setTimeout(resolve)));
+}
+
+async function openProblems(page: Page) {
+	await page.getByRole('link', { name: 'Problems' }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Problems' })).toBeVisible();
+}
+
+/** The band of the server says that what the person sees is from this time. */
+const expectTime = (page: Page, time: string) =>
+	expect(page.getByRole('main').getByRole('alert')).toHaveText(
+		`Fixes can't be reached. What you see is from ${time}.`
+	);
+
+test('with the server away, the band gives the time when the people were loaded', async ({
+	page,
+	server
+}) => {
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/settings/access'));
+	await expect(row(page)).toBeVisible();
+	// Two more answers of the server, at 09:12:30 and at 09:13:00: the people are still from 09:12.
+	for (const asked of [2, 3]) {
+		await afterReadyz(page, () => page.clock.fastForward(30_000));
+		expect(server.asked).toBe(asked);
+	}
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:12');
+	await expect(row(page)).toBeVisible();
+
+	// Another page shows nothing of 09:12, so the band gives the last answer of the server again.
+	await openProblems(page);
+	await expectTime(page, '09:13');
+});
+
+test('people who come after the person left the panel give no time to another page', async ({
+	page,
+	server
+}) => {
+	await page.clock.install({ time: START });
+	const list = held((route) =>
+		route.fulfill({ json: { people: server.everyone, next_cursor: null } })
+	);
+	server.peopleAnswer = list.answer;
+	await afterReadyz(page, () => page.goto('/settings/access'));
+	await expect.poll(() => server.peopleAsked).toEqual([null]);
+	await afterReadyz(page, () => openProblems(page));
+	const answered = page.waitForResponse('**/api/v1/people');
+	list.release();
+	await (await answered).finished();
+	// Two more answers of the server, the last one at 09:13.
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:13');
+});
+
+test('sign-in settings that load later do not change the time of the people', async ({
+	page,
+	server
+}) => {
+	await page.clock.install({ time: START });
+	server.settingsAnswer = answers.databaseDown;
+	await afterReadyz(page, () => page.goto('/settings/access'));
+	await expect(row(page)).toBeVisible();
+	await afterReadyz(page, () => page.clock.fastForward(60_000));
+	server.settingsAnswer = undefined;
+	await panel(page).getByRole('button', { name: 'Try again (Sign-in settings)' }).click();
+	await expect(panel(page).getByText(signInSettings.issuer)).toBeVisible();
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:12');
+});

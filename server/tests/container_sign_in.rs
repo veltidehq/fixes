@@ -406,7 +406,7 @@ async fn container_two_named_people_at_the_same_time_give_one_admin() -> TestRes
             }
             TestResult::Ok(())
         };
-        // A sign-in that fails early never waits, and the loop would not end.
+        // NOTE: a sign-in waits only 1.5 s, so on a very slow machine this can fail, but never pass wrongly.
         let in_time = tokio::time::timeout(Duration::from_secs(20), all_wait).await;
         in_time.map_err(|_| "fewer than four sign-ins wait for the lock")??;
         Ok(barrier.commit().await?)

@@ -109,7 +109,8 @@ fn refusal(answer: &Answer) -> (u16, String) {
     (answer.status, error_code(answer))
 }
 
-/// Stops Fixes. Fails when its log has a secret of the test, or the name, address or subject of a person.
+/// Stops Fixes. Fails when its log has a secret of the test, or the name, address or subject of a person
+/// in the database. `people` can also name somebody who is not in it.
 async fn end(install: Install, browsers: &[&Browser], people: &[Person]) -> TestResult {
     let mut secrets = install.provider.secrets();
     for browser in browsers {
@@ -119,6 +120,12 @@ async fn end(install: Install, browsers: &[&Browser], people: &[Person]) -> Test
         let words = [Some(person.subject), person.email, person.name];
         secrets.extend(words.into_iter().flatten().map(str::to_owned));
     }
+    let words = "SELECT word FROM access.people, unnest(ARRAY[subject, name, email]) AS word
+         WHERE word IS NOT NULL";
+    let words: Vec<String> = sqlx::query_scalar(words)
+        .fetch_all(&install.fixes.database)
+        .await?;
+    secrets.extend(words);
     install
         .fixes
         .stop_without_a_secret_in_the_log(&secrets)
@@ -156,8 +163,8 @@ async fn container_the_page_after_an_admin_has_the_other_admins_and_then_everybo
     let install = install("many_admins", "ada@example.com").await?;
     let (mut ada, ada_id) = signed_in(&install, ADA).await?;
     let mut expected = vec![(true, ada_id)];
-    // 28 Admins with Ada, so the first page ends with one of them.
-    for number in 0..30_usize {
+    // 45 Admins with Ada, so the first page ends with one of them. 50 people, so the last page is full.
+    for number in 0..49_usize {
         let is_admin = !number.is_multiple_of(10);
         let id = add_person(&install, install.provider.issuer(), number, is_admin).await?;
         expected.push((is_admin, id));

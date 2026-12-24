@@ -38,6 +38,17 @@ export const answers = {
 	lastAdmin: refusal(409, 'last_admin', 'Fixes needs one Admin who can sign in.')
 } satisfies Record<string, Answer>;
 
+/** An answer that waits until the test lets it go. */
+export function held(answer: Answer) {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => (release = resolve));
+	const later: Answer = async (route) => {
+		await released;
+		await answer(route);
+	};
+	return { answer: later, release: () => release() };
+}
+
 export const people = {
 	admin: {
 		id: '019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21',

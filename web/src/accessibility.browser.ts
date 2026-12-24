@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { answers, expect, people, test } from './built-interface';
+import { answers, expect, people, signInSettings, test } from './built-interface';
 
 const paths = [
 	'/',
@@ -116,7 +116,7 @@ for (const theme of ['light', 'dark']) {
 			await page.keyboard.press('Enter');
 			await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeFocused();
 			await expectNoFailure(page, 'user menu');
-			await nameOfVisibleFocus(page);
+			expect(await nameOfVisibleFocus(page)).toBe('Sign out');
 			await page.keyboard.press('Escape');
 			await expect(page.getByRole('menu')).toHaveCount(0);
 			await expect(page.getByRole('button', { name: 'Grace' })).toBeFocused();
@@ -137,6 +137,8 @@ for (const theme of ['light', 'dark']) {
 			};
 			server.everyone = [people.admin, long];
 			server.changeAnswer = answers.lastAdmin;
+			const longSettings = { ...signInSettings, client_id: 'a1b2c3d4'.repeat(12) };
+			server.settingsAnswer = (route) => route.fulfill({ json: longSettings });
 			await page.goto('/settings/access');
 			const row = page.getByRole('listitem').filter({ hasText: 'Hopper' });
 			await expect(row).toBeVisible();
@@ -165,7 +167,7 @@ for (const theme of ['light', 'dark']) {
 			await expectNoFailure(page, 'no data');
 			await expectNoSideScroll(page, 'no data');
 			await page.getByRole('main').getByRole('button', { name: 'Try again' }).focus();
-			await nameOfVisibleFocus(page);
+			expect(await nameOfVisibleFocus(page)).toBe('Try again (Sign-in settings)');
 			await page.keyboard.press('Tab');
 			expect(await nameOfVisibleFocus(page)).toBe('First page');
 

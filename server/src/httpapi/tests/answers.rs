@@ -153,14 +153,26 @@ fn an_answer_with_another_field_or_type_fails_the_same_check() {
 #[tokio::test]
 async fn each_refusal_has_the_fields_of_the_error_schema() {
     let contract = contract();
-    for error in [
+    let of_httpapi = [
         Error::NotReady,
         Error::WrongOrigin,
         Error::Forbidden,
         Error::NotFound,
         Error::MethodNotAllowed,
-    ] {
-        let (_, body) = read(error.into_response()).await;
+    ];
+    let of_access = [
+        access::Error::NotSetUp,
+        access::Error::SignedOut,
+        access::Error::Forbidden,
+        access::Error::InvalidRequest,
+        access::Error::NotFound,
+        access::Error::LastAdmin,
+        access::Error::Database("a cause for the log".to_owned()),
+    ];
+    let of_httpapi = of_httpapi.map(Error::into_response).into_iter();
+    let of_access = of_access.map(access::Error::into_response).into_iter();
+    for answer in of_httpapi.chain(of_access) {
+        let (_, body) = read(answer).await;
         let body = serde_json::from_str(&body).unwrap();
         let schema = schema_of("Error");
         compare(&contract, &schema, &body, "Error", &mut BTreeMap::new()).unwrap();

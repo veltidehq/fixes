@@ -80,6 +80,7 @@ async fn the_secret_of_a_session_stays_out_of_the_log() -> TestResult {
     assert_eq!(answer.status(), StatusCode::SERVICE_UNAVAILABLE);
     let log = log.text();
     assert!(log.contains("a request to the API failed"), "{log}");
+    assert!(log.contains("server: no answer in time"), "{log}");
     assert!(!log.contains(SECRET), "{log}");
     Ok(())
 }

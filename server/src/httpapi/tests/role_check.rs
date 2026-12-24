@@ -202,8 +202,12 @@ async fn fixes_reads_the_role_change_that_the_contract_describes() {
 async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_time() {
     let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = silent.local_addr().unwrap().port();
+    let good = r#"{"is_admin": true}"#;
     let list = api_request(Method::GET, "/api/v1/people", &[], None);
-    for request in [list, change(r#"{"is_admin": true}"#)] {
+    // Only after the second check of the role does Fixes say that this is nobody.
+    let nobody = "/api/v1/people/not-a-uuid";
+    let nobody = json_request(Method::PATCH, nobody, Some("application/json"), good.into());
+    for request in [list, change(good), nobody] {
         let start = tokio::time::Instant::now();
         assert_not_ready(read(call(as_admin, port, request).await).await);
         // The session check can need the same time before, and the page waits 5 s.
@@ -221,9 +225,9 @@ async fn an_admin_sees_the_sign_in_settings_without_the_secret() {
     let body: Value = serde_json::from_str(&body).unwrap();
     let expected = json!({
         "issuer": "https://accounts.example",
-        "client_id": "a-value",
+        "client_id": "fixes-of-the-company",
         "redirect_url": format!("{FIXES}/sign-in/callback"),
-        "first_admin": "a-value",
+        "first_admin": "ada@example.com",
     });
     assert_eq!(body, expected);
 }
