@@ -57,6 +57,7 @@
 	<!-- Each page has a part of its own, so an answer to an earlier page cannot replace the open one. -->
 	{#key cursor}
 		<LoadedPart
+			id="people"
 			title={people.title}
 			detail={people.detail}
 			failed={people.failed}

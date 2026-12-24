@@ -70,8 +70,10 @@ test('the Admin sees each person with the role, and the sign-in settings without
 	await expect(page.getByRole('heading', { level: 2, name: 'Access' })).toBeVisible();
 	await expect(panels(page)).toHaveText([/^Access/, /^Personal/]);
 	await expect(accessLink(page)).toHaveAttribute('aria-current', 'true');
+	await expect(panels(page).last()).not.toHaveAttribute('aria-current');
 
 	await expect(rows(page, /Ada|Grace|Hedy/)).toHaveCount(3);
+	await expect(panel(page)).toContainText('Admins come first, then the newest people.');
 	await expect(rows(page, ADA)).toContainText('ada@example.com');
 	await expect(rows(page, ADA)).toContainText('Admin');
 	await expect(rows(page, ADA)).toContainText('You');
@@ -199,6 +201,7 @@ test('a person without the role sees no Access on any page, and the page asks fo
 	}
 	await afterTheAnswer(page, () => page.goto('/settings'));
 	await expect(panels(page)).toHaveText([/^Personal/]);
+	await expect(page.getByRole('main')).toContainText('Your own settings are here.');
 	expect(server.refused).toBe(0);
 	expect(server.peopleAsked).toEqual([]);
 	expect(server.settingsAsked).toBe(0);
@@ -235,7 +238,7 @@ test('a session that ends while the panel is open leads to the sign-in page and 
 	await expect(shell(page)).toHaveCount(0);
 	await page.getByRole('link', { name: 'Sign in' }).click();
 	await expect(rows(page, 'Person 37')).toBeVisible();
-	expect(server.signIns).toEqual(['/settings/access?cursor=25%2B%2F%3D']);
+	expect(server.signIns).toEqual(['/settings/access?cursor=25%2B%2F%3D#people']);
 });
 
 test('while the people are on their way, a status says Loading and no row shows', async ({
@@ -313,7 +316,7 @@ test('a cursor that Fixes refuses shows an alert with the link First page', asyn
 	await expect(panel(page).getByRole('alert')).toBeVisible();
 	await expect(rows(page, /Ada|Grace/)).toHaveCount(0);
 	await panel(page).getByRole('link', { name: 'First page' }).click();
-	await expect(page).toHaveURL('/settings/access');
+	await expect(page).toHaveURL('/settings/access#people');
 	await expect(rows(page, GRACE)).toBeVisible();
 	await expect(panel(page).getByRole('alert')).toHaveCount(0);
 	expect(server.peopleAsked).toEqual(['not-a-cursor', null]);
@@ -326,12 +329,16 @@ test('more than 25 people are on pages that are addresses, so Back works', async
 	server.everyone = manyPeople;
 	const next = panel(page).getByRole('link', { name: 'Next page' });
 	const first = panel(page).getByRole('link', { name: 'First page' });
+	const part = panel(page).getByRole('heading', { name: 'People' });
 	await page.goto('/settings/access');
 	await expect(rows(page, /Person \d\d/)).toHaveCount(23);
 	await expect(rows(page, ADA)).toBeVisible();
 
 	await next.click();
 	await expect(rows(page, /Person \d\d/)).toHaveCount(5);
+	// The reader stays at the people, and does not start again at the top of Fixes.
+	await expect(part).toBeFocused();
+	await expect(part).toBeInViewport();
 	await expect(rows(page, 'Person 37')).toBeVisible();
 	await expect(rows(page, ADA)).toHaveCount(0);
 	await expect(next).toHaveCount(0);
@@ -345,7 +352,8 @@ test('more than 25 people are on pages that are addresses, so Back works', async
 	await page.goForward();
 	await expect(rows(page, 'Person 37')).toBeVisible();
 	await first.click();
-	await expect(page).toHaveURL('/settings/access');
+	await expect(page).toHaveURL('/settings/access#people');
+	await expect(part).toBeFocused();
 	await expect(rows(page, /Person \d\d/)).toHaveCount(23);
 	await expect(rows(page, 'Person 37')).toHaveCount(0);
 });

@@ -42,6 +42,7 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         let method = operation.method.as_str();
         let path = operation.path.replace("{person_id}", &third);
         assert!(!path.contains('{'), "this test has no value for {path}");
+        let earlier = calls.len();
         if method == "GET" {
             calls.push((method, path.clone(), None));
             let head = grace.send("HEAD", &path, None).await?;
@@ -52,10 +53,7 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
             calls.extend([(method, of_nobody, GOOD), (method, path.clone(), BROKEN)]);
             calls.push((method, path.clone(), GOOD));
         }
-        let of_operation = calls
-            .iter()
-            .filter(|call| call.0 == method && call.1 == path);
-        for (method, path, content) in of_operation {
+        for (method, path, content) in &calls[earlier..] {
             let answer = grace.send_body(method, path, Some(&own), *content).await?;
             let expected = (*status, (*code).to_owned());
             assert_eq!(refusal(&answer), expected, "{method} {path} {content:?}");

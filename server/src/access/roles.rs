@@ -7,7 +7,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Error;
-use super::people::{Person, in_time, lock_people};
+use super::people::{Person, begin, in_time, lock_people};
 
 const PAGE_SIZE: usize = 25;
 
@@ -88,7 +88,7 @@ pub struct Change<'a> {
 /// Gives or takes the role Admin. Gives the person after the change.
 pub async fn change(pool: &PgPool, change: Change<'_>) -> Result<Person, Error> {
     let in_transaction = async {
-        let mut transaction = pool.begin().await?;
+        let mut transaction = begin(pool).await?;
         let outcome = change_in(&mut transaction, change).await?;
         // A refusal wrote nothing, so the end of `transaction` only gives the lock back.
         if outcome.is_ok() {

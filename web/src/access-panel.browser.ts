@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { type Answer, answers, expect, people, test } from './built-interface';
+import { type Answer, answers, expect, people, signInSettings, test } from './built-interface';
 
 const GRACE = people.withoutRole.name;
 const ADA = people.admin.name;
@@ -95,6 +95,78 @@ test('a change that is on its way is sent one time, and Cancel does not hide it'
 	expect(server.roleChanges).toHaveLength(1);
 });
 
+test('an answer about an earlier change does not take the focus from another row', async ({
+	page,
+	server
+}) => {
+	server.everyone = [people.admin, earlierAdmin, people.withoutRole];
+	const change = held((route) =>
+		route.fulfill({ json: { ...people.withoutRole, is_admin: true } })
+	);
+	server.changeAnswer = change.answer;
+	await page.goto('/settings/access');
+	await button(page, `Make Admin (${GRACE})`).click();
+	await page.keyboard.press('Enter');
+	await button(page, `Remove Admin (${earlierAdmin.name})`).click();
+	const other = button(page, `Confirm (${earlierAdmin.name})`);
+	await expect(other).toBeFocused();
+	change.release();
+	await expect(button(page, `Remove Admin (${GRACE})`)).toBeVisible();
+	await oneTurn(page);
+	await expect(other).toBeFocused();
+});
+
+for (const { name, answer } of [
+	{ name: 'an answer of another program', answer: answers.otherProgram },
+	{ name: 'no answer in 5 s', answer: answers.silence }
+]) {
+	test(`${name} to a change shows an alert, which is gone when the question opens again`, async ({
+		page,
+		server
+	}) => {
+		server.changeAnswer = answer;
+		await page.goto('/settings/access');
+		await button(page, `Make Admin (${GRACE})`).click();
+		await button(page, `Confirm (${GRACE})`).click();
+		const alert = row(page, GRACE).getByRole('alert');
+		await expect(alert).toBeVisible({ timeout: 15_000 });
+		await expect(row(page, GRACE)).toContainText('No role');
+		await expect(panel(page).getByRole('status')).toHaveText('');
+		await button(page, `Cancel (${GRACE})`).focus();
+		await page.keyboard.press('Escape');
+		await expect(button(page, `Make Admin (${GRACE})`)).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect(button(page, `Confirm (${GRACE})`)).toBeFocused();
+		await expect(alert).toHaveCount(0);
+	});
+}
+
+test('a list or settings without one field are not from Fixes', async ({ page, server }) => {
+	const without = (whole: Record<string, unknown>, field: string) =>
+		Object.fromEntries(Object.entries(whole).filter(([name]) => name !== field));
+	const list = { people: [people.admin], next_cursor: null };
+	const lists = [
+		without(list, 'next_cursor'),
+		...['id', 'email', 'is_admin'].map((field) => ({
+			...list,
+			people: [people.admin, without(people.withoutRole, field)]
+		}))
+	];
+	for (const json of lists) {
+		server.peopleAnswer = (route) => route.fulfill({ json });
+		await page.goto('/settings/access');
+		await expect(panel(page).getByRole('alert'), JSON.stringify(json)).toBeVisible();
+		await expect(panel(page).getByRole('listitem')).toHaveCount(0);
+	}
+	server.peopleAnswer = undefined;
+	for (const field of Object.keys(signInSettings)) {
+		server.settingsAnswer = (route) => route.fulfill({ json: without(signInSettings, field) });
+		await page.goto('/settings/access');
+		await expect(panel(page).getByRole('alert'), field).toBeVisible();
+		await expect(row(page, GRACE)).toBeVisible();
+	}
+});
+
 test('the skeleton is hidden from a screen reader', async ({ page, server }) => {
 	server.peopleAnswer = answers.silence;
 	server.settingsAnswer = answers.silence;
@@ -145,6 +217,7 @@ test('the panel asks for nothing until Fixes knows who the person is', async ({ 
 	await page.goto('/settings/access');
 	await expect(page.getByText('Fixes does not know yet who you are')).toBeVisible();
 	await expect(page.getByText('This page does not exist.')).toHaveCount(0);
+	await expect(page.getByRole('link', { name: /^Access/ })).toHaveCount(0);
 	expect(server.peopleAsked).toEqual([]);
 	expect(server.settingsAsked).toBe(0);
 	server.answer = answers.ready;

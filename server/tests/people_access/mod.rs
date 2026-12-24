@@ -129,6 +129,48 @@ fn people_of(page: &Value) -> &[Value] {
     page["people"].as_array().map_or(&[], Vec::as_slice)
 }
 
+/// Adds each later page of the list to `pages`, as Next page opens them.
+async fn follow(browser: &mut Browser, pages: &mut Vec<Value>) -> TestResult {
+    while let Some(cursor) = pages.last().and_then(|page| page["next_cursor"].as_str()) {
+        assert!(pages.len() < 3, "the third page names one more page");
+        let cursor: String = byte_serialize(cursor.as_bytes()).collect();
+        let next = format!("{PEOPLE_LIST}?cursor={cursor}");
+        let next = browser.get(&next).await?;
+        assert_eq!(next.status, 200, "{next:?}");
+        pages.push(next.json()?);
+    }
+    Ok(())
+}
+
+fn roles_and_ids(pages: &[Value]) -> Vec<(bool, String)> {
+    let role_and_id = |person: &Value| {
+        let id = person["id"].as_str().unwrap_or_default();
+        (person["is_admin"] == true, id.to_owned())
+    };
+    pages.iter().flat_map(people_of).map(role_and_id).collect()
+}
+
+#[tokio::test]
+async fn container_the_page_after_an_admin_has_the_other_admins_and_then_everybody_else()
+-> TestResult {
+    let install = install("many_admins", "ada@example.com").await?;
+    let (mut ada, ada_id) = signed_in(&install, ADA).await?;
+    let mut expected = vec![(true, ada_id)];
+    // 28 Admins with Ada, so the first page ends with one of them.
+    for number in 0..30_usize {
+        let is_admin = !number.is_multiple_of(10);
+        let id = add_person(&install, install.provider.issuer(), number, is_admin).await?;
+        expected.push((is_admin, id));
+    }
+    expected.sort_by(|one, other| other.cmp(one));
+    let first = ada.get(PEOPLE_LIST).await?;
+    let mut pages = vec![first.json()?];
+    follow(&mut ada, &mut pages).await?;
+    assert_eq!(pages.len(), 2);
+    assert_eq!(roles_and_ids(&pages), expected);
+    end(install, &[&ada], &[ADA]).await
+}
+
 #[tokio::test]
 async fn container_an_admin_sees_each_person_and_the_sign_in_settings() -> TestResult {
     let install = install("people_list", "ada@example.com").await?;
@@ -156,13 +198,7 @@ async fn container_an_admin_sees_each_person_and_the_sign_in_settings() -> TestR
     let mut pages: Vec<Value> = vec![first.json()?];
     // With a page that counts rows, this new person moves each later row, and one row comes twice.
     add_person(&install, install.provider.issuer(), 52, false).await?;
-    while let Some(cursor) = pages.last().and_then(|page| page["next_cursor"].as_str()) {
-        assert!(pages.len() < 3, "the third page names one more page");
-        let cursor: String = byte_serialize(cursor.as_bytes()).collect();
-        let next = ada.get(&format!("{PEOPLE_LIST}?cursor={cursor}")).await?;
-        assert_eq!(next.status, 200, "{next:?}");
-        pages.push(next.json()?);
-    }
+    follow(&mut ada, &mut pages).await?;
     let sizes: Vec<_> = pages.iter().map(|page| people_of(page).len()).collect();
     assert_eq!(sizes, [25, 25, 4]);
     for page in &pages {
@@ -172,14 +208,11 @@ async fn container_an_admin_sees_each_person_and_the_sign_in_settings() -> TestR
     }
     assert_eq!(pages[2]["next_cursor"], Value::Null);
     let listed: Vec<_> = pages.iter().flat_map(people_of).collect();
-    let roles_and_ids: Vec<_> = listed
-        .iter()
-        .map(|person| {
-            let id = person["id"].as_str().unwrap_or_default();
-            (person["is_admin"] == true, id.to_owned())
-        })
-        .collect();
-    assert_eq!(roles_and_ids, expected, "nobody is missing or there twice");
+    assert_eq!(
+        roles_and_ids(&pages),
+        expected,
+        "nobody is missing or there twice"
+    );
 
     // The three Admins are the first rows: the two that the test added, then Ada.
     let ada_row =

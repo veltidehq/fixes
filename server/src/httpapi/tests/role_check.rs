@@ -4,7 +4,7 @@ use axum::extract::Extension;
 use axum::http::header::CONTENT_TYPE;
 
 use super::super::roles::{LowestRole, Rule};
-use super::contract::{PERSON, operations};
+use super::contract::{PERSON, openapi, operations};
 use super::*;
 use crate::access::Session;
 
@@ -178,6 +178,23 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         let refused = refusal(call(without_a_role, 1, request).await).await;
         assert_eq!(refused, (403, "forbidden".to_owned()), "{number}");
     }
+}
+
+/// The input of the contract is good, so the request goes on to the database, which is away.
+#[tokio::test(start_paused = true)]
+async fn fixes_reads_the_role_change_that_the_contract_describes() {
+    let contract: Value = serde_yaml::from_str(openapi::FILE).unwrap();
+    let operation = &contract["paths"]["/api/v1/people/{person_id}"]["patch"];
+    let body = &operation["requestBody"]["content"]["application/json"]["schema"];
+    assert_eq!(body["$ref"], "#/components/schemas/RoleChange");
+    let schema = &contract["components"]["schemas"]["RoleChange"];
+    let mut body = json!({});
+    for (name, field) in schema["properties"].as_object().unwrap() {
+        assert_eq!(field["type"], "boolean", "{name}");
+        body[name] = json!(true);
+    }
+    assert_eq!(schema["required"], json!(["is_admin"]));
+    assert_not_ready(read(call(as_admin, 1, change(body.to_string())).await).await);
 }
 
 /// The clock of this test jumps to the next limit when nothing else can happen.

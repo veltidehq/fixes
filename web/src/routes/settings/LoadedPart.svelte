@@ -7,6 +7,8 @@
 	import { Button } from '#lib/ui/button/index.js';
 
 	interface Props {
+		/** The name of this part in an address, after `#`. */
+		id?: string;
 		title: string;
 		detail: string;
 		/** The sentence when the data does not load. */
@@ -22,6 +24,7 @@
 		invalid?: Snippet;
 	}
 	let {
+		id,
 		title,
 		detail,
 		failed,
@@ -74,7 +77,7 @@
 	});
 </script>
 
-<h3 bind:this={heading} tabindex="-1" class="mt-9 rounded-sm text-cell-heading">{title}</h3>
+<h3 {id} bind:this={heading} tabindex="-1" class="mt-9 rounded-sm text-cell-heading">{title}</h3>
 <p class="mt-2 mb-5 max-w-[58ch] text-second-line text-text-2">{detail}</p>
 {#if data !== undefined}
 	{@render children(data)}

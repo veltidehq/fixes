@@ -94,7 +94,7 @@ async fn save(
     is_named: bool,
     token_hash: Vec<u8>,
 ) -> Result<(), sqlx::Error> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = begin(pool).await?;
     if is_named {
         // Two people who match at the same time must not both become Admin.
         // ponytail: this locks the whole table also when an Admin exists. Ask for one first if sign-ins wait.
@@ -137,12 +137,18 @@ async fn save(
     transaction.commit().await
 }
 
-/// Until the end of the transaction, no other one that needs this lock goes on.
-pub async fn lock_people(transaction: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+/// Starts a transaction that writes people. Each sign-in needs its limit, because a new row waits for `lock_people` too.
+pub async fn begin(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
     // NOTE: shorter than ANSWER_LIMIT, because PostgreSQL waits on after Fixes gave up, and that keeps a connection.
     sqlx::query("SET LOCAL lock_timeout = '1500ms'")
-        .execute(&mut **transaction)
+        .execute(&mut *transaction)
         .await?;
+    Ok(transaction)
+}
+
+/// Until the end of the transaction, no other one that needs this lock goes on.
+pub async fn lock_people(transaction: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
         .execute(&mut **transaction)
         .await?;

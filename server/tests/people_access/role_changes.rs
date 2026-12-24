@@ -5,10 +5,11 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{EARLIER, GRACE, PEOPLE_LIST, SETTINGS};
+use super::{EARLIER, GRACE, PEOPLE_LIST, PERSON_21, SETTINGS};
 use super::{add_person, admins, change_role, end, people_rows, refusal, set_admin, signed_in};
+use crate::identity_provider::Token;
 use crate::running_fixes::Answer;
-use crate::{ADA, ADMINS, Install, ME, SESSIONS, TestResult, error_code, install};
+use crate::{ADA, ADMINS, Install, ME, SESSIONS, TestResult, error_code, failure, install};
 
 /// The requests that wait for a lock in the database of the test.
 const WAITING: &str = "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted
@@ -126,6 +127,19 @@ async fn container_the_last_admin_stays_admin() -> TestResult {
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
 }
 
+/// Waits until this number of requests wait for a lock.
+async fn until_waiting(install: &Install, requests: i64) -> TestResult {
+    let all_wait = async {
+        while install.fixes.number(WAITING).await? < requests {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        TestResult::Ok(())
+    };
+    // A change that fails early never waits, and the loop would not end.
+    let in_time = tokio::time::timeout(Duration::from_secs(20), all_wait).await;
+    in_time.map_err(|_| "too few changes wait for the lock of the people")?
+}
+
 /// Runs both changes so that they overlap: nobody gets the lock of the people before both wait.
 async fn at_the_same_time(
     install: &Install,
@@ -137,15 +151,7 @@ async fn at_the_same_time(
         .execute(&mut *barrier)
         .await?;
     let open_barrier = async {
-        let both_wait = async {
-            while install.fixes.number(WAITING).await? < 2 {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            TestResult::Ok(())
-        };
-        // A change that fails early never waits, and the loop would not end.
-        let in_time = tokio::time::timeout(Duration::from_secs(20), both_wait).await;
-        in_time.map_err(|_| "fewer than two changes wait for the lock of the people")??;
+        until_waiting(install, 2).await?;
         Ok(barrier.commit().await?)
     };
     let (one, other, ()) = tokio::try_join!(one, other, open_barrier)?;
@@ -182,6 +188,29 @@ async fn container_two_admins_at_the_same_time_leave_one() -> TestResult {
         assert_eq!(install.fixes.number(ADMINS).await?, 1);
     }
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
+}
+
+#[tokio::test]
+async fn container_a_role_that_goes_away_during_the_wait_hides_who_exists() -> TestResult {
+    let install = install("role_gone", "ada@example.com").await?;
+    let (mut ada, ada_id) = signed_in(&install, ADA).await?;
+    let mut other = install.fixes.database.begin().await?;
+    sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *other)
+        .await?;
+    let nobody = Uuid::now_v7().to_string();
+    let take_the_role = async {
+        until_waiting(&install, 1).await?;
+        let taken = sqlx::query("UPDATE access.people SET is_admin = false WHERE id = $1::uuid")
+            .bind(&ada_id)
+            .execute(&mut *other);
+        assert_eq!(taken.await?.rows_affected(), 1);
+        Ok(other.commit().await?)
+    };
+    let change = change_role(&mut ada, &nobody, true);
+    let (answer, ()) = tokio::try_join!(change, take_the_role)?;
+    assert_eq!(refusal(&answer), forbidden());
+    end(install, &[&ada], &[ADA]).await
 }
 
 #[tokio::test]
@@ -281,4 +310,29 @@ async fn container_a_change_that_gets_no_lock_in_time_changes_nothing() -> TestR
     assert_eq!(same.status, 200, "{same:?}");
     assert_eq!(people_rows(&install).await?, before);
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
+}
+
+#[tokio::test]
+async fn container_a_sign_in_that_gets_no_lock_in_time_keeps_no_connection() -> TestResult {
+    let install = install("sign_in_wait", "ada@example.com").await?;
+    let mut other = install.fixes.database.begin().await?;
+    sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *other)
+        .await?;
+    // Only the first one is named in FIXES_FIRST_ADMIN and asks for the lock itself.
+    let mut browsers = Vec::new();
+    for person in [ADA, PERSON_21] {
+        let mut browser = install.fixes.browser();
+        let back = install
+            .sign_in(&mut browser, person, Token::Good, "/")
+            .await?;
+        assert_eq!(failure(&back)?, ("server".to_owned(), "/".to_owned()));
+        assert_eq!(install.fixes.number(WAITING).await?, 0, "{person:?}");
+        browsers.push(browser);
+    }
+    other.commit().await?;
+    assert_eq!(install.fixes.number(SESSIONS).await?, 0);
+    assert!(people_rows(&install).await?.is_empty());
+    let browsers: Vec<_> = browsers.iter().collect();
+    end(install, &browsers, &[ADA, PERSON_21]).await
 }

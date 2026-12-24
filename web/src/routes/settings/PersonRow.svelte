@@ -28,6 +28,7 @@
 	let failure = $state('');
 	let failures = $state(0);
 	let isAlive = true;
+	let row: HTMLElement;
 	let action = $state<HTMLElement | null>(null);
 	let confirmation = $state<HTMLElement | null>(null);
 
@@ -48,10 +49,13 @@
 	async function close() {
 		// Fixes already has the change, so Cancel cannot stop it any more.
 		if (isSending) return;
+		// While the change was on its way, the person can go to another control, for example in another row.
+		const focused = document.activeElement;
+		const hasMovedOn = focused?.matches('a, button') && !row.contains(focused);
 		isAsking = false;
 		failure = '';
 		await tick();
-		action?.focus();
+		if (!hasMovedOn) action?.focus();
 	}
 
 	function closeOnEscape(event: KeyboardEvent) {
@@ -85,7 +89,10 @@
 	}
 </script>
 
-<li class="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-rule py-row-y">
+<li
+	bind:this={row}
+	class="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-rule py-row-y"
+>
 	<div class="min-w-0 flex-1 basis-60">
 		<p class="flex flex-wrap items-baseline gap-x-2.5">
 			<span class="min-w-0 text-row-title wrap-anywhere">{person.name}</span>
