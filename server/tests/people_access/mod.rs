@@ -2,8 +2,8 @@
 
 mod below_the_role;
 #[path = "../contract/mod.rs"]
-mod contract;
-mod role_changes;
+pub(crate) mod contract;
+pub(crate) mod role_changes;
 
 use serde_json::{Map, Value, json};
 use url::form_urlencoded::byte_serialize;
@@ -13,12 +13,12 @@ use crate::identity_provider::{CLIENT_ID, Person, Token};
 use crate::running_fixes::{Answer, Browser};
 use crate::{ADA, Install, ME, TestResult, error_code, install};
 
-const PEOPLE_LIST: &str = "/api/v1/people";
+pub(crate) const PEOPLE_LIST: &str = "/api/v1/people";
 const SETTINGS: &str = "/api/v1/sign-in-settings";
 /// The issuer of people who signed in before the provider changed.
 const EARLIER: &str = "https://earlier.example";
 
-const GRACE: Person = Person {
+pub(crate) const GRACE: Person = Person {
     subject: "subject-of-grace",
     email: Some("grace@example.com"),
     email_verified: Some(true),
@@ -33,7 +33,7 @@ const PERSON_21: Person = Person {
 };
 
 /// A browser in which `person` signed in, and the ID that Fixes gave to the person.
-async fn signed_in(install: &Install, person: Person) -> TestResult<(Browser, String)> {
+pub(crate) async fn signed_in(install: &Install, person: Person) -> TestResult<(Browser, String)> {
     let mut browser = install.fixes.browser();
     install
         .sign_in(&mut browser, person, Token::Good, "/")
@@ -45,7 +45,7 @@ async fn signed_in(install: &Install, person: Person) -> TestResult<(Browser, St
 }
 
 /// Puts a person in the database who signed in at `issuer` at some time. Each fifth one has no address.
-async fn add_person(
+pub(crate) async fn add_person(
     install: &Install,
     issuer: &str,
     number: usize,
@@ -69,7 +69,7 @@ async fn add_person(
 }
 
 /// Changes the role in the database, as an earlier change did.
-async fn set_admin(install: &Install, person: &str, is_admin: bool) -> TestResult {
+pub(crate) async fn set_admin(install: &Install, person: &str, is_admin: bool) -> TestResult {
     let change = sqlx::query("UPDATE access.people SET is_admin = $2 WHERE id = $1::uuid")
         .bind(person)
         .bind(is_admin)
@@ -79,14 +79,14 @@ async fn set_admin(install: &Install, person: &str, is_admin: bool) -> TestResul
 }
 
 /// Each person with the role and the version of the row, which each write changes.
-async fn people_rows(install: &Install) -> TestResult<Vec<(String, bool, String)>> {
+pub(crate) async fn people_rows(install: &Install) -> TestResult<Vec<(String, bool, String)>> {
     let rows = "SELECT id::text, is_admin, xmin::text FROM access.people ORDER BY id";
     Ok(sqlx::query_as(rows)
         .fetch_all(&install.fixes.database)
         .await?)
 }
 
-async fn admins(install: &Install) -> TestResult<Vec<String>> {
+pub(crate) async fn admins(install: &Install) -> TestResult<Vec<String>> {
     let admins = "SELECT id::text FROM access.people WHERE is_admin ORDER BY id";
     Ok(sqlx::query_scalar(admins)
         .fetch_all(&install.fixes.database)
@@ -94,14 +94,18 @@ async fn admins(install: &Install) -> TestResult<Vec<String>> {
 }
 
 /// Asks Fixes to give or take the role Admin, as the page of the person in `browser` does.
-async fn change_role(browser: &mut Browser, person: &str, is_admin: bool) -> TestResult<Answer> {
+pub(crate) async fn change_role(
+    browser: &mut Browser,
+    person: &str,
+    is_admin: bool,
+) -> TestResult<Answer> {
     let body = json!({ "is_admin": is_admin }).to_string();
     let path = format!("{PEOPLE_LIST}/{person}");
     browser.send_json("PATCH", &path, &body).await
 }
 
 /// The status and the code of an answer, which must have the error shape of the contract.
-fn refusal(answer: &Answer) -> (u16, String) {
+pub(crate) fn refusal(answer: &Answer) -> (u16, String) {
     let body = answer.json().unwrap_or_default();
     let has_the_shape =
         body["error"]["message"].is_string() && body["error"]["details"] == json!({});
@@ -111,7 +115,7 @@ fn refusal(answer: &Answer) -> (u16, String) {
 
 /// Stops Fixes. Fails when its log has a secret of the test, or the name, address or subject of a person
 /// in the database. `people` can also name somebody who is not in it.
-async fn end(install: Install, browsers: &[&Browser], people: &[Person]) -> TestResult {
+pub(crate) async fn end(install: Install, browsers: &[&Browser], people: &[Person]) -> TestResult {
     let mut secrets = install.provider.secrets();
     for browser in browsers {
         secrets.extend(browser.cookie_values.iter().cloned());

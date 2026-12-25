@@ -1,5 +1,6 @@
 //! Who a person is: sign-in with the identity provider, people and sessions.
 
+pub mod audit;
 mod cookies;
 mod people;
 mod provider;

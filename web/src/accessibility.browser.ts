@@ -1,5 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
+import { auditEntries } from './built-audit-record';
 import { answers, expect, people, signInSettings, test } from './built-interface';
 
 const paths = [
@@ -10,6 +11,7 @@ const paths = [
 	'/settings',
 	'/settings/personal',
 	'/settings/access',
+	'/settings/audit-record',
 	'/nothing-here'
 ];
 const windows = [
@@ -46,13 +48,13 @@ for (const theme of ['light', 'dark']) {
 			await page.goto('/settings/personal');
 			await expect(page.getByRole('alert')).toBeVisible();
 			const names: string[] = [];
-			for (let step = 0; step < 12; step += 1) {
+			for (let step = 0; step < 13; step += 1) {
 				await page.keyboard.press('Tab');
 				const focused = await nameOfVisibleFocus(page);
 				if (!focused) break;
 				names.push(focused);
 			}
-			const list = ['Access People and sign-in', 'Personal Theme'];
+			const list = ['Access People and sign-in', 'Audit record Who changed what', 'Personal Theme'];
 			const fromList = name === '320px' ? ['Back to Settings'] : list;
 			expect(names).toEqual([
 				'Skip to the content',
@@ -180,6 +182,68 @@ for (const theme of ['light', 'dark']) {
 	}
 }
 
+for (const theme of ['light', 'dark']) {
+	for (const { name, ...size } of windows) {
+		test(`WCAG 2.1 AA: the panel Audit record, ${theme}, ${name}`, async ({ page, server }) => {
+			await page.setViewportSize(size);
+			await page.addInitScript((value) => localStorage.setItem('fixes-theme', value), theme);
+			const long = {
+				id: people.withoutRole.id,
+				name: `Grace ${'Brewster-Murray-'.repeat(6)}Hopper`,
+				email: `${'grace.brewster.murray.'.repeat(5)}hopper@example.com`
+			};
+			// The long person is in a row two times, and in the options of Changed by.
+			server.audit.entries = [
+				auditEntries.firstAdmin,
+				{ ...auditEntries.given, subject: long },
+				{ ...auditEntries.taken, person: long }
+			];
+			server.audit.exportAnswer = answers.networkError;
+			await page.goto('/settings/audit-record');
+			const main = page.getByRole('main');
+			const rows = main.getByRole('listitem').or(main.getByRole('row'));
+			await expect(rows.filter({ hasText: 'Lamarr' })).toBeVisible();
+			await expectNoFailure(page, 'entries');
+			await expectNoSideScroll(page, 'entries');
+
+			await main.getByRole('combobox', { name: 'Changed by' }).focus();
+			expect(await nameOfVisibleFocus(page)).toBe('Changed by');
+			for (const action of ['First Admin named', 'Role Admin given', 'Role Admin taken']) {
+				await page.keyboard.press('Tab');
+				expect(await nameOfVisibleFocus(page)).toBe(action);
+			}
+			// NOTE: not with Tab, because a date field has a stop for each of its parts.
+			for (const field of ['From', 'To']) {
+				await main.getByLabel(field, { exact: true }).focus();
+				expect(await nameOfVisibleFocus(page)).toBe(field);
+			}
+			await main.getByRole('button', { name: 'Show', exact: true }).focus();
+			expect(await nameOfVisibleFocus(page)).toBe('Show');
+			await page.keyboard.press('Tab');
+			expect(await nameOfVisibleFocus(page)).toBe('Export');
+			await page.keyboard.press('Enter');
+			await expect(main.getByRole('alert')).toHaveText('Fixes did not make the file. Try again.');
+			expect(await nameOfVisibleFocus(page)).toBe('Export');
+			await expectNoFailure(page, 'export alert');
+			await expectNoSideScroll(page, 'export alert');
+
+			server.audit.listAnswer = answers.invalidRequest;
+			await page.goto('/settings/audit-record');
+			await expect(main.getByRole('alert')).toContainText('Fixes cannot read this filter.');
+			await main.getByRole('link', { name: 'Clear filter' }).focus();
+			expect(await nameOfVisibleFocus(page)).toBe('Clear filter');
+			await expectNoFailure(page, 'refused filter');
+			await expectNoSideScroll(page, 'refused filter');
+
+			server.audit.listAnswer = answers.silence;
+			await page.goto('/settings/audit-record');
+			await expect(main.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+			await expectNoFailure(page, 'loading');
+			await expectNoSideScroll(page, 'loading');
+		});
+	}
+}
+
 test('the focus is visible on a list row and on the link of the error page', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 640 });
 	for (const [path, name] of [
@@ -235,8 +299,13 @@ async function describeFocus(page: Page) {
 	return page.evaluate(() => {
 		const focused = document.activeElement;
 		if (!(focused instanceof HTMLElement) || focused === document.body) return undefined;
-		// A radio button is invisible: its label shows the ring.
-		const ringed = focused instanceof HTMLInputElement ? focused.closest('label') : focused;
+		const isField = focused instanceof HTMLInputElement || focused instanceof HTMLSelectElement;
+		const label = isField ? (focused.closest('label') ?? focused.labels?.[0]) : undefined;
+		// A radio button is invisible: its label shows the ring. A field that a person sees shows its own.
+		const isInvisible =
+			isField &&
+			(getComputedStyle(focused).opacity === '0' || focused.getBoundingClientRect().width <= 1);
+		const ringed = isInvisible ? label : focused;
 		if (!ringed) throw new Error('no element shows the focus');
 		const style = getComputedStyle(ringed);
 		const isInside = parseFloat(style.outlineOffset) < 0;
@@ -267,7 +336,11 @@ async function describeFocus(page: Page) {
 			box.width > 1 &&
 			box.left >= 0 &&
 			box.right <= innerWidth;
-		const name = (ringed.textContent ?? '').replace(/\s+/g, ' ').trim();
+		// The name of a field is its label without the field, which has the text of each option.
+		const words = (label ?? ringed).cloneNode(true) as HTMLElement;
+		words.querySelectorAll('select, input').forEach((field) => field.remove());
+		const named = isField && !label ? focused.getAttribute('aria-label') : words.textContent;
+		const name = (named ?? '').replace(/\s+/g, ' ').trim();
 		const contrast = (Math.max(ring, under) + 0.05) / (Math.min(ring, under) + 0.05);
 		return { name, contrast: isDrawn ? contrast : 0 };
 	});

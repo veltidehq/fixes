@@ -1,4 +1,5 @@
 import { type Page, type Route, expect, test as base } from '@playwright/test';
+import { AuditRecord } from './built-audit-record';
 import type { PeoplePage, Person, SignInSettings } from './lib/api/client';
 
 export { expect };
@@ -35,7 +36,8 @@ export const answers = {
 	forbidden: refusal(403, 'forbidden', 'Your role does not permit this.'),
 	notFound: refusal(404, 'not_found', 'This address does not exist.'),
 	invalidRequest: refusal(400, 'invalid_request', 'Fixes cannot read this request.'),
-	lastAdmin: refusal(409, 'last_admin', 'Fixes needs one Admin who can sign in.')
+	lastAdmin: refusal(409, 'last_admin', 'Fixes needs one Admin who can sign in.'),
+	tooManyEntries: refusal(400, 'too_many_entries', 'More than 50,000 entries match.')
 } satisfies Record<string, Answer>;
 
 /** An answer that waits until the test lets it go. */
@@ -106,6 +108,8 @@ export class Server {
 	peopleAnswer: Answer | undefined;
 	settingsAnswer: Answer | undefined;
 	changeAnswer: Answer | undefined;
+	/** The audit record, which only an Admin reads. */
+	audit = new AuditRecord(answers);
 
 	/** Whether the last call to the API had the cookie of the session, without which nobody is signed in. */
 	#hasCookie = false;
@@ -169,6 +173,7 @@ export class Server {
 			this.refused += 1;
 			return answers.forbidden(route);
 		}
+		if (this.audit.isAsked(route)) return this.audit.handle(route);
 		const reads = ['GET /api/v1/people', 'GET /api/v1/sign-in-settings'];
 		if (!isChange && !reads.includes(operation)) return answers.notFound(route);
 		if (isChange && id) return this.#changeRole(route, id);

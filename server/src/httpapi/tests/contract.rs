@@ -35,6 +35,8 @@ fn each_operation_declares_its_role_and_scope() {
         ("GET", "/api/v1/people", ADMIN_ONLY),
         ("PATCH", "/api/v1/people/{person_id}", ADMIN_ONLY),
         ("GET", "/api/v1/sign-in-settings", ADMIN_ONLY),
+        ("GET", "/api/v1/audit-entries", ADMIN_ONLY),
+        ("GET", "/api/v1/audit-entries/export", ADMIN_ONLY),
     ] {
         assert!(declared.contains(&expected), "{expected:?} in {declared:?}");
     }
@@ -138,6 +140,66 @@ async fn assert_refused(
         is_named,
         "the contract does not name {expected:?} for {name}"
     );
+}
+
+/// A contract with one operation that changes something, whose `x-audit` is the text of `audit`.
+fn planted_change(method: &str, audit: &str) -> String {
+    let answers = "responses:\n        \"403\":\n          description: \"`forbidden`: no role.\"";
+    let actions =
+        "components:\n  schemas:\n    AuditAction:\n      enum: [role_given, role_taken]\n";
+    format!(
+        "paths:\n  /api/v1/people/{{person_id}}:\n    {method}:\n{DECLARED}{audit}      {answers}\n{actions}"
+    )
+}
+
+/// AC2, rule 1: a later operation that changes something cannot leave the audit record out.
+#[test]
+fn each_operation_that_changes_something_declares_its_audit_actions() {
+    let audit_of = |audit: &str| openapi::read(&planted_change("patch", audit));
+    let both = audit_of("      x-audit: [role_given, role_taken]\n").unwrap();
+    assert_eq!(both[0].audit, ["role_given", "role_taken"]);
+    let none = audit_of("      x-audit: none\n").unwrap();
+    assert!(none[0].audit.is_empty());
+    for (audit, expected) in [
+        ("", "no x-audit"),
+        ("      x-audit: []\n", "x-audit is empty"),
+        ("      x-audit: role_given\n", "not a list of actions"),
+        ("      x-audit: nothing\n", "not a list of actions"),
+        ("      x-audit: [1]\n", "not a word"),
+        ("      x-audit: [role_given, role_lost]\n", "role_lost"),
+        ("      x-audit: [role_given, role_given]\n", "two times"),
+    ] {
+        for method in ["patch", "put", "post", "delete"] {
+            let problem = openapi::read(&planted_change(method, audit)).unwrap_err();
+            let operation = format!("{} /api/v1/people/{{person_id}}: ", method.to_uppercase());
+            let names_both = problem.starts_with(&operation) && problem.contains(expected);
+            assert!(names_both, "{expected}: {problem}");
+        }
+    }
+    // A read writes no entry, so a GET that declares one is a mistake.
+    assert!(openapi::read(&planted_change("get", "")).is_ok());
+    let problem = openapi::read(&planted_change("get", "      x-audit: none\n")).unwrap_err();
+    assert!(problem.contains("a GET changes nothing"), "{problem}");
+
+    let mut actions = openapi::audit_actions(openapi::FILE).unwrap();
+    actions.sort_unstable();
+    assert_eq!(actions, ["first_admin_named", "role_given", "role_taken"]);
+    let operations = operations();
+    let audit = |method: &str, path: &str| {
+        let is_same = |one: &&openapi::Operation| (&*one.method, &*one.path) == (method, path);
+        operations.iter().find(is_same).unwrap().audit.clone()
+    };
+    let change = audit("PATCH", "/api/v1/people/{person_id}");
+    assert_eq!(change, ["role_given", "role_taken"]);
+    // Each operation that may declare `none`. A new one needs a reason here.
+    let without_entries = operations
+        .iter()
+        .filter(|operation| operation.method != "GET" && operation.audit.is_empty());
+    let without_entries: Vec<_> = without_entries
+        .map(|operation| (&*operation.method, &*operation.path))
+        .collect();
+    // A sign-out changes only the session of the person who asks.
+    assert_eq!(without_entries, [("DELETE", "/api/v1/sessions/current")]);
 }
 
 /// The clock of this test jumps to the next limit, because each question to the database waits for one.

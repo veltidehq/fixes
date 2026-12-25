@@ -1,0 +1,234 @@
+import type { Route } from '@playwright/test';
+
+// NOTE: Build replaces these three types with the generated ones of `lib/api/client`.
+export type Party = { id: string; name: string; email: string | null };
+export type AuditEntry = {
+	id: string;
+	created_at: string;
+	action: string;
+	person: Party;
+	subject: Party;
+};
+export type AuditPage = {
+	audit_entries: AuditEntry[];
+	people: Party[];
+	next_cursor: string | null;
+};
+
+type Answer = (route: Route) => Promise<void>;
+/** The parameters of one question, as the page sent them. */
+export type Question = Record<string, string>;
+
+export const ENTRIES_PATH = '/api/v1/audit-entries';
+export const EXPORT_PATH = '/api/v1/audit-entries/export';
+export const FILE_NAME = 'fixes-audit-record.csv';
+export const EXPORT_LIMIT = 50_000;
+const PAGE_SIZE = 25;
+const ACTIONS = ['first_admin_named', 'role_given', 'role_taken'];
+const FILTER = ['person_id', 'action', 'from', 'until'];
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** RFC 3339 with an offset, which the real server needs to know the moment. */
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const HEADER = [
+	'id',
+	'created_at',
+	'action',
+	'person_id',
+	'person_name',
+	'person_email',
+	'subject_id',
+	'subject_name',
+	'subject_email'
+];
+/** A cursor has signs that an address must encode, as a real one can have. */
+const cursorAfter = (rows: number) => `${rows}+/=`;
+
+// The same people as `people` in built-interface, which this file cannot import without a circle.
+export const parties = {
+	ada: {
+		id: '019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21',
+		name: 'Ada Lovelace',
+		email: 'ada@example.com'
+	},
+	grace: {
+		id: '019b4f2a-9d40-7b12-8c07-5e2a4b6d9f33',
+		name: 'Grace Hopper',
+		email: 'grace@example.com'
+	},
+	hedy: { id: '019b4f2b-1c55-7e04-b6a1-3f9d2c7e5a10', name: 'Hedy Lamarr', email: null }
+} satisfies Record<string, Party>;
+
+const { ada, grace, hedy } = parties;
+/** The entries of each test at its start, the oldest first. */
+export const auditEntries = {
+	firstAdmin: {
+		id: '019b5000-0000-7000-8000-000000000001',
+		created_at: '2026-12-22T08:05:00Z',
+		action: 'first_admin_named',
+		person: ada,
+		subject: ada
+	},
+	given: {
+		id: '019b5000-0000-7000-8000-000000000002',
+		created_at: '2026-12-23T14:30:00Z',
+		action: 'role_given',
+		person: ada,
+		subject: grace
+	},
+	taken: {
+		id: '019b5000-0000-7000-8000-000000000003',
+		created_at: '2026-12-24T09:12:00Z',
+		action: 'role_taken',
+		person: grace,
+		subject: hedy
+	}
+} satisfies Record<string, AuditEntry>;
+
+/** A cell of the file: always in quotes, and with `'` before a sign that starts a formula. */
+const cell = (text: string) =>
+	`"${/^[=+\-@\t\r]/.test(text) ? "'" : ''}${text.replaceAll('"', '""')}"`;
+
+/** The whole file for these entries, as the real server makes it. */
+export function fileOf(entries: AuditEntry[]): string {
+	const rows = entries.map(({ id, created_at, action, person, subject }) => [
+		id,
+		created_at,
+		action,
+		person.id,
+		person.name,
+		person.email ?? '',
+		subject.id,
+		subject.name,
+		subject.email ?? ''
+	]);
+	// The byte order mark, without which Excel reads the file in another character set.
+	return '\ufeff' + [HEADER, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
+}
+
+type Filter = { person?: string; actions?: string[]; from?: number; until?: number };
+
+/** The filter of a question, or nothing when the real server refuses the question. */
+function readFilter(query: URLSearchParams, known: string[]): Filter | undefined {
+	const names = [...query.keys()];
+	const isRefused =
+		names.some((name) => !known.includes(name)) ||
+		new Set(names).size !== names.length ||
+		[...query.values()].includes('');
+	if (isRefused) return undefined;
+	const person = query.get('person_id') ?? undefined;
+	const actions = query.get('action')?.split(',');
+	const times = ['from', 'until'].map((name) => query.get(name) ?? undefined);
+	const isReadable =
+		(person === undefined || UUID.test(person)) &&
+		(actions ?? []).every((action) => ACTIONS.includes(action)) &&
+		times.every((time) => time === undefined || (TIME.test(time) && !isNaN(Date.parse(time))));
+	if (!isReadable) return undefined;
+	const [from, until] = times.map((time) => (time === undefined ? undefined : Date.parse(time)));
+	return { person, actions, from, until };
+}
+
+/** The audit operations of the real server for an Admin, with the same filter for the list and the file. */
+export class AuditRecord {
+	/** Each entry, in any order. */
+	entries: AuditEntry[] = Object.values(auditEntries);
+	/** The parameters of each question for a page of entries, also of one that was refused. */
+	listAsked: Question[] = [];
+	exportAsked: Question[] = [];
+	/** Each of these takes the place of the answer for one operation. */
+	listAnswer: Answer | undefined;
+	exportAnswer: Answer | undefined;
+	/** Takes the place of the number of entries that match, so a test needs no 50,001 entries. */
+	matchingForExport: number | undefined;
+	/** The text of each file that the fake sent. */
+	filesSent: string[] = [];
+	readonly #refusals: { invalidRequest: Answer; tooManyEntries: Answer };
+
+	constructor(refusals: { invalidRequest: Answer; tooManyEntries: Answer }) {
+		this.#refusals = refusals;
+	}
+
+	/** The real answers, for a test that holds one back with `held`. */
+	readonly sendPage: Answer = (route) =>
+		this.#page(new URL(route.request().url()).searchParams)(route);
+	readonly sendFile: Answer = (route) =>
+		this.#file(new URL(route.request().url()).searchParams)(route);
+
+	/** Says whether the request is one of the two operations. */
+	isAsked(route: Route): boolean {
+		const { pathname } = new URL(route.request().url());
+		return route.request().method() === 'GET' && [ENTRIES_PATH, EXPORT_PATH].includes(pathname);
+	}
+
+	handle(route: Route): Promise<void> {
+		const { pathname, searchParams } = new URL(route.request().url());
+		const question = Object.fromEntries(searchParams);
+		if (pathname === EXPORT_PATH) {
+			this.exportAsked.push(question);
+			return (this.exportAnswer ?? this.sendFile)(route);
+		}
+		this.listAsked.push(question);
+		return (this.listAnswer ?? this.sendPage)(route);
+	}
+
+	/** The newest first. */
+	#matching(filter: Filter): AuditEntry[] {
+		const { person, actions, from, until } = filter;
+		const matches = (entry: AuditEntry) => {
+			const time = Date.parse(entry.created_at);
+			return (
+				(person === undefined || entry.person.id === person) &&
+				(actions === undefined || actions.includes(entry.action)) &&
+				(from === undefined || time >= from) &&
+				(until === undefined || time < until)
+			);
+		};
+		const newestFirst = (one: AuditEntry, other: AuditEntry) =>
+			Date.parse(other.created_at) - Date.parse(one.created_at) || other.id.localeCompare(one.id);
+		return this.entries.filter(matches).sort(newestFirst);
+	}
+
+	/** Each person who did something, with the name of the newest entry, in the order of the names. */
+	#people(): Party[] {
+		const newest = new Map<string, Party>();
+		for (const { person } of this.#matching({})) {
+			if (!newest.has(person.id)) newest.set(person.id, person);
+		}
+		return [...newest.values()].sort((one, other) => one.name.localeCompare(other.name));
+	}
+
+	#page(query: URLSearchParams): Answer {
+		const filter = readFilter(query, [...FILTER, 'cursor']);
+		if (!filter) return this.#refusals.invalidRequest;
+		const matching = this.#matching(filter);
+		const cursor = query.get('cursor');
+		const pages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+		const starts = Array.from({ length: pages }, (_, page) => page * PAGE_SIZE);
+		const start = starts.find((rows) => cursor === (rows ? cursorAfter(rows) : null));
+		if (start === undefined) return this.#refusals.invalidRequest;
+		const end = start + PAGE_SIZE;
+		const page: AuditPage = {
+			audit_entries: matching.slice(start, end),
+			people: this.#people(),
+			next_cursor: end < matching.length ? cursorAfter(end) : null
+		};
+		return (route) => route.fulfill({ json: page, headers: { 'cache-control': 'no-store' } });
+	}
+
+	/** The file is whole, so it has no pages: a cursor is refused. */
+	#file(query: URLSearchParams): Answer {
+		const filter = readFilter(query, FILTER);
+		if (!filter) return this.#refusals.invalidRequest;
+		const matching = this.#matching(filter);
+		if ((this.matchingForExport ?? matching.length) > EXPORT_LIMIT) {
+			return this.#refusals.tooManyEntries;
+		}
+		const body = fileOf(matching);
+		this.filesSent.push(body);
+		const headers = {
+			'content-type': 'text/csv; charset=utf-8',
+			'content-disposition': `attachment; filename="${FILE_NAME}"`,
+			'cache-control': 'no-store'
+		};
+		return (route) => route.fulfill({ body, headers });
+	}
+}

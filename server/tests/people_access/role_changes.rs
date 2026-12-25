@@ -135,7 +135,10 @@ async fn container_the_last_admin_stays_admin() -> TestResult {
 }
 
 /// Waits until the number of requests that wait for a lock is as `is_expected` says.
-async fn until_waiting(install: &Install, is_expected: impl Fn(i64) -> bool) -> TestResult {
+pub(crate) async fn until_waiting(
+    install: &Install,
+    is_expected: impl Fn(i64) -> bool,
+) -> TestResult {
     let as_expected = async {
         while !is_expected(install.fixes.number(WAITING).await?) {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -148,7 +151,7 @@ async fn until_waiting(install: &Install, is_expected: impl Fn(i64) -> bool) -> 
 }
 
 /// Runs both changes so that they overlap: nobody gets the lock of the people before both wait.
-async fn at_the_same_time(
+pub(crate) async fn at_the_same_time(
     install: &Install,
     one: impl Future<Output = TestResult<Answer>>,
     other: impl Future<Output = TestResult<Answer>>,

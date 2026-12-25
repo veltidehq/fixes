@@ -1,4 +1,4 @@
-//! Reads `api/openapi.yaml`: each operation, the role that it declares and the refusals that it names.
+//! Reads `api/openapi.yaml`: each operation, the role and the audit actions that it declares, and the refusals that it names.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +20,8 @@ pub struct Operation {
     pub path: String,
     /// The answer to a person below the lowest role. `None`: each signed-in person may call it.
     pub below: Option<(u16, &'static str)>,
+    /// The audit actions that the operation writes. Empty for a GET, and for `x-audit: none`.
+    pub audit: Vec<String>,
     /// The description of each answer, which names its codes between backticks.
     answers: BTreeMap<u16, String>,
 }
@@ -39,6 +41,7 @@ pub fn read(contract: &str) -> Result<Vec<Operation>, String> {
     let paths = contract["paths"]
         .as_object()
         .ok_or("the contract has no paths")?;
+    let actions = audit_actions_of(&contract);
     let mut operations = Vec::new();
     for (path, item) in paths {
         let item = item.as_object().ok_or(format!("{path} is not a map"))?;
@@ -49,7 +52,9 @@ pub fn read(contract: &str) -> Result<Vec<Operation>, String> {
             let method = method.to_ascii_uppercase();
             let in_operation = |problem| format!("{method} {path}: {problem}");
             operations.push(Operation {
+                // NOTE: first, because a test expects exactly "no x-access" for an operation that declares nothing.
                 below: below(&operation["x-access"]).map_err(in_operation)?,
+                audit: audit(&method, &operation["x-audit"], &actions).map_err(in_operation)?,
                 answers: answers(&contract, operation).map_err(in_operation)?,
                 path: path.clone(),
                 method,
@@ -85,6 +90,57 @@ fn below(declared: &Value) -> Result<Option<(u16, &'static str)>, String> {
         ("admin", None) => Err("x-access has no below".to_owned()),
         (other, _) => Err(format!("the server cannot enforce lowest_role {other}")),
     }
+}
+
+/// Each audit action that the contract knows: the values of the schema `AuditAction`.
+pub fn audit_actions(contract: &str) -> Result<Vec<String>, String> {
+    let contract: Value = serde_yaml::from_str(contract)
+        .map_err(|error| format!("the contract is not YAML: {error}"))?;
+    Ok(audit_actions_of(&contract))
+}
+
+fn audit_actions_of(contract: &Value) -> Vec<String> {
+    let actions = contract["components"]["schemas"]["AuditAction"]["enum"].as_array();
+    let actions = actions.into_iter().flatten().filter_map(Value::as_str);
+    actions.map(str::to_owned).collect()
+}
+
+/// An operation that is not a GET says which entries it writes, so that nobody forgets the audit record.
+fn audit(method: &str, declared: &Value, known: &[String]) -> Result<Vec<String>, String> {
+    if method == "GET" {
+        let is_absent = declared.is_null();
+        return is_absent
+            .then(Vec::new)
+            .ok_or("a GET changes nothing, so it has no x-audit".to_owned());
+    }
+    if declared.is_null() {
+        return Err("no x-audit".to_owned());
+    }
+    if declared == "none" {
+        return Ok(Vec::new());
+    }
+    let declared = declared
+        .as_array()
+        .ok_or("x-audit is not a list of actions and not `none`")?;
+    if declared.is_empty() {
+        return Err("x-audit is empty: write `none`".to_owned());
+    }
+    let mut actions = Vec::new();
+    for action in declared {
+        let action = action
+            .as_str()
+            .ok_or("x-audit has an action that is not a word")?;
+        if !known.iter().any(|known| known == action) {
+            return Err(format!(
+                "AuditAction does not have the action {action} of x-audit"
+            ));
+        }
+        if actions.iter().any(|earlier| earlier == action) {
+            return Err(format!("x-audit has {action} two times"));
+        }
+        actions.push(action.to_owned());
+    }
+    Ok(actions)
 }
 
 fn word<'a>(declared: &'a Map<String, Value>, name: &str) -> Result<Option<&'a str>, String> {

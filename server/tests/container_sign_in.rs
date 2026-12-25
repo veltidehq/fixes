@@ -1,6 +1,7 @@
 //! Sign-in with the real program, PostgreSQL and a test identity provider.
 //! It runs in CI, and on a workstation with a PostgreSQL server in `FIXES_TEST_DATABASE_URL`.
 
+mod audit_record;
 mod identity_provider;
 mod people_access;
 mod provider_change;

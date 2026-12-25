@@ -19,6 +19,8 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         ("GET", "/api/v1/people"),
         ("PATCH", "/api/v1/people/{person_id}"),
         ("GET", "/api/v1/sign-in-settings"),
+        ("GET", "/api/v1/audit-entries"),
+        ("GET", "/api/v1/audit-entries/export"),
     ] {
         let is_closed = |(operation, _): &(&contract::Operation, _)| {
             (&*operation.method, &*operation.path) == expected
