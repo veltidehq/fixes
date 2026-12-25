@@ -12,11 +12,17 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, Model an Admin connects a model and tests it, but Fixes does not use it for work yet.
 
 ## Start Fixes
 
-You need a container engine with Compose, for example Docker. From a checkout of this repository:
+You need a container engine with Compose, for example Docker. From a checkout of this repository, first make the [encryption key](#the-encryption-key), one time:
+
+```sh
+printf '\nFIXES_ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" >> deploy/.env
+```
+
+Then start Fixes:
 
 ```sh
 docker compose -f deploy/compose.yaml up --build
@@ -24,6 +30,7 @@ docker compose -f deploy/compose.yaml up --build
 
 The first build takes several minutes. Then open <http://127.0.0.1:8080>. Only your own machine can open this address. The page says that sign-in is not set up: nobody can use Fixes before you [set it up](#set-up-sign-in).
 
+- Without `FIXES_ENCRYPTION_KEY`, each Compose command stops with a message, also `down` and `logs`.
 - The database password is `FIXES_DATABASE_PASSWORD`, with the default `fixes`. Set it before the first start: PostgreSQL keeps the first password. The port of the database is not published.
 - `GET /healthz` answers when the server runs. `GET /readyz` answers 200 only when the database answers too.
 - When the database is not available at the start, the server stops, its log names the cause, and the container engine starts it again.
@@ -36,8 +43,22 @@ To run the server without a container, build the interface (`npm ci && npm run b
 | `PGPASSWORD` | Database password, when it is not in `DATABASE_URL` | none |
 | `FIXES_LISTEN` | IP address and port of the server | `127.0.0.1:8080` |
 | `FIXES_WEB_DIR` | Folder of the built interface | `web/build` |
+| `FIXES_ENCRYPTION_KEY` or `FIXES_ENCRYPTION_KEY_FILE` | See [The encryption key](#the-encryption-key) | none, one of them is required |
 | `FIXES_URL` and the four sign-in settings | See [Set up sign-in](#set-up-sign-in) | |
 | `RUST_LOG` | Log level. `debug` and `trace` also show the logs of the libraries, which can contain private data | `info` |
+
+### The encryption key
+
+Fixes encrypts each credential that an Admin saves, for example the key of the model, before it goes to the database. The encryption key is 32 random bytes in base64. `openssl rand -base64 32` makes one. Give it to Fixes in one of two ways:
+
+- `FIXES_ENCRYPTION_KEY` has the key itself. The Compose file uses this one.
+- `FIXES_ENCRYPTION_KEY_FILE` has the path of a file with the key, for example a secret of Kubernetes.
+
+Without a key, with both settings, or with a key that is not usable, the server stops and its log names the setting.
+
+- **Keep the key apart from the database** and from its backups. A person who has both can read the credentials.
+- **Without this key,** Fixes cannot open the saved credentials. After you lose or change it, enter the key of the model again in Settings, Model.
+- **An upgrade** from a version without this setting needs it before the first start.
 
 ## Set up sign-in
 
@@ -72,14 +93,25 @@ The person signs in one time. Then an Admin opens Settings, Access and uses Make
 - One Admin who can sign in must stay, so Fixes refuses to remove the last one. An Admin of an earlier provider does not count here.
 - Have two Admins. Then you do not need the database when one of them leaves.
 
+### Connect a model
+
+In Settings, Model an Admin enters the address, the model name and the key of a model endpoint. Fixes needs an endpoint with the Chat Completions API of OpenAI and a model that can call tools. Later versions send code of your company to this address, so choose an endpoint that may have it.
+
+- **Address** is the part before `/chat/completions`, for example `https://models.example.com/v1`. It must start with `https://`. `http://` works only for the machine on which the server runs, and in a container that is the container itself. So a model server beside Fixes needs HTTPS in front of it.
+- **Model name** is the exact name that the endpoint knows.
+- **Key** goes to the endpoint as `Authorization: Bearer <key>`. If your endpoint needs no key, enter any text.
+- **Test** sends one request with a fixed text and one tool, with the values in the fields. You can test before you save. A failure shows its reason and the HTTP status. Fixes does not show the text of the endpoint, because it can repeat the key.
+
+Nobody can read a saved key again. The panel says who saved it and when. The key belongs to the complete address with which it was saved: when you change the address, also only its path, enter the key again. Fixes follows no redirect. To connect through a proxy of your company or with its certificate, see [the part about them](#a-company-certificate-or-an-outgoing-proxy).
+
 ### See who changed what
 
-In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
+In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. A change of the model settings and each new key have an entry too, without a changed person and without the values. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
 
 - **The filter** has the person who made the change, the action, and the first and the last day. Days and times are in the time zone of your browser.
 - **Export** saves the entries that match as `fixes-audit-record.csv`, with times in UTC. A file has at most 50,000 entries. If more match, there is no file: choose a shorter time.
-- **In the file,** the cells are in quotes, with commas between them. A name or an address that starts with `=`, `+`, `-`, `@`, a tab or a return has a `'` before it, so that a spreadsheet does not run it as a formula. `person_id` and `subject_id` are values of `id` in `access.people`, which also has the subject of each person at the provider.
-- **Where Excel uses `;` between cells,** do not open the file directly. Excel does not split the rows at the commas there, and it can split a name at a `;`, so the protection against formulas can fail. Import the file with Data, From Text/CSV.
+- **In the file,** the cells are in quotes, with commas between them. A name or an address that starts with `=`, `+`, `-`, `@`, their full-width forms, a tab or a line break has a `'` before it, so that a spreadsheet does not run it as a formula. This is also so when spaces or quotes come first. A `'` is also after each `;`, tab or line break inside a name when such a sign follows. `person_id` and `subject_id` are values of `id` in `access.people`, which also has the subject of each person at the provider. For a change that is not about a person, the three `subject` cells are empty.
+- **Where Excel uses `;` between cells,** do not open the file directly. Excel does not split the rows at the commas there, and it can split a name at a `;`. The `'` after a `;` is for this case, but nobody tested it in Excel. Import the file with Data, From Text/CSV.
 
 The record has limits:
 
@@ -89,11 +121,11 @@ The record has limits:
 
 ### Let other people open Fixes
 
-The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
+The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. It must wait at least 50 seconds for an answer, because a test of the model can take that long. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
 
 ### A company certificate or an outgoing proxy
 
-Fixes calls the provider directly. If that needs a proxy or the certificate authority of your company, add a second Compose file, and start with `-f deploy/compose.yaml -f <your file>`:
+Fixes calls the provider and the model endpoint directly. If that needs a proxy or the certificate authority of your company, add a second Compose file, and start with `-f deploy/compose.yaml -f <your file>`:
 
 ```yaml
 services:

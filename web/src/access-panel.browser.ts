@@ -331,6 +331,25 @@ test('the panel asks for nothing until Fixes knows who the person is', async ({ 
 	await expect(row(page, GRACE)).toBeVisible();
 });
 
+for (const { path, name } of [
+	{ path: '/settings/audit-record', name: /^Audit record/ },
+	{ path: '/settings/model', name: /^Model/ }
+]) {
+	test(`${path} asks for nothing until Fixes knows who the person is`, async ({ page, server }) => {
+		server.sessionAnswer = answers.networkError;
+		await page.goto(path);
+		await expect(page.getByText('Fixes does not know yet who you are')).toBeVisible();
+		await expect(notFound(page)).toHaveCount(0);
+		await expect(page.getByRole('link', { name })).toHaveCount(0);
+		await oneTurn(page);
+		expect(server.audit.listAsked).toEqual([]);
+		expect(server.model.asked).toEqual([]);
+		server.sessionAnswer = undefined;
+		await page.getByRole('button', { name: 'Try again' }).click();
+		await expect(page.getByRole('link', { name })).toHaveAttribute('aria-current', 'true');
+	});
+}
+
 test('an answer about the session from before the own change does not bring Access back', async ({
 	page,
 	server

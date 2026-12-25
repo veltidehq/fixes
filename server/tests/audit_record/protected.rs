@@ -10,12 +10,17 @@ const TABLE: &str = "access.audit_entries";
 /// The same columns and rows without the protection, for the proof that a statement changes rows.
 const COPY: &str = "access.entries_without_protection";
 
-const CHANGES: [&str; 7] = [
+const CHANGES: [&str; 14] = [
+    // One statement for each column, because a trigger can be for some columns only.
     "UPDATE access.audit_entries SET person_name = 'Mallory'",
-    // Each other column, because a trigger can be for some columns only.
-    "UPDATE access.audit_entries SET id = gen_random_uuid(), created_at = now(), action = 'role_lost',
-         person_id = subject_id, person_email = NULL, subject_id = person_id,
-         subject_name = 'Mallory', subject_email = NULL",
+    "UPDATE access.audit_entries SET id = gen_random_uuid()",
+    "UPDATE access.audit_entries SET created_at = now()",
+    "UPDATE access.audit_entries SET action = 'role_lost'",
+    "UPDATE access.audit_entries SET person_id = gen_random_uuid()",
+    "UPDATE access.audit_entries SET person_email = NULL",
+    "UPDATE access.audit_entries SET subject_id = gen_random_uuid()",
+    "UPDATE access.audit_entries SET subject_name = 'Mallory'",
+    "UPDATE access.audit_entries SET subject_email = NULL",
     "DELETE FROM access.audit_entries",
     "TRUNCATE access.audit_entries",
     "INSERT INTO access.audit_entries SELECT * FROM access.audit_entries

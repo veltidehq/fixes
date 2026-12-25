@@ -413,10 +413,9 @@ async fn container_the_file_has_exactly_the_entries_that_match() -> TestResult {
         assert_eq!(file.status, 200, "{filter:?}: {file:?}");
         assert_eq!(file.header("content-type"), Some("text/csv; charset=utf-8"));
         assert_eq!(file.header("cache-control"), Some("no-store"));
-        let attachment = file.header("content-disposition").unwrap_or_default();
-        let is_named = attachment.starts_with("attachment;")
-            && attachment.contains("filename=\"fixes-audit-record.csv\"");
-        assert!(is_named, "{attachment}");
+        let attachment = file.header("content-disposition");
+        let expected_name = "attachment; filename=\"fixes-audit-record.csv\"";
+        assert_eq!(attachment, Some(expected_name));
         assert_eq!(file.body, file_of(&expected, &times), "{filter:?}");
 
         if filter.is_empty() {

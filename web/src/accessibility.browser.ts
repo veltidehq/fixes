@@ -261,6 +261,12 @@ for (const theme of ['light', 'dark']) {
 			await expectNoFailure(page, 'no match');
 			await expectNoSideScroll(page, 'no match');
 
+			server.audit.entries = [];
+			await page.goto('/settings/audit-record');
+			await expect(main.getByText('There are no entries yet.')).toBeVisible();
+			await expectNoFailure(page, 'no entries');
+			await expectNoSideScroll(page, 'no entries');
+
 			server.audit.entries = manyEntries;
 			server.audit.exportAnswer = undefined;
 			await page.goto('/settings/audit-record');

@@ -1,9 +1,10 @@
 //! The sign-in settings of the install configuration. A message names a setting and never its value.
 
 use openidconnect::{ClientId, ClientSecret, IssuerUrl};
-use url::{Host, Url};
+use url::Url;
 
 use super::Error;
+use crate::secrets::{has_only_a_path, is_protected};
 
 const DEFAULT_URL: &str = "http://127.0.0.1:8080";
 const SIGN_IN: [&str; 4] = [
@@ -74,53 +75,9 @@ fn read_issuer(issuer: String) -> Result<IssuerUrl, Error> {
         })
 }
 
-fn has_only_a_path(url: &Url) -> bool {
-    url.query().is_none()
-        && url.fragment().is_none()
-        && url.username().is_empty()
-        && url.password().is_none()
-}
-
-/// Nobody on the network can read or change what goes to this address.
-pub(super) fn is_protected(url: &Url) -> bool {
-    match url.scheme() {
-        "https" => true,
-        "http" => match url.host() {
-            Some(Host::Ipv4(address)) => address.is_loopback(),
-            Some(Host::Ipv6(address)) => address.is_loopback(),
-            Some(Host::Domain(name)) => name == "localhost",
-            None => false,
-        },
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_https_and_this_machine_are_protected() {
-        for (address, expected) in [
-            ("https://accounts.example", true),
-            ("http://127.0.0.1:8080", true),
-            ("http://[::1]:8080", true),
-            ("http://localhost", true),
-            ("http://accounts.example", false),
-            ("http://127.0.0.1.example", false),
-            ("http://localhost.example", false),
-            ("http://10.0.0.1", false),
-            ("http://[2001:db8::1]", false),
-            ("http://notlocalhost", false),
-            ("ftp://127.0.0.1", false),
-        ] {
-            assert_eq!(
-                is_protected(&Url::parse(address).unwrap()),
-                expected,
-                "{address}"
-            );
-        }
-    }
 
     #[test]
     fn an_empty_value_counts_as_missing() {

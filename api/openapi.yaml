@@ -93,13 +93,7 @@ paths:
         "401":
           $ref: "#/components/responses/SignedOut"
         "403":
-          description: >-
-            `forbidden`: the role of this person does not permit the operation.
-            `wrong_origin`: the header `Origin` is missing or is not the address of Fixes.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
+          $ref: "#/components/responses/ForbiddenOrWrongOrigin"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -214,7 +208,8 @@ paths:
       summary: The entries that match, as a file
       description: >-
         Has all entries that match, the newest first, or there is no file. The filter is the one of the list, without pages.
-        Each cell is in quotes. A cell that a spreadsheet can read as a formula starts with `'`.
+        Each cell is in quotes. A cell that a spreadsheet can read as a formula starts with `'`. The `'` is also after each `;`,
+        tab or line break in a cell when a sign follows that starts a formula, also behind spaces or quotes.
       x-access:
         lowest_role: admin
         project_scope: none
@@ -229,7 +224,8 @@ paths:
           description: >-
             The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. Each row ends with CRLF. The first row has the names
             of the columns: `id`, `created_at`, `action`, `person_id`, `person_name`, `person_email`, `subject_id`, `subject_name`,
-            `subject_email`. The times are in UTC. Without an address, the cell is empty.
+            `subject_email`. The times are in UTC. Without an address, the cell is empty. An entry without a changed person has
+            three empty cells.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"
@@ -247,6 +243,102 @@ paths:
           $ref: "#/components/responses/SignedOut"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/model-settings:
+    get:
+      operationId: getModelSettings
+      summary: The model endpoint that Fixes uses
+      description: Says who saved the key and when. The key itself is in no answer.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      responses:
+        "200":
+          description: The saved settings.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelSettings"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    put:
+      operationId: saveModelSettings
+      summary: Save the model endpoint
+      description: >-
+        Saves the address and the model name, and the key when the request has one. Without a key, the saved key stays, but only
+        for the same address. After a 503, the change is perhaps done. The same request again is safe.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      x-audit: [model_changed, model_key_saved]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelChange"
+      responses:
+        "200":
+          description: The settings after the change, also when nothing changed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelSettings"
+        "400":
+          $ref: "#/components/responses/ModelRefused"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrWrongOrigin"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/model-tests:
+    post:
+      operationId: testModel
+      summary: Test a model endpoint
+      description: >-
+        Sends one Chat Completions request with a fixed text and one tool to the address, and saves nothing. The answer can take
+        50 seconds. Without a key, Fixes uses the saved key, but only for its own address.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      x-audit: none
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModelChange"
+      responses:
+        "200":
+          description: The result of the test, also when the test failed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelTest"
+        "400":
+          $ref: "#/components/responses/ModelRefused"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrWrongOrigin"
         "503":
           $ref: "#/components/responses/Unavailable"
 components:
@@ -317,6 +409,23 @@ components:
             $ref: "#/components/schemas/Error"
     Forbidden:
       description: "`forbidden`: the role of this person does not permit the operation."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ForbiddenOrWrongOrigin:
+      description: >-
+        `forbidden`: the role of this person does not permit the operation.
+        `wrong_origin`: the header `Origin` is missing or is not the address of Fixes.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ModelRefused:
+      description: >-
+        `invalid_request`: Fixes cannot read the body.
+        `address_not_permitted`: the address is not `https` (`http` only for this machine), or it has a user, a query or a fragment.
+        `key_needed`: the body has no key, and Fixes has none that it can use for this address.
       content:
         application/json:
           schema:
@@ -396,7 +505,7 @@ components:
           description: The email address or the subject of the person who becomes Admin while Fixes has none.
     AuditAction:
       type: string
-      enum: [first_admin_named, role_given, role_taken]
+      enum: [first_admin_named, role_given, role_taken, model_changed, model_key_saved]
     Party:
       description: A person as an audit entry keeps it. A later change of the name or the address does not change it.
       type: object
@@ -426,8 +535,10 @@ components:
           description: Who did it.
           $ref: "#/components/schemas/Party"
         subject:
-          description: Whom it changed.
-          $ref: "#/components/schemas/Party"
+          description: Whom it changed. `null` for a change that is not about a person.
+          oneOf:
+            - $ref: "#/components/schemas/Party"
+            - type: "null"
     AuditPage:
       type: object
       required: [audit_entries, people, next_cursor]
@@ -447,6 +558,78 @@ components:
         next_cursor:
           type: [string, "null"]
           description: The `cursor` of the next page. `null` on the last page.
+    ModelChange:
+      type: object
+      required: [address, model]
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: >-
+            The address before `/chat/completions`, for example `https://models.example.com/v1`. Fixes removes spaces around it and
+            each `/` at its end.
+        model:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: The exact model name of the endpoint. Fixes removes spaces around it.
+        key:
+          type: string
+          minLength: 1
+          maxLength: 8000
+          description: >-
+            Needed for the first save and for each new address. It goes only to the complete address with which it was saved.
+    ModelConnection:
+      type: object
+      required: [address, model, key_saved_at, key_saved_by]
+      properties:
+        address:
+          type: string
+        model:
+          type: string
+        key_saved_at:
+          type: string
+          format: date-time
+          description: In UTC, with 6 digits after the second.
+        key_saved_by:
+          type: string
+          description: The name of the person at that time.
+    ModelSettings:
+      type: object
+      required: [connection]
+      properties:
+        connection:
+          description: "`null` before the first save."
+          oneOf:
+            - $ref: "#/components/schemas/ModelConnection"
+            - type: "null"
+    ModelTest:
+      type: object
+      required: [reason, status]
+      properties:
+        reason:
+          description: >-
+            Why the test failed. `null` is a pass: the model called the tool. No text of the endpoint is in the answer, because it
+            can repeat the key.
+          type: [string, "null"]
+          enum:
+            - no_answer_in_time
+            - certificate_or_tls
+            - no_connection
+            - redirect
+            - key_refused
+            - not_found
+            - too_many_requests
+            - request_refused
+            - endpoint_failed
+            - answer_not_readable
+            - no_tool_call
+            - null
+        status:
+          description: The HTTP status of the endpoint. `null` when there was no complete answer.
+          type: [integer, "null"]
     Error:
       type: object
       required: [error]

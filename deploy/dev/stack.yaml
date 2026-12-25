@@ -100,6 +100,9 @@ spec:
               value: postgres://fixes@db:5432/fixes
             - name: PGPASSWORD
               value: fixes
+            # Test data only: 32 zero bytes in base64. The dev loop gets it from here too.
+            - name: FIXES_ENCRYPTION_KEY
+              value: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
           ports:
             - containerPort: 8080
           readinessProbe:

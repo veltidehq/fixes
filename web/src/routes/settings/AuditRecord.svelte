@@ -18,14 +18,12 @@
 	import LoadedPart from './LoadedPart.svelte';
 	import PartLink from './PartLink.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
+	import { FIELD } from './field.js';
 
 	const FILE_NAME = 'fixes-audit-record.csv';
 	const ENTRIES = 'entries';
 	/** The server cannot read the last days of the year 9999. */
 	const LAST_DAY = '9998-12-31';
-	// NOTE: the focus border is 1.5px: 1px of border and 0.5px of shadow, because a wider border moves the next field.
-	const FIELD =
-		'mt-2 block min-h-field max-w-full rounded-sm border border-field-border bg-canvas px-3 hover:border-text-3 focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_0.5px_var(--focus)]';
 
 	const words = text.auditRecord;
 	const session = getSession();

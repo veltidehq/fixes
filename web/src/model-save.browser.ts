@@ -260,6 +260,9 @@ for (const { step, button, question } of [
 		await expect(address(page)).toHaveValue(ADDRESS);
 		await expect(news(page, SAVED)).toHaveCount(0);
 		expect(server.model.asked).toEqual([read, question({ address: ADDRESS, model: MODEL })]);
+		// The page no longer says that an empty field keeps the key.
+		await expect(keySavedOn(page)).toHaveCount(0);
+		await expect(key(page)).toHaveAttribute('required');
 	});
 }
 

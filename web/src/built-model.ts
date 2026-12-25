@@ -1,18 +1,13 @@
 // Answers of a pretend server for the model settings and the connection test, for the browser tests.
 import { type Route, expect } from '@playwright/test';
+import type { ModelChange, ModelConnection, ModelTest } from './lib/api/client';
 
 type Answer = (route: Route) => Promise<void>;
 
-// NOTE: local types, because the contract has no model operations yet. Build replaces them with the generated ones.
-export type Connection = {
-	address: string;
-	model: string;
-	key_saved_at: string;
-	key_saved_by: string;
-};
-export type ModelChange = { address: string; model: string; key?: string };
-/** A `reason` of `null` is a pass. A test can add a field that the real server never sends. */
-export type ModelTest = { reason: string | null; status: number | null; [other: string]: unknown };
+export type Connection = ModelConnection;
+export type { ModelChange };
+/** A test can add a field that the real server never sends. */
+type SentTest = ModelTest & { [other: string]: unknown };
 /** One call of an operation, as the page sent it. A GET has the body `null`. */
 export type Question = { method: string; path: string; body: unknown };
 
@@ -39,7 +34,7 @@ function read(body: unknown): ModelChange | undefined {
 	const [address, model, key] = ['address', 'model', 'key'].map((name) => texts.get(name));
 	if (address === undefined || model === undefined) return undefined;
 	if (key !== undefined && !HEADER_TEXT.test(key)) return undefined;
-	return { address: address.replace(/\/$/, ''), model, ...(key === undefined ? {} : { key }) };
+	return { address: address.replace(/[/\s]+$/, ''), model, ...(key === undefined ? {} : { key }) };
 }
 
 /** `https`, or `http` only for this machine, without a user, a query or a fragment. */
@@ -62,7 +57,7 @@ export class Model {
 	saveAnswer: Answer | undefined;
 	testAnswer: Answer | undefined;
 	/** What the endpoint did in each test that the fake does not refuse. */
-	testResult: ModelTest = { reason: null, status: null };
+	testResult: SentTest = { reason: null, status: null };
 	/** The time of each save with a key. */
 	now = '2026-12-24T10:30:00.000000Z';
 	readonly #refusals: { invalidRequest: Answer; addressNotPermitted: Answer; keyNeeded: Answer };

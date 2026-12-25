@@ -1,16 +1,24 @@
 //! Fixes refuses a filter that it cannot read, and the role comes before the filter.
 
+use serde_json::Value;
+
 use super::list_and_file::{address, entries_of};
 use super::{ENTRIES, EXPORT};
 use crate::people_access::{GRACE, end, refusal, signed_in};
 use crate::{ADA, TestResult, install};
+
+fn ids_of(page: &Value) -> Vec<String> {
+    let ids = entries_of(page).iter();
+    ids.map(|entry| entry["id"].as_str().unwrap_or_default().to_owned())
+        .collect()
+}
 
 /// Fixes refuses what it cannot read, and never ignores it.
 #[tokio::test]
 async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
     let install = install("audit_filter", "ada@example.com").await?;
     let (mut ada, ada_id) = signed_in(&install, ADA).await?;
-    let (mut grace, _) = signed_in(&install, GRACE).await?;
+    let (mut grace, grace_id) = signed_in(&install, GRACE).await?;
     let good_time = "2020-03-10T12:00:00Z";
     let mut wrong: Vec<Vec<(&str, &str)>> = vec![
         vec![("person_id", "")],
@@ -75,12 +83,31 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
 
     // All 30 have the same time, so only the ID says which entries are on the second page.
     let ids = (0..30).map(|number| format!("019b0000-0000-7000-9000-0000000000{number:02x}"));
-    for id in ids {
+    let ids: Vec<_> = ids.collect();
+    let of_ada = ids
+        .iter()
+        .map(|id| (id.as_str(), "2020-03-10T12:00:00Z", "role_given", &ada_id));
+    // Older ones of another person and of another action, which only the second page can have.
+    let others = [
+        (
+            "019b0000-0000-7000-9000-000000000100",
+            "2020-03-01T12:00:00Z",
+            "role_given",
+            &grace_id,
+        ),
+        (
+            "019b0000-0000-7000-9000-000000000101",
+            "2020-03-02T12:00:00Z",
+            "role_taken",
+            &ada_id,
+        ),
+    ];
+    for (id, at, action, person) in of_ada.chain(others) {
         let added = sqlx::query(
             "INSERT INTO access.audit_entries (id, created_at, action, person_id, person_name, subject_id, subject_name)
-             VALUES ($1::uuid, '2020-03-10T12:00:00Z', 'role_given', $2::uuid, 'Ada Lovelace', $2::uuid, 'Ada Lovelace')",
+             VALUES ($1::uuid, $2::timestamptz, $3, $4::uuid, 'Ada Lovelace', $4::uuid, 'Ada Lovelace')",
         );
-        let added = added.bind(id).bind(&ada_id);
+        let added = added.bind(id).bind(at).bind(action).bind(person);
         assert_eq!(
             added
                 .execute(&install.fixes.database)
@@ -93,7 +120,29 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
     let cursor = first["next_cursor"].as_str().ok_or("no cursor")?;
     let second = ada.get(&address(ENTRIES, &[("cursor", cursor)])).await?;
     assert_eq!(second.status, 200, "{second:?}");
-    assert_eq!(entries_of(&second.json()?).len(), 6);
+    let (first, second) = (ids_of(&first), ids_of(&second.json()?));
+    assert_eq!((first.len(), second.len()), (25, 8));
+    // The first page starts with the entry of the sign-in. For the same time, the largest ID comes first.
+    let listed: Vec<_> = first[1..].iter().chain(&second[..6]).collect();
+    let newest_first: Vec<_> = ids.iter().rev().collect();
+    assert_eq!(listed, newest_first);
+    // The second page has the filter of the first one too.
+    for filter in [("person_id", &*ada_id), ("action", "role_given")] {
+        let first = ada.get(&address(ENTRIES, &[filter])).await?.json()?;
+        let cursor = first["next_cursor"].as_str().ok_or("no cursor")?;
+        let second = address(ENTRIES, &[filter, ("cursor", cursor)]);
+        let second = ada.get(&second).await?.json()?;
+        for entry in entries_of(&second) {
+            let is_match = match filter {
+                ("action", action) => entry["action"] == action,
+                (_, person) => entry["person"]["id"] == person,
+            };
+            assert!(is_match, "{filter:?}: {entry}");
+        }
+        // Without the entry of the sign-in, the first page has one more of the 30.
+        let expected = if filter.0 == "action" { 6 } else { 7 };
+        assert_eq!(entries_of(&second).len(), expected, "{filter:?}");
+    }
     // The file is whole, so it has no pages: also a cursor of the list is refused there.
     let file = ada.get(&address(EXPORT, &[("cursor", cursor)])).await?;
     assert_eq!(refusal(&file), refused);

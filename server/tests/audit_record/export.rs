@@ -58,6 +58,7 @@ async fn container_too_many_entries_give_no_file() -> TestResult {
 }
 
 /// A database that is down or silent: the page waits 5 s for the list and 15 s for the file.
+// NOTE: the question here waits for a lock. No test proves that PostgreSQL also stops one that only calculates.
 #[tokio::test]
 async fn container_a_silent_database_gives_no_entries_and_no_file() -> TestResult {
     let install = install("audit_silent", "ada@example.com").await?;

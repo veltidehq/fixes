@@ -15,6 +15,9 @@ const LOOKUP_PORT: u16 = 53;
 const SERVER_PORT: u16 = 8080;
 const PASSWORD: &str = "do-not-log-me/?#";
 const COMPOSE_FILE: &str = "deploy/compose.yaml";
+const ENCRYPTION_KEY: &str = "FIXES_ENCRYPTION_KEY";
+/// 32 zero bytes in base64.
+const KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 /// Fixes calls the provider only at a sign-in, so this one does not need to exist.
 const SIGN_IN: [(&str, &str); 5] = [
     ("FIXES_URL", "https://fixes.example"),
@@ -43,6 +46,7 @@ fn docker_compose(
         .args(files.iter().flat_map(|file| ["--file", file]))
         .args(arguments)
         .env("FIXES_DATABASE_PASSWORD", PASSWORD)
+        .env(ENCRYPTION_KEY, KEY)
         .envs(settings.iter().copied())
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
         .output()?;
@@ -291,6 +295,22 @@ fn container_compose_gives_the_sign_in_settings_to_the_server() -> TestResult {
         };
         assert_eq!(default[name], expected, "{name}");
     }
+    Ok(())
+}
+
+/// Compose stops with a message, and does not start a server that stops again and again.
+#[test]
+fn container_compose_needs_the_encryption_key() -> TestResult {
+    let config = ["config", "--format", "json"];
+    let good = docker_compose(&[COMPOSE_FILE], &[], &config)?;
+    let good: serde_json::Value = serde_json::from_str(&good)?;
+    assert_eq!(
+        good["services"]["server"]["environment"][ENCRYPTION_KEY],
+        KEY
+    );
+    let refused = docker_compose(&[COMPOSE_FILE], &[(ENCRYPTION_KEY, "")], &config);
+    let message = refused.err().ok_or("Compose started without a key")?;
+    assert!(message.to_string().contains(ENCRYPTION_KEY), "{message}");
     Ok(())
 }
 

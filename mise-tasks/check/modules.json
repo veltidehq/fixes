@@ -7,7 +7,7 @@
 		"decision": [],
 		"egress": ["github", "secrets"],
 		"github": ["secrets"],
-		"httpapi": ["access", "approvals", "decision", "outcomes", "plugins", "problems", "projects", "runs"],
+		"httpapi": ["access", "agent", "approvals", "decision", "outcomes", "plugins", "problems", "projects", "runs"],
 		"intake": ["github", "plugins", "problems", "projects", "secrets"],
 		"outcomes": ["github", "plugins", "problems"],
 		"plugins": ["egress"],

@@ -1,5 +1,5 @@
 // All text of the interface.
-import type { AuditAction } from '#lib/api/client.js';
+import type { AuditAction, ModelTestReason } from '#lib/api/client.js';
 
 /** All text of the interface, in one place for a later translation. */
 export const text = {
@@ -11,10 +11,10 @@ export const text = {
 
 	home: {
 		title: 'Home',
-		summary: 'Nothing is ready to review, because Fixes has no connections yet.',
+		summary: 'Nothing is ready to review.',
 		detailTitle: 'Nothing to show yet',
 		detail:
-			'This version of Fixes cannot connect to GitHub, a model or a Source. So it finds no Problems and opens no Fix PRs.'
+			'An Admin can connect a model in Settings. This version of Fixes cannot connect to GitHub or a Source yet. So it finds no Problems and opens no Fix PRs.'
 	},
 	problems: {
 		title: 'Problems',
@@ -40,8 +40,59 @@ export const text = {
 	settings: {
 		title: 'Settings',
 		summary: 'Your own settings are here.',
-		adminSummary: 'Who can use Fixes, who changed what, and your own settings.',
+		adminSummary: 'The model, who can use Fixes, who changed what, and your own settings.',
 		personUnknown: 'Fixes does not know yet who you are, so it shows nothing here.'
+	},
+	model: {
+		title: 'Model',
+		summary: 'Address, name and key',
+		detail:
+			'The model endpoint that Fixes uses. Later versions send code of your company to this address.',
+		loading: 'Loading',
+		connection: {
+			title: 'Connection',
+			detail:
+				'Fixes needs an endpoint with Chat Completions and a model that can call tools. The address is the part before /chat/completions.',
+			failed: 'Fixes did not get the model settings.'
+		},
+		address: 'Address',
+		model: 'Model name',
+		key: 'Key',
+		keySaved: (moment: string, person: string) => `Saved on ${moment} by ${person}`,
+		keepsKey: 'Leave the field empty to keep this key. Nobody can read it again.',
+		keyOfOtherAddress: (address: string) =>
+			`The saved key belongs to ${address}. Enter the key for the new address.`,
+		save: 'Save',
+		saving: 'Saving…',
+		saved: 'Saved.',
+		notSaved: 'Fixes did not save the model settings. Try again.',
+		test: 'Test',
+		testing: 'Testing…',
+		running: 'The test runs. It can take up to 50 seconds.',
+		passed: 'The connection works. The model called the tool of the test.',
+		notTested: 'Fixes did not test the connection. Try again.',
+		httpStatus: (status: number) => `HTTP status ${status}.`,
+		refusals: {
+			invalid_request: 'Fixes cannot use these values. Check each field.',
+			address_not_permitted:
+				'Fixes does not permit this address. Use an https address without a user name, a query or a fragment.',
+			key_needed: 'Fixes has no key for this address. Enter the key.'
+		} as Record<string, string>,
+		reasons: {
+			no_answer_in_time: 'The endpoint did not answer in 45 seconds.',
+			certificate_or_tls:
+				'Fixes could not make a safe connection. Check the certificate of the endpoint.',
+			no_connection: 'Fixes could not connect to this address.',
+			redirect: 'The endpoint sends Fixes to another address. Fixes does not follow it.',
+			key_refused: 'The endpoint refused the key.',
+			not_found: 'The endpoint does not know this address or this model name.',
+			too_many_requests: 'The endpoint got too many requests. Try again later.',
+			request_refused: 'The endpoint refused the request of the test.',
+			endpoint_failed: 'The endpoint failed.',
+			answer_not_readable: 'Fixes cannot read the answer of the endpoint.',
+			no_tool_call:
+				'The model answered, but it did not call the tool. Fixes needs a model that can call tools.'
+		} satisfies Record<ModelTestReason, string>
 	},
 	access: {
 		title: 'Access',
@@ -105,7 +156,7 @@ export const text = {
 		title: 'Audit record',
 		summary: 'Who changed what',
 		detail:
-			'Each change of a role, with the person who made it. Nobody can change or delete an entry in Fixes.',
+			'Each change of a role or of the model settings, with the person who made it. Nobody can change or delete an entry in Fixes.',
 		loading: 'Loading',
 		changedBy: 'Changed by',
 		everybody: 'Everybody',
@@ -116,7 +167,9 @@ export const text = {
 		actions: {
 			first_admin_named: 'First Admin named',
 			role_given: 'Role Admin given',
-			role_taken: 'Role Admin taken'
+			role_taken: 'Role Admin taken',
+			model_changed: 'Model settings changed',
+			model_key_saved: 'Model key saved'
 		} satisfies Record<AuditAction, string>,
 		from: 'From',
 		to: 'To',

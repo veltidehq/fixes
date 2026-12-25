@@ -393,11 +393,20 @@ test('while the entries are on their way, a status says Loading and the filter s
 	server.audit.listAnswer = list.answer;
 	await page.goto(PATH);
 	await expect(loading(page)).toBeVisible();
-	await expect(changedBy(page)).toBeVisible();
-	await expect(show(page)).toBeVisible();
+	const fields = [changedBy(page), action(page, GIVEN), from(page), to(page), show(page)];
+	for (const field of fields) await expect(field).toBeVisible();
 	await expect(entryRows(page)).toHaveCount(0);
 	await expect(alert(page)).toHaveCount(0);
 	list.release();
+	await expect(entryRows(page)).toHaveCount(3);
+	await expect(loading(page)).toHaveCount(0);
+	// Also for a later question, when the page has the people already.
+	const later = held(server.audit.sendPage);
+	server.audit.listAnswer = later.answer;
+	await show(page).click();
+	await expect(loading(page)).toBeVisible();
+	for (const field of fields) await expect(field).toBeVisible();
+	later.release();
 	await expect(entryRows(page)).toHaveCount(3);
 	await expect(loading(page)).toHaveCount(0);
 });

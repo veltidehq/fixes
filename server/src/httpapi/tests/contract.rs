@@ -239,13 +239,14 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
     let without_entries = operations
         .iter()
         .filter(|operation| operation.method != "GET" && operation.audit.is_empty());
-    let without_entries: Vec<_> = without_entries
+    let mut without_entries: Vec<_> = without_entries
         .map(|operation| (&*operation.method, &*operation.path))
         .collect();
+    without_entries.sort_unstable();
     // A sign-out changes only the session of the person who asks. A test of the model endpoint saves nothing.
     let expected = [
-        ("POST", "/api/v1/model-tests"),
         ("DELETE", "/api/v1/sessions/current"),
+        ("POST", "/api/v1/model-tests"),
     ];
     assert_eq!(without_entries, expected);
 }
@@ -307,6 +308,19 @@ async fn the_contract_names_each_refusal_after_the_role_check() {
     let change = ("PATCH", "/api/v1/people/{person_id}");
     let entries = ("GET", "/api/v1/audit-entries");
     let export = ("GET", "/api/v1/audit-entries/export");
+    let save = ("PUT", "/api/v1/model-settings");
+    let test = ("POST", "/api/v1/model-tests");
+    for operation in [save, test] {
+        for error in [
+            agent::Error::InvalidRequest,
+            agent::Error::AddressNotPermitted,
+            agent::Error::KeyNeeded,
+            agent::Error::Encryption,
+        ] {
+            let (status, code) = refusal(error.into_response()).await;
+            assert!(named(operation, status, &code), "{operation:?}: {code}");
+        }
+    }
     for (operation, error, expected) in [
         (
             list,

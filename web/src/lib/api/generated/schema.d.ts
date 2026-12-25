@@ -130,11 +130,55 @@ export interface paths {
         };
         /**
          * The entries that match, as a file
-         * @description Has all entries that match, the newest first, or there is no file. The filter is the one of the list, without pages. Each cell is in quotes. A cell that a spreadsheet can read as a formula starts with `'`.
+         * @description Has all entries that match, the newest first, or there is no file. The filter is the one of the list, without pages. Each cell is in quotes. A cell that a spreadsheet can read as a formula starts with `'`. The `'` is also after each `;`, tab or line break in a cell when a sign follows that starts a formula, also behind spaces or quotes.
          */
         get: operations["exportAuditEntries"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The model endpoint that Fixes uses
+         * @description Says who saved the key and when. The key itself is in no answer.
+         */
+        get: operations["getModelSettings"];
+        /**
+         * Save the model endpoint
+         * @description Saves the address and the model name, and the key when the request has one. Without a key, the saved key stays, but only for the same address. After a 503, the change is perhaps done. The same request again is safe.
+         */
+        put: operations["saveModelSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test a model endpoint
+         * @description Sends one Chat Completions request with a fixed text and one tool to the address, and saves nothing. The answer can take 50 seconds. Without a key, Fixes uses the saved key, but only for its own address.
+         */
+        post: operations["testModel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -171,7 +215,7 @@ export interface components {
             first_admin: string;
         };
         /** @enum {string} */
-        AuditAction: "first_admin_named" | "role_given" | "role_taken";
+        AuditAction: "first_admin_named" | "role_given" | "role_taken" | "model_changed" | "model_key_saved";
         /** @description A person as an audit entry keeps it. A later change of the name or the address does not change it. */
         Party: {
             /** Format: uuid */
@@ -190,8 +234,8 @@ export interface components {
             action: components["schemas"]["AuditAction"];
             /** @description Who did it. */
             person: components["schemas"]["Party"];
-            /** @description Whom it changed. */
-            subject: components["schemas"]["Party"];
+            /** @description Whom it changed. `null` for a change that is not about a person. */
+            subject: components["schemas"]["Party"] | null;
         };
         AuditPage: {
             audit_entries: components["schemas"]["AuditEntry"][];
@@ -199,6 +243,38 @@ export interface components {
             people: components["schemas"]["Party"][];
             /** @description The `cursor` of the next page. `null` on the last page. */
             next_cursor: string | null;
+        };
+        ModelChange: {
+            /** @description The address before `/chat/completions`, for example `https://models.example.com/v1`. Fixes removes spaces around it and each `/` at its end. */
+            address: string;
+            /** @description The exact model name of the endpoint. Fixes removes spaces around it. */
+            model: string;
+            /** @description Needed for the first save and for each new address. It goes only to the complete address with which it was saved. */
+            key?: string;
+        };
+        ModelConnection: {
+            address: string;
+            model: string;
+            /**
+             * Format: date-time
+             * @description In UTC, with 6 digits after the second.
+             */
+            key_saved_at: string;
+            /** @description The name of the person at that time. */
+            key_saved_by: string;
+        };
+        ModelSettings: {
+            /** @description `null` before the first save. */
+            connection: components["schemas"]["ModelConnection"] | null;
+        };
+        ModelTest: {
+            /**
+             * @description Why the test failed. `null` is a pass: the model called the tool. No text of the endpoint is in the answer, because it can repeat the key.
+             * @enum {string|null}
+             */
+            reason: "no_answer_in_time" | "certificate_or_tls" | "no_connection" | "redirect" | "key_refused" | "not_found" | "too_many_requests" | "request_refused" | "endpoint_failed" | "answer_not_readable" | "no_tool_call" | null;
+            /** @description The HTTP status of the endpoint. `null` when there was no complete answer. */
+            status: number | null;
         };
         Error: {
             error: {
@@ -241,6 +317,24 @@ export interface components {
         };
         /** @description `forbidden`: the role of this person does not permit the operation. */
         Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `forbidden`: the role of this person does not permit the operation. `wrong_origin`: the header `Origin` is missing or is not the address of Fixes. */
+        ForbiddenOrWrongOrigin: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `invalid_request`: Fixes cannot read the body. `address_not_permitted`: the address is not `https` (`http` only for this machine), or it has a user, a query or a fragment. `key_needed`: the body has no key, and Fixes has none that it can use for this address. */
+        ModelRefused: {
             headers: {
                 [name: string]: unknown;
             };
@@ -359,15 +453,7 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["SignedOut"];
-            /** @description `forbidden`: the role of this person does not permit the operation. `wrong_origin`: the header `Origin` is missing or is not the address of Fixes. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
+            403: components["responses"]["ForbiddenOrWrongOrigin"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LastAdmin"];
             503: components["responses"]["Unavailable"];
@@ -495,7 +581,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. Each row ends with CRLF. The first row has the names of the columns: `id`, `created_at`, `action`, `person_id`, `person_name`, `person_email`, `subject_id`, `subject_name`, `subject_email`. The times are in UTC. Without an address, the cell is empty. */
+            /** @description The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. Each row ends with CRLF. The first row has the names of the columns: `id`, `created_at`, `action`, `person_id`, `person_name`, `person_email`, `subject_id`, `subject_name`, `subject_email`. The times are in UTC. Without an address, the cell is empty. An entry without a changed person has three empty cells. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];
@@ -510,6 +596,88 @@ export interface operations {
             400: components["responses"]["TooManyEntries"];
             401: components["responses"]["SignedOut"];
             403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getModelSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved settings. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSettings"];
+                };
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    saveModelSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelChange"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change, also when nothing changed. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSettings"];
+                };
+            };
+            400: components["responses"]["ModelRefused"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["ForbiddenOrWrongOrigin"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    testModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelChange"];
+            };
+        };
+        responses: {
+            /** @description The result of the test, also when the test failed. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelTest"];
+                };
+            };
+            400: components["responses"]["ModelRefused"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["ForbiddenOrWrongOrigin"];
             503: components["responses"]["Unavailable"];
         };
     };

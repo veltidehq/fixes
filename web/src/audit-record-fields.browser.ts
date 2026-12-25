@@ -71,39 +71,46 @@ test.describe('on a screen with two device pixels for each pixel', () => {
 	// A border of 1.5px is 1px on other screens, so only here a wider border moves the next field.
 	test.use({ deviceScaleFactor: 2 });
 
-	test('a field with the focus has a border of 1.5px in the colour of the focus ring, and keeps its size', async ({
-		page
-	}) => {
-		await openPanel(page);
-		for (const field of [changedBy(page), from(page), to(page)]) {
-			const look = () =>
-				field.evaluate((element) => {
-					const { borderTopColor, borderTopWidth, boxShadow, outlineColor } =
-						getComputedStyle(element);
-					const { x, width, height } = element.getBoundingClientRect();
-					return {
-						border: `${borderTopWidth} ${borderTopColor}`,
-						boxShadow,
-						outlineColor,
-						x,
-						width,
-						height
-					};
+	// The colours of DESIGN.md, because a field needs a contrast of 3 to 1 in each theme.
+	for (const { theme, usual, focused } of [
+		{ theme: 'light', usual: 'rgb(115, 125, 119)', focused: 'rgb(31, 59, 51)' },
+		{ theme: 'dark', usual: 'rgb(116, 128, 121)', focused: 'rgb(200, 241, 105)' }
+	])
+		test(`a field with the focus has a border of 1.5px in the colour of the focus ring, and keeps its size: ${theme}`, async ({
+			page
+		}) => {
+			await page.addInitScript((value) => localStorage.setItem('fixes-theme', value), theme);
+			await openPanel(page);
+			for (const field of [changedBy(page), from(page), to(page)]) {
+				const look = () =>
+					field.evaluate((element) => {
+						const { borderTopColor, borderTopWidth, boxShadow, outlineColor } =
+							getComputedStyle(element);
+						const { x, width, height } = element.getBoundingClientRect();
+						return {
+							border: `${borderTopWidth} ${borderTopColor}`,
+							boxShadow,
+							outlineColor,
+							x,
+							width,
+							height
+						};
+					});
+				const before = await look();
+				expect(before.border).toBe(`1px ${usual}`);
+				await field.focus();
+				const border = async () => (await look()).border;
+				await expect.poll(border).toBe(`1px ${focused}`);
+				const { boxShadow, outlineColor, x, width, height } = await look();
+				expect(outlineColor).toBe(focused);
+				expect(boxShadow.endsWith(`${focused} 0px 0px 0px 0.5px inset`), boxShadow).toBe(true);
+				expect({ x, width, height }).toEqual({
+					x: before.x,
+					width: before.width,
+					height: before.height
 				});
-			const before = await look();
-			await field.focus();
-			const border = async () => (await look()).border;
-			await expect.poll(border).toBe(`1px ${(await look()).outlineColor}`);
-			const { boxShadow, outlineColor: ring, x, width, height } = await look();
-			expect(before.border).not.toBe(`1px ${ring}`);
-			expect(boxShadow.endsWith(`${ring} 0px 0px 0px 0.5px inset`), boxShadow).toBe(true);
-			expect({ x, width, height }).toEqual({
-				x: before.x,
-				width: before.width,
-				height: before.height
-			});
-		}
-	});
+			}
+		});
 });
 
 for (const query of ['from=yesterday', 'to=2026-02-30', 'person=ada', 'action=role_lost']) {

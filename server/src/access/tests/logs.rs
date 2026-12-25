@@ -7,7 +7,7 @@ use crate::access::{api_routes, require_session};
 pub fn log_everything(log: &Log) -> tracing::subscriber::DefaultGuard {
     let subscriber = tracing_subscriber::fmt()
         .with_writer(log.clone())
-        .with_max_level(tracing::Level::DEBUG)
+        .with_max_level(tracing::Level::TRACE)
         .with_ansi(false)
         .finish();
     tracing::subscriber::set_default(subscriber)

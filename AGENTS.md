@@ -45,6 +45,7 @@ reason and the proof for each check.
 - `api/openapi.yaml`: the API contract. Change it first, then run `npm run generate` in `web/`.
   A new operation needs `x-access` there and the same row in `RULES` (`server/src/httpapi/roles.rs`). Without the row, it is closed to everybody.
   If it is not a GET, it also needs `x-audit`: the values of `AuditAction` that it writes, or `none` with a reason in the test in `httpapi/tests/contract.rs`.
+  Then add its calls to `container_each_action_of_the_contract_writes_its_entry` (`server/tests/audit_record/mod.rs`), which fails without them.
 - Planned: `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
 
 ## Code rules

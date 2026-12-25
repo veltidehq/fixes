@@ -31,7 +31,9 @@
 						{momentInWords(entry.created_at)}
 					</time>
 				</div>
-				<p class="mt-1 text-second-line wrap-anywhere">{words(entry.subject)}</p>
+				{#if entry.subject}
+					<p class="mt-1 text-second-line wrap-anywhere">{words(entry.subject)}</p>
+				{/if}
 				<p class="mt-1 text-second-line wrap-anywhere text-text-2">{by(words(entry.person))}</p>
 			</li>
 		{/each}

@@ -22,27 +22,46 @@ pub enum Action {
     FirstAdminNamed,
     RoleGiven,
     RoleTaken,
+    /// The address or the model name.
+    ModelChanged,
+    ModelKeySaved,
 }
 
 impl Action {
-    pub const ALL: [Self; 3] = [Self::FirstAdminNamed, Self::RoleGiven, Self::RoleTaken];
+    pub const ALL: [Self; 5] = [
+        Self::FirstAdminNamed,
+        Self::RoleGiven,
+        Self::RoleTaken,
+        Self::ModelChanged,
+        Self::ModelKeySaved,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::FirstAdminNamed => "first_admin_named",
             Self::RoleGiven => "role_given",
             Self::RoleTaken => "role_taken",
+            Self::ModelChanged => "model_changed",
+            Self::ModelKeySaved => "model_key_saved",
         }
     }
 }
 
+/// The person who asks, for the modules that do not know sessions. The role check puts it into each request.
+#[derive(Clone)]
+pub struct Actor {
+    pub id: Uuid,
+    /// The name at the start of this request.
+    pub name: String,
+}
+
 /// Writes the entry of a change in the transaction of that change: `person` did it, and it changed `subject`.
-/// After an error, the caller must not commit.
+/// A change that is not about a person has no `subject`. After an error, the caller must not commit.
 pub async fn record(
     transaction: &mut Transaction<'_, Postgres>,
     action: Action,
     person: Uuid,
-    subject: Uuid,
+    subject: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     // The filter refuses an action that is not in the list, and nobody can remove its entry.
     debug_assert!(Action::ALL.contains(&action), "{action:?} is not in `ALL`");
@@ -50,8 +69,8 @@ pub async fn record(
         "INSERT INTO access.audit_entries (id, action, person_id, person_name, person_email,
              subject_id, subject_name, subject_email)
          SELECT $1, $2, person.id, person.name, person.email, subject.id, subject.name, subject.email
-         FROM access.people AS person CROSS JOIN access.people AS subject
-         WHERE person.id = $3 AND subject.id = $4",
+         FROM access.people AS person LEFT JOIN access.people AS subject ON subject.id = $4
+         WHERE person.id = $3 AND ($4 IS NULL OR subject.id IS NOT NULL)",
     )
     .bind(Uuid::now_v7())
     .bind(action.name())

@@ -1,7 +1,9 @@
 //! Starts Fixes: reads the settings, opens the database and connects the modules.
 
 mod access;
+mod agent;
 mod httpapi;
+mod secrets;
 
 use std::env;
 use std::net::SocketAddr;
@@ -54,6 +56,7 @@ struct Config {
     access: access::Settings,
     database: PgConnectOptions,
     listen: SocketAddr,
+    secrets: secrets::Secrets,
     web: PathBuf,
 }
 
@@ -87,13 +90,15 @@ async fn run() -> Result<()> {
     };
 
     let access = access::Access::new(pool.clone(), config.access)?;
+    let agent = agent::Agent::new(pool.clone(), config.secrets);
     let listener = TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     tracing::info!(address = %listener.local_addr()?, "Fixes listens");
     let (begin_stop, stop_begins) = oneshot::channel::<()>();
+    let router = httpapi::router(pool.clone(), access, agent, &config.web);
     let mut server = pin!(
-        axum::serve(listener, httpapi::router(pool.clone(), access, &config.web))
+        axum::serve(listener, router)
             .with_graceful_shutdown(async { stop_begins.await.unwrap_or_default() })
             .into_future()
     );
@@ -156,9 +161,11 @@ fn read_config(setting: impl Fn(&str) -> Option<String>) -> Result<Config> {
         "FIXES_WEB_DIR has no index.html; build the web interface first"
     );
     Ok(Config {
-        access: access::Settings::read(setting)?,
+        access: access::Settings::read(&setting)?,
         database,
         listen,
+        // Last, so that the message about each other setting comes first.
+        secrets: secrets::Secrets::read(setting)?,
         web,
     })
 }
@@ -201,6 +208,8 @@ mod tests {
             "DATABASE_URL" => Some("postgres://fixes@localhost/fixes?sslmode=require".to_owned()),
             "FIXES_WEB_DIR" => web.to_str().map(str::to_owned),
             "FIXES_LISTEN" => listen.map(str::to_owned),
+            // 32 zero bytes in base64.
+            "FIXES_ENCRYPTION_KEY" => Some(format!("{}=", "A".repeat(43))),
             _ => None,
         })
     }

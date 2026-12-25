@@ -11,7 +11,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::Error;
-use super::audit::{self, Action};
+use super::audit::{self, Action, Actor};
 use super::provider::Identity;
 
 // The web interface waits 5 s for an answer, and a request asks two times: for the session, then for its own data.
@@ -42,13 +42,21 @@ impl Session {
         self.person.is_admin
     }
 
+    /// The person who asks, for a module that writes entries of the audit record.
+    pub fn actor(&self) -> Actor {
+        Actor {
+            id: self.person.id,
+            name: self.person.name.clone(),
+        }
+    }
+
     /// A session without a database, for the tests of the role check.
     #[cfg(test)]
     pub fn of_a_person(is_admin: bool) -> Self {
         let person = Person {
             id: Uuid::now_v7(),
             name: "Ada Lovelace".to_owned(),
-            email: None,
+            email: Some("ada@example.com".to_owned()),
             is_admin,
         };
         Self {
@@ -126,7 +134,13 @@ async fn save(
         .execute(&mut *transaction)
         .await?;
         if given.rows_affected() == 1 {
-            audit::record(&mut transaction, Action::FirstAdminNamed, person, person).await?;
+            audit::record(
+                &mut transaction,
+                Action::FirstAdminNamed,
+                person,
+                Some(person),
+            )
+            .await?;
         }
     }
     sqlx::query("DELETE FROM access.sessions WHERE expires_at <= now()")

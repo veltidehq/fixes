@@ -207,14 +207,18 @@ impl Fixes {
         }
     }
 
-    /// Stops the program and starts it with another encryption key. The database, the address and the log stay.
     pub async fn start_again_with_encryption_key(&mut self, key: &str) -> TestResult {
+        self.start_again_with(&[(ENCRYPTION_KEY, key)]).await
+    }
+
+    /// Stops the program and starts it with more or other settings. The database, the address and the log stay.
+    pub async fn start_again_with(&mut self, settings: &[(&str, &str)]) -> TestResult {
         let sent = Command::new("kill")
             .arg(self.program.id().to_string())
             .status()?;
         assert!(sent.success(), "the program got no stop signal");
         self.program.wait()?;
-        self.program = self.command.env(ENCRYPTION_KEY, key).spawn()?;
+        self.program = self.command.envs(settings.iter().copied()).spawn()?;
         self.wait_until_ready().await
     }
 

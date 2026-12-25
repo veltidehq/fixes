@@ -15,8 +15,9 @@ use openidconnect::{
 use url::Url;
 
 use super::cookies::Attempt;
-use super::settings::{SignIn, is_protected};
+use super::settings::SignIn;
 use super::{Error, SignInSettings};
+use crate::secrets::is_protected;
 
 const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 const ANSWER_BYTES: usize = 1024 * 1024;

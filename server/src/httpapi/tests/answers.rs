@@ -11,15 +11,23 @@ fn type_of(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
         Value::Bool(_) => "boolean",
-        Value::Number(_) => "number",
+        Value::Number(number) if number.is_f64() => "number",
+        Value::Number(_) => "integer",
         Value::String(_) => "string",
         Value::Array(_) => "array",
         Value::Object(_) => "object",
     }
 }
 
-/// The types that a schema permits.
+/// The types that a schema permits. A `$ref` in `oneOf` is an object here.
 fn types(schema: &Value) -> BTreeSet<&str> {
+    if let Some(options) = schema["oneOf"].as_array() {
+        let is_null = |option: &Value| option["type"] == "null";
+        let types = options.iter().map(is_null);
+        return types
+            .map(|is_null| if is_null { "null" } else { "object" })
+            .collect();
+    }
     match &schema["type"] {
         Value::Array(types) => types.iter().filter_map(Value::as_str).collect(),
         one => one.as_str().into_iter().collect(),
@@ -40,6 +48,18 @@ fn compare(
         return compare(contract, schema, value, name, seen);
     }
     let own_type = type_of(value);
+    if let Some(options) = schema["oneOf"].as_array() {
+        seen.entry(place.to_owned()).or_default().insert(own_type);
+        let is_for_value = |option: &&Value| (option["type"] == "null") == value.is_null();
+        let option = options.iter().find(is_for_value);
+        let option = option.ok_or(format!("{place} is {own_type}"))?;
+        return compare(contract, option, value, place, seen);
+    }
+    if let Some(known) = schema["enum"].as_array()
+        && !known.contains(value)
+    {
+        return Err(format!("{place} does not know {value}"));
+    }
     if !types(schema).contains(own_type) {
         return Err(format!("{place} is {own_type}"));
     }
@@ -89,7 +109,8 @@ fn contract() -> Value {
 #[test]
 fn each_answer_has_the_fields_and_types_of_its_schema() {
     let contract = contract();
-    let examples = access::answer_examples();
+    let mut examples = access::answer_examples();
+    examples.extend(agent::answer_examples());
     let mut seen = BTreeMap::new();
     for (name, example) in &examples {
         compare(&contract, &schema_of(name), example, name, &mut seen).unwrap();
@@ -102,6 +123,15 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
         let schema = &contract["components"]["schemas"][name]["properties"][field];
         assert_eq!(*seen, types(schema), "{place}");
     }
+
+    // The page has words for each reason of the contract, and the server gives no other one.
+    let reasons: Vec<_> = examples
+        .iter()
+        .filter(|(name, _)| *name == "ModelTest")
+        .map(|(_, example)| &example["reason"])
+        .collect();
+    let declared = &contract["components"]["schemas"]["ModelTest"]["properties"]["reason"]["enum"];
+    assert_eq!(json!(reasons), *declared);
 
     let (mut answers, mut files) = (0, 0);
     for (path, item) in contract["paths"].as_object().unwrap() {
@@ -124,7 +154,7 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
             answers += 1;
         }
     }
-    assert_eq!((answers, files), (5, 1));
+    assert_eq!((answers, files), (8, 1));
 }
 
 #[test]
@@ -153,6 +183,19 @@ fn an_answer_with_another_field_or_type_fails_the_same_check() {
         let page = json!({"people": [wrong], "next_cursor": null});
         assert!(problem("PeoplePage", &page).is_some(), "{page}");
     }
+    let entry = |subject: Value| {
+        let party = json!({"id": "1", "name": "Ada", "email": null});
+        json!({
+            "id": "1", "created_at": "2020-03-10T12:00:00.000000Z", "action": "model_changed",
+            "person": party, "subject": subject,
+        })
+    };
+    assert_eq!(problem("AuditEntry", &entry(Value::Null)), None);
+    for subject in [json!("x"), json!({"id": "1"})] {
+        assert!(problem("AuditEntry", &entry(subject)).is_some());
+    }
+    let unknown = json!({"reason": "bad_weather", "status": null});
+    assert!(problem("ModelTest", &unknown).is_some());
     let mut missing = person.clone();
     missing.as_object_mut().unwrap().remove("email");
     assert!(problem("Person", &missing).is_some());
@@ -178,9 +221,16 @@ async fn each_refusal_has_the_fields_of_the_error_schema() {
         access::Error::LastAdmin,
         access::Error::Database("a cause for the log".to_owned()),
     ];
+    let of_agent = [
+        agent::Error::InvalidRequest,
+        agent::Error::AddressNotPermitted,
+        agent::Error::KeyNeeded,
+        agent::Error::Encryption,
+    ];
     let of_httpapi = of_httpapi.map(Error::into_response).into_iter();
     let of_access = of_access.map(access::Error::into_response).into_iter();
-    for answer in of_httpapi.chain(of_access) {
+    let of_agent = of_agent.map(agent::Error::into_response).into_iter();
+    for answer in of_httpapi.chain(of_access).chain(of_agent) {
         let (_, body) = read(answer).await;
         let body = serde_json::from_str(&body).unwrap();
         let schema = schema_of("Error");

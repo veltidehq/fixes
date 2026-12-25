@@ -31,6 +31,8 @@ services:
       DATABASE_URL: postgres://fixes@db:5432/fixes
       # Not in the URL, so that a password may contain each character.
       PGPASSWORD: ${FIXES_DATABASE_PASSWORD:-fixes}
+      # Without a default, because a public key protects nothing. The README says how to make one.
+      FIXES_ENCRYPTION_KEY: ${FIXES_ENCRYPTION_KEY:?set it in deploy/.env, see "Start Fixes" in the README}
       FIXES_URL: ${FIXES_URL:-http://127.0.0.1:8080}
       # All four or none. Without them, Fixes starts and nobody can sign in. The README explains them.
       FIXES_OIDC_ISSUER: ${FIXES_OIDC_ISSUER:-}

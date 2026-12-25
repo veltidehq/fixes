@@ -47,12 +47,21 @@ const SESSION_FAILS: Planted = Planted {
          FOR EACH ROW EXECUTE FUNCTION access.planted_refusal()",
     remove: "DROP TRIGGER planted ON access.sessions",
 };
+const DELETION: &str = "CREATE FUNCTION access.planted_deletion() RETURNS trigger LANGUAGE plpgsql
+     AS $$ BEGIN DELETE FROM access.people WHERE id = NEW.id; RETURN NULL; END $$";
+/// An entry of a role change needs a changed person, and never becomes one without a person.
+const SUBJECT_IS_GONE: Planted = Planted {
+    name: "the changed person is gone before the entry",
+    plant: "CREATE TRIGGER planted AFTER UPDATE OF is_admin ON access.people
+         FOR EACH ROW EXECUTE FUNCTION access.planted_deletion()",
+    remove: "DROP TRIGGER planted ON access.people",
+};
 
 #[tokio::test]
 async fn container_a_change_and_its_entry_are_saved_together() -> TestResult {
     let install = install("audit_together", "ada@example.com").await?;
     let database = &install.fixes.database;
-    for function in [REFUSAL, LOSS] {
+    for function in [REFUSAL, LOSS, DELETION] {
         sqlx::query(function).execute(database).await?;
     }
 
@@ -79,7 +88,7 @@ async fn container_a_change_and_its_entry_are_saved_together() -> TestResult {
     assert_eq!(first.len(), 1, "{first:?}");
 
     // A role change: 503, and the role stays.
-    for planted in [ENTRY_FAILS, ENTRY_IS_LOST, COMMIT_FAILS] {
+    for planted in [ENTRY_FAILS, ENTRY_IS_LOST, COMMIT_FAILS, SUBJECT_IS_GONE] {
         sqlx::query(planted.plant).execute(database).await?;
         let before = people_rows(&install).await?;
         let start = Instant::now();

@@ -3,9 +3,9 @@
 use uuid::Uuid;
 
 use super::{GRACE, add_person, contract, end, people_rows, refusal, signed_in};
+use crate::model_settings::{KEY, MODEL, SETTINGS, TESTS, change};
 use crate::{ADA, SESSIONS, TestResult, install};
 
-const GOOD: Option<(&str, &str)> = Some(("application/json", r#"{"is_admin": true}"#));
 const BROKEN: Option<(&str, &str)> = Some(("application/json", "{"));
 
 #[tokio::test]
@@ -21,6 +21,9 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         ("GET", "/api/v1/sign-in-settings"),
         ("GET", "/api/v1/audit-entries"),
         ("GET", "/api/v1/audit-entries/export"),
+        ("GET", "/api/v1/model-settings"),
+        ("PUT", "/api/v1/model-settings"),
+        ("POST", "/api/v1/model-tests"),
     ] {
         let is_closed = |(operation, _): &(&contract::Operation, _)| {
             (&*operation.method, &*operation.path) == expected
@@ -38,6 +41,8 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
     let nobody = Uuid::now_v7().to_string();
     let own = install.fixes.url.clone();
     let before = people_rows(&install).await?;
+    // Nothing listens at the address, so a test of the model ends at once.
+    let model = change("http://127.0.0.1:1/v1", MODEL, Some(KEY));
 
     // Each call, and what it gives to an Admin.
     let mut calls = Vec::new();
@@ -53,15 +58,22 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         } else {
             // A person below the role learns nothing about the input or the people.
             let of_nobody = operation.path.replace("{person_id}", &nobody);
+            let body = match operation.path.as_str() {
+                SETTINGS | TESTS => model.as_str(),
+                _ => r#"{"is_admin": true}"#,
+            };
+            let good = Some(("application/json", body));
+            if of_nobody != path {
+                calls.push((operation, of_nobody, good, Some((404, "not_found"))));
+            }
             calls.extend([
-                (operation, of_nobody, GOOD, Some((404, "not_found"))),
                 (
                     operation,
                     path.clone(),
                     BROKEN,
                     Some((400, "invalid_request")),
                 ),
-                (operation, path.clone(), GOOD, None),
+                (operation, path.clone(), good, None),
             ]);
         }
         for (_, path, content, _) in &calls[earlier..] {

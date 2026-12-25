@@ -9,6 +9,12 @@ export type AuditAction = components['schemas']['AuditAction'];
 export type AuditEntry = components['schemas']['AuditEntry'];
 export type AuditPage = components['schemas']['AuditPage'];
 export type Party = components['schemas']['Party'];
+export type ModelConnection = components['schemas']['ModelConnection'];
+export type ModelSettings = components['schemas']['ModelSettings'];
+export type ModelChange = components['schemas']['ModelChange'];
+export type ModelTest = components['schemas']['ModelTest'];
+/** Why a test of the model failed. */
+export type ModelTestReason = NonNullable<ModelTest['reason']>;
 /** The filter of the audit record, as the server reads it. */
 export type AuditQuestion = NonNullable<
 	paths['/api/v1/audit-entries/export']['get']['parameters']['query']
@@ -17,12 +23,29 @@ export type AuditQuestion = NonNullable<
 const ANSWER_LIMIT_MS = 5000;
 /** A file can have 50,000 entries. */
 const FILE_LIMIT_MS = 15_000;
+/** The server waits 45 s for the model endpoint. */
+const MODEL_TEST_LIMIT_MS = 50_000;
 /** `satisfies` makes a new action of the contract an error until it is here. */
 export const auditActions = Object.keys({
 	first_admin_named: true,
 	role_given: true,
-	role_taken: true
+	role_taken: true,
+	model_changed: true,
+	model_key_saved: true
 } satisfies Record<AuditAction, true>) as AuditAction[];
+const modelTestReasons = Object.keys({
+	no_answer_in_time: true,
+	certificate_or_tls: true,
+	no_connection: true,
+	redirect: true,
+	key_refused: true,
+	not_found: true,
+	too_many_requests: true,
+	request_refused: true,
+	endpoint_failed: true,
+	answer_not_readable: true,
+	no_tool_call: true
+} satisfies Record<ModelTestReason, true>);
 
 const client = createClient<paths>({ cache: 'no-store' });
 
@@ -76,14 +99,15 @@ const isParty = (data: unknown): data is Party =>
 	typeof data.name === 'string' &&
 	isTextOrNull(data.email);
 
+const isTime = (data: unknown) => typeof data === 'string' && !Number.isNaN(Date.parse(data));
+
 const isAuditEntry = (data: unknown): data is AuditEntry =>
 	isObject(data) &&
 	typeof data.id === 'string' &&
-	typeof data.created_at === 'string' &&
-	!Number.isNaN(Date.parse(data.created_at)) &&
+	isTime(data.created_at) &&
 	auditActions.some((action) => action === data.action) &&
 	isParty(data.person) &&
-	isParty(data.subject);
+	(data.subject === null || isParty(data.subject));
 
 const isAuditPage = (data: unknown): data is AuditPage =>
 	isObject(data) &&
@@ -92,6 +116,19 @@ const isAuditPage = (data: unknown): data is AuditPage =>
 	Array.isArray(data.people) &&
 	data.people.every(isParty) &&
 	isTextOrNull(data.next_cursor);
+
+const isModelConnection = (data: unknown): data is ModelConnection =>
+	isObject(data) &&
+	[data.address, data.model, data.key_saved_by].every((value) => typeof value === 'string') &&
+	isTime(data.key_saved_at);
+
+const isModelSettings = (data: unknown): data is ModelSettings =>
+	isObject(data) && (data.connection === null || isModelConnection(data.connection));
+
+const isModelTest = (data: unknown): data is ModelTest =>
+	isObject(data) &&
+	(data.reason === null || modelTestReasons.some((reason) => reason === data.reason)) &&
+	(data.status === null || typeof data.status === 'number');
 
 /** A page of a proxy is a blob too, but of another type. */
 const isCsv = (data: unknown): data is Blob =>
@@ -141,6 +178,24 @@ export function exportAuditEntries(filter: AuditQuestion): Promise<Answer<Blob>>
 		(signal) => client.GET('/api/v1/audit-entries/export', { ...options, signal }),
 		isCsv,
 		FILE_LIMIT_MS
+	);
+}
+
+export function getModelSettings(): Promise<Answer<ModelSettings>> {
+	return ask((signal) => client.GET('/api/v1/model-settings', { signal }), isModelSettings);
+}
+
+/** Without a key, the saved one stays, but only for the same address. */
+export function saveModelSettings(body: ModelChange): Promise<Answer<ModelSettings>> {
+	return ask((signal) => client.PUT('/api/v1/model-settings', { body, signal }), isModelSettings);
+}
+
+/** Tests these values and saves nothing. */
+export function testModel(body: ModelChange): Promise<Answer<ModelTest>> {
+	return ask(
+		(signal) => client.POST('/api/v1/model-tests', { body, signal }),
+		isModelTest,
+		MODEL_TEST_LIMIT_MS
 	);
 }
 

@@ -7,6 +7,7 @@ use axum::middleware::{self, Next};
 use axum::response::Response;
 
 use super::Error;
+use crate::access::audit::Actor;
 use crate::access::{Access, Session};
 
 pub enum LowestRole {
@@ -37,7 +38,7 @@ const ADMIN: LowestRole = LowestRole::Admin {
 
 /// Each operation of `api/openapi.yaml` with the same role. A test compares the two.
 /// NOTE: an operation without a row here is closed to everybody.
-pub static RULES: [Rule; 7] = [
+pub static RULES: [Rule; 10] = [
     rule(Method::GET, "/api/v1/people", ADMIN),
     rule(Method::PATCH, "/api/v1/people/{person_id}", ADMIN),
     rule(Method::GET, "/api/v1/people/me", LowestRole::None),
@@ -45,18 +46,22 @@ pub static RULES: [Rule; 7] = [
     rule(Method::GET, "/api/v1/sign-in-settings", ADMIN),
     rule(Method::GET, "/api/v1/audit-entries", ADMIN),
     rule(Method::GET, "/api/v1/audit-entries/export", ADMIN),
+    rule(Method::GET, "/api/v1/model-settings", ADMIN),
+    rule(Method::PUT, "/api/v1/model-settings", ADMIN),
+    rule(Method::POST, "/api/v1/model-tests", ADMIN),
 ];
 
-/// Lets a request pass only when `rules` permits it to the person of the session.
+/// Lets a request pass only when `rules` permits it to the person of the session, and adds this person as the `Actor`.
 pub fn check_roles(v1: Router<Access>, rules: &'static [Rule]) -> Router<Access> {
-    let check = async move |request: Request, next: Next| {
-        check_role(rules, &request)?;
+    let check = async move |mut request: Request, next: Next| {
+        let actor = check_role(rules, &request)?;
+        request.extensions_mut().insert(actor);
         Ok::<Response, Error>(next.run(request).await)
     };
     v1.route_layer(middleware::from_fn(check))
 }
 
-fn check_role(rules: &[Rule], request: &Request) -> Result<(), Error> {
+fn check_role(rules: &[Rule], request: &Request) -> Result<Actor, Error> {
     // The router answers HEAD with the operation of GET.
     let method = match request.method() {
         &Method::HEAD => &Method::GET,
@@ -71,6 +76,6 @@ fn check_role(rules: &[Rule], request: &Request) -> Result<(), Error> {
         .find(|rule| rule.method == *method && rule.path == path);
     match rule.ok_or(Error::NotFound)?.lowest_role {
         LowestRole::Admin { below } if !session.is_admin() => Err(below),
-        LowestRole::Admin { .. } | LowestRole::None => Ok(()),
+        LowestRole::Admin { .. } | LowestRole::None => Ok(session.actor()),
     }
 }

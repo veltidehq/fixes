@@ -93,6 +93,8 @@ export async function expectValues(page: Page, values: Required<ModelChange>) {
 /** Fails for a text that only a screen reader gets: Playwright calls it visible, but it has a size of 1 px. */
 export async function expectSeen(text: Locator) {
 	await expect(text).toBeVisible();
+	// Playwright also calls a text with the opacity 0 visible.
+	await expect(text).toHaveCSS('opacity', '1');
 	expect((await text.boundingBox())?.width ?? 0).toBeGreaterThan(20);
 }
 

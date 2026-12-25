@@ -36,7 +36,8 @@ pub struct AuditEntry {
     pub created_at: String,
     pub action: String,
     pub person: Party,
-    pub subject: Party,
+    /// `None` for a change that is not about a person.
+    pub subject: Option<Party>,
 }
 
 #[derive(Serialize)]
@@ -54,13 +55,15 @@ struct Row {
     person_id: Uuid,
     person_name: String,
     person_email: Option<String>,
-    subject_id: Uuid,
-    subject_name: String,
+    subject_id: Option<Uuid>,
+    subject_name: Option<String>,
     subject_email: Option<String>,
 }
 
 impl From<Row> for AuditEntry {
     fn from(row: Row) -> Self {
+        // The database refuses half a person.
+        let subject = row.subject_id.zip(row.subject_name);
         Self {
             id: row.id,
             created_at: format!("{:.6}", Timestamp::from(row.created_at)),
@@ -70,11 +73,11 @@ impl From<Row> for AuditEntry {
                 name: row.person_name,
                 email: row.person_email,
             },
-            subject: Party {
-                id: row.subject_id,
-                name: row.subject_name,
+            subject: subject.map(|(id, name)| Party {
+                id,
+                name,
                 email: row.subject_email,
-            },
+            }),
         }
     }
 }
@@ -187,8 +190,8 @@ pub fn answer_examples() -> Vec<(&'static str, serde_json::Value)> {
         person_id: Uuid::now_v7(),
         person_name: "Ada Lovelace".to_owned(),
         person_email: email.map(str::to_owned),
-        subject_id: Uuid::now_v7(),
-        subject_name: "Grace Hopper".to_owned(),
+        subject_id: email.map(|_| Uuid::now_v7()),
+        subject_name: email.map(|_| "Grace Hopper".to_owned()),
         subject_email: None,
     };
     let page = |email: Option<&str>, next_cursor: Option<&str>| AuditPage {
@@ -204,4 +207,36 @@ pub fn answer_examples() -> Vec<(&'static str, serde_json::Value)> {
         .iter()
         .map(|page| ("AuditPage", serde_json::json!(page)))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_has_the_person_the_subject_and_a_time_with_6_digits() {
+        let (ada, grace) = (Uuid::now_v7(), Uuid::now_v7());
+        let row = |subject: Option<Uuid>| Row {
+            id: Uuid::nil(),
+            created_at: Timestamp::constant(1_583_841_600, 0).to_sqlx(),
+            action: "role_given".to_owned(),
+            person_id: ada,
+            person_name: "Ada Lovelace".to_owned(),
+            person_email: Some("ada@example.com".to_owned()),
+            subject_id: subject,
+            subject_name: subject.map(|_| "Grace Hopper".to_owned()),
+            subject_email: subject.map(|_| "grace@example.com".to_owned()),
+        };
+        let party = |id, name, email| serde_json::json!({"id": id, "name": name, "email": email});
+        let grace_party = party(grace, "Grace Hopper", "grace@example.com");
+        for (subject, expected) in [(Some(grace), grace_party), (None, serde_json::Value::Null)] {
+            let entry = serde_json::json!(AuditEntry::from(row(subject)));
+            assert_eq!(entry["created_at"], "2020-03-10T12:00:00.000000Z");
+            assert_eq!(
+                entry["person"],
+                party(ada, "Ada Lovelace", "ada@example.com")
+            );
+            assert_eq!(entry["subject"], expected);
+        }
+    }
 }

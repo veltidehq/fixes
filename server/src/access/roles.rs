@@ -151,7 +151,7 @@ async fn change_in(
     } else {
         Action::RoleTaken
     };
-    audit::record(transaction, action, change.by, person.id).await?;
+    audit::record(transaction, action, change.by, Some(person.id)).await?;
     Ok(Ok(changed))
 }
 

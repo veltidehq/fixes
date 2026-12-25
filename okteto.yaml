@@ -26,6 +26,7 @@ dev:
     image: ${OKTETO_BUILD_SERVER_DEV_IMAGE}
     command: ["cargo", "watch", "--why", "--watch", "server", "--watch", "Cargo.toml", "--watch", "Cargo.lock", "--ignore", "server/tests/**", "-x", "run --locked --package fixes-server"]
     workdir: /usr/src/fixes
+    # FIXES_ENCRYPTION_KEY and the database settings come from deploy/dev/stack.yaml.
     environment:
       FIXES_LISTEN: 0.0.0.0:8080
       # `mise run dev` builds the interface again on each change, and the sync brings it here.

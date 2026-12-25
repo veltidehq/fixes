@@ -12,6 +12,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use crate::identity_provider::Person;
+use crate::model_settings::{KEY, MODEL, SETTINGS, TESTS, change};
 use crate::people_access::role_changes::until_waiting;
 use crate::people_access::{
     GRACE, PEOPLE_LIST, add_person, admins, change_role, contract, end, refusal, signed_in,
@@ -39,8 +40,8 @@ struct Entry {
     person_id: String,
     person_name: String,
     person_email: Option<String>,
-    subject_id: String,
-    subject_name: String,
+    subject_id: Option<String>,
+    subject_name: Option<String>,
     subject_email: Option<String>,
 }
 
@@ -50,8 +51,8 @@ fn entry(action: &str, by: Party, of: Party) -> Entry {
         person_id: by.0.to_owned(),
         person_name: by.1.to_owned(),
         person_email: by.2.map(str::to_owned),
-        subject_id: of.0.to_owned(),
-        subject_name: of.1.to_owned(),
+        subject_id: Some(of.0.to_owned()),
+        subject_name: Some(of.1.to_owned()),
         subject_email: of.2.map(str::to_owned),
     }
 }
@@ -207,9 +208,9 @@ async fn container_two_changes_at_the_same_time_have_one_entry_for_each_that_is_
     let after = entries(&install).await?;
     let new = after[2..].iter();
     let new: Vec<_> = new
-        .map(|entry| (&*entry.action, &entry.person_id, &entry.subject_id))
+        .map(|entry| (&*entry.action, &entry.person_id, entry.subject_id.as_ref()))
         .collect();
-    assert_eq!(new, [("role_taken", winner, loser)]);
+    assert_eq!(new, [("role_taken", winner, Some(loser))]);
     // With the time of the start of the transaction, the entry would be older than the wait.
     let late = "SELECT count(*) FROM access.audit_entries WHERE created_at > $1::timestamptz";
     let late: i64 = sqlx::query_scalar(late)
@@ -235,6 +236,9 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
     let (mut grace, grace_id) = signed_in(&install, GRACE).await?;
     let own = install.fixes.url.clone();
     let of_grace = format!("{PEOPLE_LIST}/{grace_id}");
+    // Nothing listens at the address, so a test of the model ends at once.
+    let model = change("http://127.0.0.1:1/v1", MODEL, Some(KEY));
+    let model = Some(("application/json", model.as_str()));
 
     let mut checked = 0;
     for operation in operations.iter().filter(|one| one.method != "GET") {
@@ -244,6 +248,8 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
             ("PATCH", "/api/v1/people/{person_id}") => {
                 vec![(false, &*of_grace, GIVE), (false, &*of_grace, TAKE)]
             }
+            ("PUT", "/api/v1/model-settings") => vec![(false, SETTINGS, model)],
+            ("POST", "/api/v1/model-tests") => vec![(false, TESTS, model)],
             ("DELETE", "/api/v1/sessions/current") => vec![(true, CURRENT_SESSION, None)],
             other => return Err(format!("this test has no calls for {other:?}").into()),
         };
@@ -261,8 +267,8 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
         checked += 1;
     }
     assert!(
-        checked >= 2,
-        "the contract has the role change and the sign-out"
+        checked >= 4,
+        "the contract has the role change, the sign-out and the model"
     );
 
     // With the sign-in of the first Admin, no action of the contract is without an entry.

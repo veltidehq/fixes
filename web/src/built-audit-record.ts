@@ -3,11 +3,6 @@ import type { Route } from '@playwright/test';
 import type { AuditEntry, Party } from './lib/api/client';
 
 type Answer = (route: Route) => Promise<void>;
-// NOTE: local, because the contract has no model actions and no entry without a subject yet. Build uses the generated type.
-export type Entry = Omit<AuditEntry, 'action' | 'subject'> & {
-	action: AuditEntry['action'] | 'model_changed' | 'model_key_saved';
-	subject: Party | null;
-};
 /** The parameters of one question, as the page sent them. */
 export type Question = Record<string, string>;
 
@@ -98,7 +93,7 @@ export const modelEntries = {
 		person: ada,
 		subject: null
 	}
-} satisfies Record<string, Entry>;
+} satisfies Record<string, AuditEntry>;
 
 /** 30 entries of November 2026, one each day at 12:00, so that a filter for them has a second page with 5. */
 export const manyEntries: AuditEntry[] = Array.from({ length: 30 }, (_, index) => ({
@@ -113,12 +108,12 @@ export const manyEntries: AuditEntry[] = Array.from({ length: 30 }, (_, index) =
 	}
 }));
 
-/** A cell of the file: always in quotes, and with `'` before a sign that starts a formula. */
+/** A cell of the file: always in quotes, and with `'` before a first sign that starts a formula. The server knows more cases. */
 const cell = (text: string) =>
 	`"${/^[=+\-@\t\r]/.test(text) ? "'" : ''}${text.replaceAll('"', '""')}"`;
 
-/** The whole file for these entries, as the real server makes it. */
-export function fileOf(entries: Entry[]): string {
+/** The whole file for these entries. */
+export function fileOf(entries: AuditEntry[]): string {
 	const rows = entries.map(({ id, created_at, action, person, subject }) => [
 		id,
 		created_at,
@@ -159,7 +154,7 @@ function readFilter(query: URLSearchParams, known: string[]): Filter | undefined
 /** The audit operations of the real server for an Admin, with the same filter for the list and the file. */
 export class AuditRecord {
 	/** Each entry, in any order. */
-	entries: Entry[] = Object.values(auditEntries);
+	entries: AuditEntry[] = Object.values(auditEntries);
 	/** The parameters of each question for a page of entries, also of one that was refused. */
 	listAsked: Question[] = [];
 	exportAsked: Question[] = [];
@@ -200,9 +195,9 @@ export class AuditRecord {
 	}
 
 	/** The newest first. */
-	#matching(filter: Filter): Entry[] {
+	#matching(filter: Filter): AuditEntry[] {
 		const { person, actions, from, until } = filter;
-		const matches = (entry: Entry) => {
+		const matches = (entry: AuditEntry) => {
 			const time = Date.parse(entry.created_at);
 			return (
 				(person === undefined || entry.person.id === person) &&
@@ -211,7 +206,7 @@ export class AuditRecord {
 				(until === undefined || time < until)
 			);
 		};
-		const newestFirst = (one: Entry, other: Entry) =>
+		const newestFirst = (one: AuditEntry, other: AuditEntry) =>
 			Date.parse(other.created_at) - Date.parse(one.created_at) || other.id.localeCompare(one.id);
 		return this.entries.filter(matches).sort(newestFirst);
 	}

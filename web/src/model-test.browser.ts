@@ -1,5 +1,5 @@
 // Browser tests: the connection test in the panel Model, its band and each result.
-import type { Page } from '@playwright/test';
+import type { Page, Route } from '@playwright/test';
 import { answers, expect, held, test } from './built-interface';
 import {
 	ADDRESS,
@@ -166,7 +166,7 @@ for (const { reason, status, words } of failures) {
 for (const { name, result, shown, words } of [
 	{
 		name: 'a refused key',
-		result: { reason: 'key_refused', status: 401 },
+		result: { reason: 'key_refused', status: 401 } as const,
 		shown: alert,
 		words: `The endpoint refused the key. ${httpStatus(401)}`
 	},
@@ -240,13 +240,24 @@ test('Test again takes the old alert away while it runs, and says a second equal
 	expect(server.model.asked).toEqual([read, testOf(values), testOf(values)]);
 });
 
+/** An answer to a test with these two fields. */
+const ofTest = (reason: unknown, status: unknown) => (route: Route) =>
+	route.fulfill({ json: { reason, status } });
+
 for (const { name, answer, words } of [
 	{ name: 'values that Fixes cannot read', answer: answers.invalidRequest, words: NOT_READABLE },
 	{ name: 'a refused address', answer: answers.addressNotPermitted, words: NOT_PERMITTED },
 	{ name: 'a database that does not answer', answer: answers.databaseDown, words: NOT_TESTED },
 	{ name: 'no connection to Fixes', answer: answers.networkError, words: NOT_TESTED },
 	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_TESTED },
-	{ name: 'an answer of another program', answer: answers.otherProgram, words: NOT_TESTED }
+	{ name: 'an answer of another program', answer: answers.otherProgram, words: NOT_TESTED },
+	{
+		name: 'a reason that the page does not know',
+		answer: ofTest('new_reason', null),
+		words: NOT_TESTED
+	},
+	{ name: 'a status that is no number', answer: ofTest(null, '200'), words: NOT_TESTED },
+	{ name: 'a result without a status', answer: ofTest(null, undefined), words: NOT_TESTED }
 ]) {
 	test(`${name} at Test shows an alert, and each value stays`, async ({ page, server }) => {
 		await openPanel(page);

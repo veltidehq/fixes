@@ -9,6 +9,7 @@ use tower::ServiceExt;
 
 mod answers;
 mod contract;
+mod model;
 mod role_check;
 
 const FIXES: &str = "https://fixes.example";
@@ -37,7 +38,8 @@ async fn send(test: &str, port: u16, is_set_up: bool, request: Request) -> Respo
 
     let url = format!("postgres://fixes:hidden@127.0.0.1:{port}/fixes");
     let pool = PgPool::connect_lazy(&url).unwrap();
-    let router = router(pool.clone(), access(pool, is_set_up), &web);
+    let access = access(pool.clone(), is_set_up);
+    let router = router(pool.clone(), access, Agent::of_a_test(pool), &web);
     let response = router.oneshot(request).await.unwrap();
     std::fs::remove_dir_all(web).unwrap();
     response
@@ -247,7 +249,8 @@ async fn a_later_operation_is_closed_too() {
     ];
     for (sessions, (status, code)) in sessions {
         let pool = PgPool::connect_lazy("postgres://fixes@127.0.0.1:1/fixes").unwrap();
-        let later = access::api_routes().route("/later", get(async || "data"));
+        let later =
+            operations(Agent::of_a_test(pool.clone())).route("/later", get(async || "data"));
         let request = api_request(Method::GET, "/api/v1/later", &[], None);
         let router = api(later, access(pool, true), sessions);
         let refused = refusal(router.oneshot(request).await.unwrap()).await;

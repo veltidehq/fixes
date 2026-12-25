@@ -127,6 +127,10 @@ mod tests {
             until: Some("2020-03-20T12:00:00Z".parse().unwrap()),
         };
         assert_eq!(read(&query), Some(expected));
+        // The same action two times, and an end before the start: the server permits both.
+        let twice = read("action=role_given,role_given").and_then(|filter| filter.actions);
+        assert_eq!(twice, Some(vec!["role_given", "role_given"]));
+        assert!(read("from=2020-03-20T12:00:00Z&until=2020-03-10T12:00:00Z").is_some());
     }
 
     #[test]

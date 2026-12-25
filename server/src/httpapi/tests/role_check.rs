@@ -4,7 +4,8 @@ use axum::extract::Extension;
 use axum::http::header::{CONTENT_TYPE, COOKIE as COOKIE_HEADER};
 
 use super::super::roles::{LowestRole, Rule};
-use super::contract::{PERSON, openapi, operations};
+use super::contract::{PERSON, openapi, operations as declared};
+use super::model::{self, KEY, SETTINGS, TESTS, good_body, model_change};
 use super::*;
 use crate::access::{Log, Session, log_everything};
 
@@ -33,14 +34,15 @@ pub fn without_a_role(v1: Router<Access>, _: &Access) -> Router<Access> {
 }
 
 /// The real API with the session of `sessions`, and a database at `port` of this machine.
-async fn call(sessions: Sessions, port: u16, request: Request) -> Response {
+pub async fn call(sessions: Sessions, port: u16, request: Request) -> Response {
     let url = format!("postgres://fixes@127.0.0.1:{port}/fixes");
-    let access = access(PgPool::connect_lazy(&url).unwrap(), true);
-    let router = api(access::api_routes(), access, sessions);
+    let pool = PgPool::connect_lazy(&url).unwrap();
+    let operations = operations(Agent::of_a_test(pool.clone()));
+    let router = api(operations, access(pool, true), sessions);
     router.oneshot(request).await.unwrap()
 }
 
-fn json_request(method: Method, path: &str, content_type: Option<&str>, body: Body) -> Request {
+pub fn json_request(method: Method, path: &str, content_type: Option<&str>, body: Body) -> Request {
     let mut request = api_request(method, path, &[FIXES], None);
     if let Some(content_type) = content_type {
         let content_type = HeaderValue::from_str(content_type).unwrap();
@@ -67,11 +69,11 @@ fn good_cursor(path: &str) -> String {
 /// The clock of this test jumps to the next limit, because each question to the database waits for one.
 #[tokio::test(start_paused = true)]
 async fn a_call_below_the_role_gets_the_declared_refusal() {
-    for operation in operations() {
+    for operation in declared() {
         let path = operation.path.replace("{person_id}", PERSON);
         let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
         let request = |method: &Method| {
-            let body = Body::from(r#"{"is_admin": true}"#);
+            let body = Body::from(good_body(&path));
             json_request(method.clone(), &path, Some("application/json"), body)
         };
         let name = format!("{method} {path}");
@@ -102,8 +104,8 @@ async fn a_call_below_the_role_gets_the_declared_refusal() {
 /// The operations of `PLANTED`, and one at the address of another one that has no row.
 fn planted(sessions: Sessions) -> Router {
     let pool = PgPool::connect_lazy("postgres://fixes@127.0.0.1:1/fixes").unwrap();
-    let access = access(pool, true);
-    let v1 = access::api_routes()
+    let access = access(pool.clone(), true);
+    let v1 = operations(Agent::of_a_test(pool.clone()))
         .route("/hidden/{id}", get(async || "data"))
         .route("/open", get(async || "data").post(async || "data"));
     let v1 = sessions(check_roles(v1, &PLANTED), &access);
@@ -162,6 +164,9 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
     };
     let cursor = format!("cursor={}", good_cursor("/api/v1/people"));
     let twice = format!("{cursor}&{cursor}");
+    let log = Log::default();
+    let _guard = log_everything(&log);
+    tracing::trace!("a line of this test");
     let requests = || {
         let mut requests = vec![with_type(None), with_type(Some("text/plain"))];
         // 3 MB is more than Fixes reads, although the text is good JSON.
@@ -200,12 +205,19 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         let cursor = good_cursor("/api/v1/audit-entries");
         let export = format!("/api/v1/audit-entries/export?cursor={cursor}");
         requests.push(api_request(Method::GET, &export, &[], None));
+        requests.extend(model::unreadable());
         requests
     };
     for (number, request) in requests().into_iter().enumerate() {
         let refused = refusal(call(as_admin, 1, request).await).await;
         assert_eq!(refused, (400, "invalid_request".to_owned()), "{number}");
     }
+    let text = log.text();
+    assert!(
+        text.contains("a line of this test"),
+        "the log has each level"
+    );
+    assert!(!text.contains(KEY), "a refusal writes the key to the log");
     for (number, request) in requests().into_iter().enumerate() {
         let refused = refusal(call(without_a_role, 1, request).await).await;
         assert_eq!(refused, (403, "forbidden".to_owned()), "{number}");
@@ -282,12 +294,18 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
     // Only after the second check of the role does Fixes say that this is nobody.
     let nobody = "/api/v1/people/not-a-uuid";
     let nobody = json_request(Method::PATCH, nobody, Some("application/json"), good.into());
-    for request in [list, change(good), nobody] {
+    let without_key = r#"{"address": "http://127.0.0.1:1/v1", "model": "m"}"#;
+    let settings = api_request(Method::GET, SETTINGS, &[], None);
+    let save = model_change(SETTINGS, good_body(SETTINGS));
+    let test = model_change(TESTS, without_key);
+    for request in [list, change(good), nobody, settings, save, test] {
         let start = tokio::time::Instant::now();
         assert_not_ready(read(call(as_admin, port, request).await).await);
         // The session check can need the same time before, and the page waits 5 s.
         assert!(start.elapsed() < Duration::from_millis(2400));
     }
+    let log = Log::default();
+    let _guard = log_everything(&log);
     // The page waits 5 s for the entries and 15 s for the file, which can need more time than one page of the list.
     for (path, least, limit) in [("", 0, 2400), ("/export", 2400, 10_400)] {
         let path = format!("/api/v1/audit-entries{path}");
@@ -298,6 +316,9 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
         assert!(waited >= Duration::from_millis(least), "{path}");
         assert!(waited < Duration::from_millis(limit), "{path}");
     }
+    // The operator sees the cause of each of the two.
+    let causes = log.text().matches("server: no answer in time").count();
+    assert_eq!(causes, 2, "{}", log.text());
 }
 
 /// Each operation at the level debug: no client secret, no cookie and no person is in the log.
@@ -308,14 +329,14 @@ async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
     let log = Log::default();
     let _guard = log_everything(&log);
     let cookie = format!("__Host-fixes-session={COOKIE}");
-    let closed = operations().into_iter().filter(|one| one.below.is_some());
+    let closed = declared().into_iter().filter(|one| one.below.is_some());
     let closed: Vec<_> = closed.collect();
-    assert!(closed.len() >= 5);
+    assert!(closed.len() >= 8);
     for operation in closed {
         let path = operation.path.replace("{person_id}", PERSON);
         let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
         for sessions in [as_admin as Sessions, without_a_role] {
-            let mut request = change(r#"{"is_admin": true}"#);
+            let mut request = change(good_body(&path));
             *request.method_mut() = method.clone();
             *request.uri_mut() = path.parse().unwrap();
             let cookie = HeaderValue::from_str(&cookie).unwrap();
@@ -327,7 +348,13 @@ async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
     // The changes of the Admin came to the database, which is away.
     assert!(text.contains("a request to the API failed"), "{text}");
     // The message gives only the position, because CodeQL refuses a secret in the output of a test too.
-    let secrets = ["the-client-secret", COOKIE, "Ada Lovelace"];
+    let secrets = [
+        "the-client-secret",
+        COOKIE,
+        KEY,
+        "Ada Lovelace",
+        "ada@example.com",
+    ];
     for (position, secret) in secrets.into_iter().enumerate() {
         assert!(!text.contains(secret), "the log has secret {position}");
     }

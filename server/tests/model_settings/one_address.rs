@@ -242,3 +242,26 @@ async fn container_two_saves_at_the_same_time_keep_the_key_with_its_address() ->
     );
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
 }
+
+/// A proxy reads each request to an `http` address, also the key. An `https` address gets a tunnel, which it cannot read.
+#[tokio::test]
+async fn container_an_http_address_uses_no_proxy() -> TestResult {
+    let mut install = install("model_no_proxy", "ada@example.com").await?;
+    let endpoint = Endpoint::start(Behaviour::CallsTheTool).await?;
+    let proxy = Endpoint::start(Behaviour::CallsTheTool).await?;
+    let proxy_address = proxy.address().replace("/v1", "");
+    // The identity provider of the test is at 127.0.0.1, so only `localhost` could go through the proxy.
+    let settings = [
+        ("HTTP_PROXY", &*proxy_address),
+        ("http_proxy", &*proxy_address),
+        ("NO_PROXY", "127.0.0.1"),
+    ];
+    install.fixes.start_again_with(&settings).await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let address = endpoint.address().replace("127.0.0.1", "localhost");
+    let tested = test(&mut ada, &address, MODEL, Some(KEY)).await?;
+    assert_eq!(outcome(&tested)?.0, passed());
+    assert_eq!(endpoint.take_received().len(), 1);
+    assert!(proxy.take_received().is_empty(), "the proxy got the key");
+    end(install, &[&ada], &[ADA]).await
+}

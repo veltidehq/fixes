@@ -7,6 +7,7 @@ mod log;
 mod one_address;
 mod refused;
 mod saved_together;
+mod upgrade;
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
