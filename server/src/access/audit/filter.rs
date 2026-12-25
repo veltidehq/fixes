@@ -154,7 +154,9 @@ mod tests {
             "person_id=%FF",
             "action=",
             "action=role_lost",
+            "action=ROLE_GIVEN",
             "action=role_given,",
+            "action=,role_given",
             "action=role_given,,role_taken",
             "action=role_given&action=role_taken",
             "action=role_given&action=role_given",
@@ -164,8 +166,8 @@ mod tests {
             "from=2020-03-10T12:00:00+01:00",
             "until=2020-02-30T12:00:00Z",
             "until=1583841600",
-            // PostgreSQL cannot have this time.
-            "from=-009999-01-02T00:00:00Z",
+            // One second before the first time that Fixes reads.
+            "from=-000001-12-31T23:59:59Z",
             "until=2020-03-10T12:00:00Z&until=2020-03-10T12:00:00Z",
             "cursor=x",
             "limit=5",
@@ -188,7 +190,16 @@ mod tests {
             Cursor::read(&URL_SAFE_NO_PAD.encode(bytes))
         };
         assert!(of(0, 16).is_some());
-        for (micros, length) in [(0, 15), (0, 17), (0, 0), (i64::MAX, 16), (i64::MIN, 16)] {
+        let earliest = EARLIEST.as_microsecond();
+        assert!(of(earliest, 16).is_some());
+        for (micros, length) in [
+            (0, 15),
+            (0, 17),
+            (0, 0),
+            (earliest - 1, 16),
+            (i64::MAX, 16),
+            (i64::MIN, 16),
+        ] {
             assert_eq!(of(micros, length), None, "{micros} {length}");
         }
         for text in ["", "x", "not a cursor", "%", "null"] {

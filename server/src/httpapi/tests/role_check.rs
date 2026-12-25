@@ -55,6 +55,15 @@ fn change(body: impl Into<Body>) -> Request {
     json_request(Method::PATCH, &path, Some("application/json"), body.into())
 }
 
+/// A cursor that Fixes can read, in base64url: 17 bytes for the people, and the 24 of `Cursor::write` for the entries.
+fn good_cursor(path: &str) -> String {
+    match path {
+        "/api/v1/people" => format!("AQ{}", "A".repeat(21)),
+        "/api/v1/audit-entries" => "A".repeat(32),
+        _ => panic!("no cursor for {path}"),
+    }
+}
+
 /// The clock of this test jumps to the next limit, because each question to the database waits for one.
 #[tokio::test(start_paused = true)]
 async fn a_call_below_the_role_gets_the_declared_refusal() {
@@ -151,8 +160,7 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         let path = "/api/v1/people/not-a-uuid";
         json_request(Method::PATCH, path, Some("application/json"), body.into())
     };
-    // 17 bytes in base64url, as the cursor of a page of people.
-    let cursor = format!("cursor=AQ{}", "A".repeat(21));
+    let cursor = format!("cursor={}", good_cursor("/api/v1/people"));
     let twice = format!("{cursor}&{cursor}");
     let requests = || {
         let mut requests = vec![with_type(None), with_type(Some("text/plain"))];
@@ -188,6 +196,10 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
                 requests.push(api_request(Method::GET, &path, &[], None));
             }
         }
+        // The file has no pages, so it refuses also a cursor that the list can read.
+        let cursor = good_cursor("/api/v1/audit-entries");
+        let export = format!("/api/v1/audit-entries/export?cursor={cursor}");
+        requests.push(api_request(Method::GET, &export, &[], None));
         requests
     };
     for (number, request) in requests().into_iter().enumerate() {
@@ -203,7 +215,7 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
 /// A good cursor passes, so the sample with two of them is refused only because of the second one.
 #[tokio::test(start_paused = true)]
 async fn one_good_cursor_goes_on_to_the_database() {
-    let path = format!("/api/v1/people?cursor=AQ{}", "A".repeat(21));
+    let path = format!("/api/v1/people?cursor={}", good_cursor("/api/v1/people"));
     let request = api_request(Method::GET, &path, &[], None);
     assert_not_ready(read(call(as_admin, 1, request).await).await);
 }
@@ -223,6 +235,41 @@ async fn fixes_reads_the_role_change_that_the_contract_describes() {
     }
     assert_eq!(schema["required"], json!(["is_admin"]));
     assert_not_ready(read(call(as_admin, 1, change(body.to_string())).await).await);
+}
+
+/// Each parameter of the contract has a good value, so the request goes on to the database, which is away.
+#[tokio::test(start_paused = true)]
+async fn fixes_reads_each_query_parameter_that_the_contract_declares() {
+    let contract: Value = serde_yaml::from_str(openapi::FILE).unwrap();
+    let mut checked = 0;
+    for (path, item) in contract["paths"].as_object().unwrap() {
+        let parameters = item["get"]["parameters"].as_array();
+        for declared in parameters.into_iter().flatten() {
+            let shared = declared["$ref"].as_str();
+            let shared = shared.and_then(|address| contract.pointer(address.strip_prefix('#')?));
+            let parameter = shared.unwrap_or(declared);
+            let name = parameter["name"].as_str().unwrap();
+            assert_eq!(parameter["in"], "query", "{path} {name}");
+            let schema = &parameter["schema"];
+            let value = match (schema["type"].as_str(), schema["format"].as_str()) {
+                (Some("string"), Some("uuid")) => PERSON.to_owned(),
+                (Some("string"), Some("date-time")) => "2020-03-10T12:00:00Z".to_owned(),
+                (Some("string"), None) if name == "cursor" => good_cursor(path),
+                (Some("array"), None) => {
+                    assert_eq!(parameter["explode"], false, "{path} {name}");
+                    let actions = "#/components/schemas/AuditAction";
+                    assert_eq!(schema["items"]["$ref"], actions, "{path} {name}");
+                    openapi::audit_actions(openapi::FILE).unwrap().join(",")
+                }
+                _ => panic!("no value for {path} {name}"),
+            };
+            let request = api_request(Method::GET, &format!("{path}?{name}={value}"), &[], None);
+            let (status, body) = read(call(as_admin, 1, request).await).await;
+            assert_eq!(status, 503, "{path} {name}: {body}");
+            checked += 1;
+        }
+    }
+    assert!(checked >= 10, "{checked}");
 }
 
 /// The clock of this test jumps to the next limit when nothing else can happen.
@@ -254,6 +301,7 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
 }
 
 /// Each operation at the level debug: no client secret, no cookie and no person is in the log.
+// NOTE: the persons of the record come only from PostgreSQL, so only the `container_` tests can find them in the log.
 #[tokio::test(start_paused = true)]
 async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
     const COOKIE: &str = "a-session-secret-that-no-log-may-have";

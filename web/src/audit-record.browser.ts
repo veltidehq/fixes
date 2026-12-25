@@ -1,54 +1,51 @@
 import type { Page } from '@playwright/test';
-import { type Question, auditEntries, parties } from './built-audit-record';
+import {
+	GIVEN,
+	NOT_READABLE,
+	PATH,
+	TAKEN,
+	action,
+	alert,
+	asked,
+	changedBy,
+	entriesTitle,
+	entryRows,
+	expectSeen,
+	from,
+	nextPage,
+	oneTurn,
+	openPanel,
+	panel,
+	rows,
+	show,
+	to
+} from './audit-record-panel';
+import { auditEntries, manyEntries, parties } from './built-audit-record';
 import { type Answer, answers, expect, held, people, test } from './built-interface';
 import type { AuditEntry } from './lib/api/client';
 
-const PATH = '/settings/audit-record';
 const NOT_FOUND = 'This page does not exist.';
 const NO_ENTRIES = 'There are no entries yet.';
 const NO_MATCH = 'No entry matches this filter.';
-const NOT_READABLE = 'Fixes cannot read this filter.';
 const NO_ANSWER = 'Fixes did not get the entries.';
 /** The option of a person whose name the page does not know, because no entry in the answer has it. */
 const UNKNOWN_PERSON = 'The person in this address';
-const GIVEN = 'Role Admin given';
-const TAKEN = 'Role Admin taken';
 const FIRST_ADMIN = 'First Admin named';
 const LIME = 'rgb(200, 241, 105)';
 const { ada, grace, hedy } = parties;
+/** The three people as an entry names them. */
+const ADA = 'Ada Lovelace (ada@example.com)';
+const GRACE = 'Grace Hopper (grace@example.com)';
+const HEDY = 'Hedy Lamarr (No email address)';
 
 const shell = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const panels = (page: Page) =>
 	page.locator('section[aria-labelledby=list-title]').getByRole('link');
 const auditLink = (page: Page) => page.getByRole('link', { name: /^Audit record/ });
-const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title]');
-/** The entries with this name, which are list items or table rows. */
-const rows = (page: Page, name: string | RegExp) =>
-	panel(page).getByRole('listitem').or(panel(page).getByRole('row')).filter({ hasText: name });
-const entryRows = (page: Page) => rows(page, /Lovelace|Hopper|Lamarr|Person \d\d/);
-const changedBy = (page: Page) => panel(page).getByRole('combobox', { name: 'Changed by' });
 const chosenPerson = (page: Page) => changedBy(page).locator('option:checked');
-const action = (page: Page, name: string) =>
-	panel(page).getByRole('group', { name: 'Action' }).getByRole('checkbox', { name });
-const from = (page: Page) => panel(page).getByLabel('From', { exact: true });
-const to = (page: Page) => panel(page).getByLabel('To', { exact: true });
-const show = (page: Page) => panel(page).getByRole('button', { name: 'Show', exact: true });
-const entriesTitle = (page: Page) => panel(page).getByRole('heading', { name: 'Entries' });
 const clearFilter = (page: Page) => panel(page).getByRole('link', { name: 'Clear filter' });
-const alert = (page: Page) => panel(page).getByRole('alert');
 const loading = (page: Page) => panel(page).getByRole('status').filter({ hasText: 'Loading' });
 const tryAgain = (page: Page) => panel(page).getByRole('button', { name: /^Try again/ });
-
-/** A question as a test compares it: the actions in any order, and the times as moments. */
-const asked = ({ action, from, until, ...others }: Question) => ({
-	...others,
-	...(action === undefined ? {} : { action: action.split(',').sort() }),
-	...(from === undefined ? {} : { from: new Date(from).toISOString() }),
-	...(until === undefined ? {} : { until: new Date(until).toISOString() })
-});
-
-const oneTurn = (page: Page) =>
-	page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 /** Does the step, then waits for the answer about the session and for one turn of the page. */
 async function afterTheAnswer(page: Page, step: () => Promise<unknown>) {
@@ -58,25 +55,6 @@ async function afterTheAnswer(page: Page, step: () => Promise<unknown>) {
 	await oneTurn(page);
 }
 
-/** Opens the panel as an Admin and waits for the three entries of each test. */
-async function openPanel(page: Page) {
-	await page.goto(PATH);
-	await expect(entryRows(page)).toHaveCount(3);
-}
-
-/** 30 entries of November 2026, one each day at 12:00, so that a filter for them has a second page with 5. */
-const manyEntries: AuditEntry[] = Array.from({ length: 30 }, (_, index) => ({
-	id: `019b5000-0000-7000-9000-0000000000${String(index + 10)}`,
-	created_at: new Date(Date.UTC(2026, 10, index + 1, 12)).toISOString(),
-	action: 'role_given',
-	person: ada,
-	subject: {
-		id: `019b4f2c-0000-7000-8000-0000000000${String(index + 10)}`,
-		name: `Person ${String(index + 10)}`,
-		email: null
-	}
-}));
-
 test('the Admin opens the audit record: the filter, and each entry with who did what and when', async ({
 	page,
 	server
@@ -84,7 +62,7 @@ test('the Admin opens the audit record: the filter, and each entry with who did 
 	// One more person who did something, without an address.
 	const byHedy: AuditEntry = {
 		id: '019b5000-0000-7000-8000-000000000004',
-		created_at: '2026-12-21T07:00:00Z',
+		created_at: '2026-12-21T07:00:00.000000Z',
 		action: 'role_given',
 		person: hedy,
 		subject: ada
@@ -106,16 +84,18 @@ test('the Admin opens the audit record: the filter, and each entry with who did 
 	// The newest first, each with the action in words, whom it changed, and who did it with the address.
 	await expect(entriesTitle(page)).toBeVisible();
 	await expect(entryRows(page)).toHaveCount(4);
-	for (const [row, words] of [
-		[
-			0,
-			[TAKEN, 'Hedy Lamarr', 'Grace Hopper', 'grace@example.com', /24 Dec(ember)? 2026/, '09:12']
-		],
-		[1, [GIVEN, 'Grace Hopper', 'Ada Lovelace', 'ada@example.com', /23 Dec(ember)? 2026/, '14:30']],
-		[2, [FIRST_ADMIN, 'Ada Lovelace', 'ada@example.com', /22 Dec(ember)? 2026/, '08:05']],
-		[3, [GIVEN, 'Ada Lovelace', 'Hedy Lamarr', 'No email address', /21 Dec(ember)? 2026/, '07:00']]
+	for (const [number, action, subject, person, time] of [
+		[0, TAKEN, HEDY, GRACE, /^24 Dec(ember)? 2026.*09:12$/],
+		[1, GIVEN, GRACE, ADA, /^23 Dec(ember)? 2026.*14:30$/],
+		[2, FIRST_ADMIN, ADA, ADA, /^22 Dec(ember)? 2026.*08:05$/],
+		[3, GIVEN, ADA, HEDY, /^21 Dec(ember)? 2026.*07:00$/]
 	] as const) {
-		for (const word of words) await expect(entryRows(page).nth(row)).toContainText(word);
+		const row = entryRows(page).nth(number);
+		// By the role, so a text that is hidden from a screen reader does not count.
+		const lines = row.getByRole('paragraph');
+		await expect(lines).toHaveText([action, subject, `Changed by ${person}`]);
+		await expect(row.getByRole('time')).toHaveText(time);
+		for (const text of [...(await lines.all()), row.getByRole('time')]) await expectSeen(text);
 	}
 	await expect(entryRows(page).nth(0)).not.toContainText('Ada Lovelace');
 
@@ -176,9 +156,8 @@ test('a person without the role sees no Audit record on any page, and the page a
 	}
 	await afterTheAnswer(page, () => page.goto('/settings'));
 	await expect(panels(page)).toHaveText([/^Personal/]);
+	// NOTE: the proof is `refused`, because the fake server refuses a person without the role before it counts.
 	expect(server.refused).toBe(0);
-	expect(server.audit.listAsked).toHaveLength(2);
-	expect(server.audit.exportAsked).toEqual([]);
 });
 
 test('Show asks one time with all fields, and the filter is in the address for a reload and for Back', async ({
@@ -319,6 +298,7 @@ test('without entries the panel says so, and a filter that matches nothing has t
 	await expect(changedBy(page).locator('option')).toHaveCount(3);
 	await clearFilter(page).click();
 	await expect(entryRows(page)).toHaveCount(3);
+	await expect(entriesTitle(page)).toBeFocused();
 	await expect(from(page)).toHaveValue('');
 	const none = { from: '2027-01-01T00:00:00.000Z' };
 	expect(server.audit.listAsked.map(asked)).toEqual([{}, {}, none, {}]);
@@ -364,7 +344,6 @@ test('more than 25 entries are on pages that keep the filter, so Back works', as
 	server
 }) => {
 	server.audit.entries = [...Object.values(auditEntries), ...manyEntries];
-	const next = panel(page).getByRole('link', { name: 'Next page' });
 	const first = panel(page).getByRole('link', { name: 'First page' });
 	await page.goto(PATH);
 	// The three entries of December are newer.
@@ -376,12 +355,12 @@ test('more than 25 entries are on pages that keep the filter, so Back works', as
 	await expect(rows(page, /Person \d\d/)).toHaveCount(25);
 	await expect(first).toHaveCount(0);
 
-	await next.click();
+	await nextPage(page).click();
 	await expect(rows(page, /Person \d\d/)).toHaveCount(5);
 	// The reader stays at the entries, and does not start again at the top of Fixes.
 	await expect(entriesTitle(page)).toBeFocused();
 	await expect(rows(page, 'Person 10')).toBeVisible();
-	await expect(next).toHaveCount(0);
+	await expect(nextPage(page)).toHaveCount(0);
 	await expect(from(page)).toHaveValue('2026-11-01');
 	await expect(action(page, GIVEN)).toBeChecked();
 	const filter = {

@@ -39,7 +39,7 @@ export const text = {
 	settings: {
 		title: 'Settings',
 		summary: 'Your own settings are here.',
-		adminSummary: 'Who can use Fixes, and your own settings.',
+		adminSummary: 'Who can use Fixes, who changed what, and your own settings.',
 		personUnknown: 'Fixes does not know yet who you are, so it shows nothing here.'
 	},
 	access: {
@@ -129,7 +129,7 @@ export const text = {
 		entries: {
 			title: 'Entries',
 			detail:
-				'The newest first, 25 on a page. Days and times are in the time zone of this browser.',
+				'The newest first, 25 on a page. Days and times are in the time zone of this browser. In the exported file, times are in UTC.',
 			failed: 'Fixes did not get the entries.',
 			notReadable: 'Fixes cannot read this filter.',
 			none: 'There are no entries yet.',

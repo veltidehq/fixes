@@ -1,32 +1,23 @@
-import type { Page } from '@playwright/test';
-import { auditEntries } from './built-audit-record';
+import {
+	NOT_READABLE,
+	PATH,
+	TAKEN,
+	action,
+	alert,
+	entriesTitle,
+	entryRows,
+	exportButton,
+	from,
+	nextPage,
+	oneTurn,
+	openPanel,
+	panel,
+	ready,
+	show,
+	to
+} from './audit-record-panel';
+import { auditEntries, manyEntries } from './built-audit-record';
 import { answers, expect, held, people, test } from './built-interface';
-import type { AuditEntry } from './lib/api/client';
-
-const PATH = '/settings/audit-record';
-const NOT_READABLE = 'Fixes cannot read this filter.';
-
-const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title]');
-const entryRows = (page: Page) => panel(page).getByRole('listitem');
-const from = (page: Page) => panel(page).getByLabel('From', { exact: true });
-const to = (page: Page) => panel(page).getByLabel('To', { exact: true });
-const taken = (page: Page) => panel(page).getByRole('checkbox', { name: 'Role Admin taken' });
-const show = (page: Page) => panel(page).getByRole('button', { name: 'Show', exact: true });
-const exportButton = (page: Page) => panel(page).getByRole('button', { name: /^Export/ });
-const nextPage = (page: Page) => panel(page).getByRole('link', { name: 'Next page' });
-const oneTurn = (page: Page) =>
-	page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
-
-async function openPanel(page: Page) {
-	await page.goto(PATH);
-	await expect(entryRows(page)).toHaveCount(3);
-}
-
-/** 30 entries, so that the list has a second page with 5 rows. */
-const manyEntries: AuditEntry[] = Array.from({ length: 30 }, (_, index) => ({
-	...auditEntries.given,
-	id: `019b5000-0000-7000-9000-0000000000${String(index + 10)}`
-}));
 
 test('a day that is only half typed is no filter: Show and Export wait for the rest', async ({
 	page,
@@ -65,21 +56,29 @@ for (const query of ['from=yesterday', 'to=2026-02-30', 'person=ada', 'action=ro
 		server
 	}) => {
 		await page.goto(`${PATH}?${query}`);
-		await expect(panel(page).getByRole('alert')).toHaveText(NOT_READABLE);
+		await expect(alert(page)).toHaveText(NOT_READABLE);
 		await expect(entryRows(page)).toHaveCount(0);
 		// Show does not lose the value, because the list would then have too many entries.
 		await show(page).click();
 		await expect.poll(() => server.audit.listAsked).toHaveLength(2);
-		await expect(panel(page).getByRole('alert')).toHaveText(NOT_READABLE);
+		await expect(alert(page)).toHaveText(NOT_READABLE);
 		const [first, second] = server.audit.listAsked;
 		expect(Object.values(first ?? {})).toEqual([query.split('=')[1]]);
 		expect(second).toEqual(first);
 		// Another try cannot help, so Export does not ask for one.
 		await exportButton(page).click();
-		await expect(panel(page).getByRole('alert')).toHaveText([NOT_READABLE, NOT_READABLE]);
+		await expect(alert(page)).toHaveText([NOT_READABLE, NOT_READABLE]);
+		// The alert of the export goes away with Show, also when the address stays, and with a link.
+		const ofExport = panel(page).locator('form').getByRole('alert');
+		await expect(ofExport).toHaveCount(1);
+		await show(page).click();
+		await expect(ofExport).toHaveCount(0);
+		await exportButton(page).click();
+		await expect(alert(page)).toHaveText([NOT_READABLE, NOT_READABLE]);
 		await panel(page).getByRole('link', { name: 'Clear filter' }).click();
 		await expect(entryRows(page)).toHaveCount(3);
-		await expect(panel(page).getByRole('heading', { name: 'Entries' })).toBeFocused();
+		await expect(alert(page)).toHaveCount(0);
+		await expect(entriesTitle(page)).toBeFocused();
 	});
 }
 
@@ -111,7 +110,7 @@ test('an answer to an earlier filter does not replace the entries of the open on
 	await show(page).click();
 	await expect.poll(() => server.audit.listAsked).toHaveLength(2);
 	server.audit.listAnswer = undefined;
-	await taken(page).check();
+	await action(page, TAKEN).check();
 	await show(page).click();
 	await expect(entryRows(page)).toHaveCount(1);
 	const answered = page.waitForResponse('**/api/v1/audit-entries');
@@ -138,8 +137,11 @@ test('Export on a later page keeps the page, and Show opens the first one', asyn
 	expect(server.audit.listAsked).toHaveLength(2);
 	// The file has all pages.
 	expect(server.audit.exportAsked).toEqual([{}]);
+	await expect(ready(page)).toBeVisible();
 	await show(page).click();
 	await expect(entryRows(page)).toHaveCount(25);
+	// The sentence was about the export before this Show.
+	await expect(ready(page)).toHaveCount(0);
 	await expect(page).toHaveURL(PATH);
 });
 
@@ -150,7 +152,7 @@ test('a person who leaves the panel gets no file and starts no question for entr
 	const downloads: unknown[] = [];
 	page.on('download', (file) => downloads.push(file));
 	await openPanel(page);
-	await taken(page).check();
+	await action(page, TAKEN).check();
 	await show(page).click();
 	await expect(entryRows(page)).toHaveCount(1);
 	const file = held(server.audit.sendFile);
@@ -184,13 +186,12 @@ test('Export says a second equal failure again', async ({ page, server }) => {
 	server.audit.exportAnswer = answers.networkError;
 	await openPanel(page);
 	await exportButton(page).click();
-	const alert = panel(page).getByRole('alert');
-	await expect(alert).toBeVisible();
-	const announced = await alert.elementHandle();
+	await expect(alert(page)).toBeVisible();
+	const announced = await alert(page).elementHandle();
 	await page.keyboard.press('Enter');
 	// A screen reader says an alert again only when it is a new element.
 	await expect.poll(() => announced?.evaluate((element) => element.isConnected)).toBe(false);
-	await expect(alert).toBeVisible();
+	await expect(alert(page)).toBeVisible();
 	expect(server.audit.exportAsked).toHaveLength(2);
 });
 
@@ -212,7 +213,7 @@ test('entries without one field are not from Fixes', async ({ page, server }) =>
 	for (const json of pages) {
 		server.audit.listAnswer = (route) => route.fulfill({ json });
 		await page.goto(PATH);
-		await expect(panel(page).getByRole('alert'), JSON.stringify(json)).toBeVisible();
+		await expect(alert(page), JSON.stringify(json)).toBeVisible();
 		await expect(entryRows(page)).toHaveCount(0);
 	}
 });

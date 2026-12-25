@@ -96,7 +96,9 @@ test('the Admin sees each person with the role, and the sign-in settings without
 	await expect(title(page, 'Settings')).toBeVisible();
 	// Settings opens Personal, so that it asks for no data of people.
 	expect(server.peopleAsked).toEqual([]);
-	await expect(page.getByRole('main')).toContainText('Who can use Fixes, and your own settings.');
+	await expect(page.getByRole('main')).toContainText(
+		'Who can use Fixes, who changed what, and your own settings.'
+	);
 	await accessLink(page).click();
 	await expect(page).toHaveURL('/settings/access');
 	await expect(page).toHaveTitle('Access · Fixes');

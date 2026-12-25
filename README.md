@@ -78,12 +78,12 @@ In Settings, Audit record an Admin sees each change of a role: who made it, whom
 
 - **The filter** has the person who made the change, the action, and the first and the last day. Days and times are in the time zone of your browser.
 - **Export** saves the entries that match as `fixes-audit-record.csv`, with times in UTC. A file has at most 50,000 entries. If more match, there is no file: choose a shorter time.
-- **In the file,** a name or an address that starts with `=`, `+`, `-`, `@`, a tab or a return has a `'` before it, so that a spreadsheet does not run it as a formula.
+- **In the file,** a name or an address that starts with `=`, `+`, `-`, `@`, a tab or a return has a `'` before it, so that a spreadsheet does not run it as a formula. `person_id` and `subject_id` are values of `id` in `access.people`, which also has the subject of each person at the provider.
 
 The record has limits:
 
 - A change in the configuration of the install, or directly in the database, has no entry. This is also so for the commands at the end of this section. An Admin from before an upgrade to this version has no entry for that role.
-- The database refuses to change or delete an entry. But the owner of the database, which is also the database user of Fixes, can remove this protection first. Keep exported files in another place if you must prove that nobody did.
+- The database refuses to change or delete an entry. But the owner of the database, which is also the database user of Fixes, can go around this protection, and the table does not show it afterwards. Keep exported files in another place if you must prove that nobody did.
 - Entries keep names and email addresses, and they have no end date. Fixes cannot delete them, also when a person leaves.
 
 ### Let other people open Fixes

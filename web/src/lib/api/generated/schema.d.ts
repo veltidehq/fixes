@@ -495,7 +495,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. The first row has the names of the columns. */
+            /** @description The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. Each row ends with CRLF. The first row has the names of the columns: `id`, `created_at`, `action`, `person_id`, `person_name`, `person_email`, `subject_id`, `subject_name`, `subject_email`. The times are in UTC. Without an address, the cell is empty. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];

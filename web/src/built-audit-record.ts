@@ -70,6 +70,19 @@ export const auditEntries = {
 	}
 } satisfies Record<string, AuditEntry>;
 
+/** 30 entries of November 2026, one each day at 12:00, so that a filter for them has a second page with 5. */
+export const manyEntries: AuditEntry[] = Array.from({ length: 30 }, (_, index) => ({
+	id: `019b5000-0000-7000-9000-0000000000${String(index + 10)}`,
+	created_at: `2026-11-${String(index + 1).padStart(2, '0')}T12:00:00.000000Z`,
+	action: 'role_given',
+	person: ada,
+	subject: {
+		id: `019b4f2c-0000-7000-8000-0000000000${String(index + 10)}`,
+		name: `Person ${String(index + 10)}`,
+		email: null
+	}
+}));
+
 /** A cell of the file: always in quotes, and with `'` before a sign that starts a formula. */
 const cell = (text: string) =>
 	`"${/^[=+\-@\t\r]/.test(text) ? "'" : ''}${text.replaceAll('"', '""')}"`;

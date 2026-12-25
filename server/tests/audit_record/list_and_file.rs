@@ -25,6 +25,10 @@ const ACTIONS: [&str; 3] = ["role_given", "role_taken", "first_admin_named"];
 /// `FROM` is in the filter, and `UNTIL` is not.
 const FROM: &str = "2020-03-10T12:00:00.000000Z";
 const UNTIL: &str = "2020-03-20T12:00:00.000000Z";
+/// 25 entries are from this time on, as many as a page has.
+const FULL_PAGE_FROM: &str = "2020-03-09T12:00:00.000000Z";
+/// 26 entries are from this time on.
+const TWO_PAGES_FROM: &str = "2020-03-08T12:00:00.000000Z";
 /// The entry of the sign-in in the test is newer than each entry that the test adds.
 const NOW: &str = "9999";
 
@@ -222,6 +226,10 @@ fn file_of(rows: &[&Row], times: &[String]) -> String {
 async fn container_the_file_has_exactly_the_entries_that_match() -> TestResult {
     let install = install("audit_file", "ada@example.com").await?;
     let (mut ada, ada_id) = signed_in(&install, ADA).await?;
+    // An order by the bytes, because most databases ignore capitals, and then a mistake in the order of the names is hidden.
+    sqlx::query("ALTER TABLE access.audit_entries ALTER person_name TYPE text COLLATE \"C\"")
+        .execute(&install.fixes.database)
+        .await?;
     let own: Vec<String> = sqlx::query_scalar("SELECT id::text FROM access.audit_entries")
         .fetch_all(&install.fixes.database)
         .await?;
@@ -238,9 +246,15 @@ async fn container_the_file_has_exactly_the_entries_that_match() -> TestResult {
         email: Some("byron@example.com"),
         ..ada_now.clone()
     };
-    let grace = Party::new(1, "Grace Hopper", Some("grace@example.com"));
+    let grace_earlier = Party::new(1, "Grace Murray", Some("murray@example.com"));
+    // A small letter, which comes after each capital letter in an order by the bytes.
+    let grace = Party::new(1, "grace hopper", Some("grace@example.com"));
     let hedy = Party::new(2, "Hedy Lamarr", None);
-    let mut rows = earlier_entries(&[ada_earlier, grace.clone(), hedy.clone()]);
+    let mut rows = earlier_entries(&[ada_earlier, grace_earlier, hedy.clone()]);
+    // Only the newest entry has this name, and an earlier one has a larger ID.
+    let of_grace = rows.iter_mut().filter(|row| row.by.id == grace.id);
+    let newest = of_grace.max_by(|one, other| one.at.cmp(&other.at));
+    newest.ok_or("Grace has no entry")?.by = grace.clone();
     for row in &rows {
         add(&install, row).await?;
     }
@@ -301,6 +315,18 @@ async fn container_the_file_has_exactly_the_entries_that_match() -> TestResult {
             Box::new(|row: &Row| FROM <= row.at.as_str()),
             23,
         ),
+        // One full page, without a next one.
+        (
+            vec![("from", FULL_PAGE_FROM)],
+            Box::new(|row: &Row| FULL_PAGE_FROM <= row.at.as_str()),
+            25,
+        ),
+        // The second page has the filter too.
+        (
+            vec![("from", TWO_PAGES_FROM)],
+            Box::new(|row: &Row| TWO_PAGES_FROM <= row.at.as_str()),
+            26,
+        ),
         (
             vec![("until", UNTIL)],
             Box::new(|row: &Row| row.at.as_str() < UNTIL),
@@ -338,7 +364,7 @@ async fn container_the_file_has_exactly_the_entries_that_match() -> TestResult {
                 ("until", UNTIL),
             ],
             Box::new(|row: &Row| {
-                row.by == grace && row.action != "first_admin_named" && is_between(row)
+                row.by.id == grace.id && row.action != "first_admin_named" && is_between(row)
             }),
             2,
         ),

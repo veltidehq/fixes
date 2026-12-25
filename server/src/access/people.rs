@@ -282,6 +282,16 @@ mod tests {
         assert_eq!(error.to_string(), "server: the connection failed");
     }
 
+    #[tokio::test]
+    async fn a_missing_row_is_not_a_broken_connection() {
+        let missing = async { Err::<(), _>(sqlx::Error::RowNotFound) };
+        let error = in_time(missing).await.unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "server: a row that must exist is missing"
+        );
+    }
+
     #[test]
     fn only_a_verified_address_or_the_exact_subject_names_the_first_admin() {
         let (address, subject) = ("Ada@Example.com", "subject-of-ada");

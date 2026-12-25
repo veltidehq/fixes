@@ -1,6 +1,6 @@
 import { AxeBuilder } from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { auditEntries } from './built-audit-record';
+import { auditEntries, manyEntries } from './built-audit-record';
 import { answers, expect, people, signInSettings, test } from './built-interface';
 
 const paths = [
@@ -236,6 +236,21 @@ for (const theme of ['light', 'dark']) {
 			expect(await nameOfVisibleFocus(page)).toBe('Clear filter');
 			await expectNoFailure(page, 'refused filter');
 			await expectNoSideScroll(page, 'refused filter');
+
+			server.audit.listAnswer = undefined;
+			await page.goto('/settings/audit-record?from=2027-01-01');
+			await expect(main.getByText('No entry matches this filter.')).toBeVisible();
+			await expectNoFailure(page, 'no match');
+			await expectNoSideScroll(page, 'no match');
+
+			server.audit.entries = manyEntries;
+			server.audit.exportAnswer = undefined;
+			await page.goto('/settings/audit-record');
+			await expect(main.getByRole('link', { name: 'Next page' })).toBeVisible();
+			await main.getByRole('button', { name: 'Export' }).click();
+			await expect(main.getByText('The file is ready.')).toBeVisible();
+			await expectNoFailure(page, 'pages and a saved file');
+			await expectNoSideScroll(page, 'pages and a saved file');
 
 			server.audit.listAnswer = answers.silence;
 			await page.goto('/settings/audit-record');

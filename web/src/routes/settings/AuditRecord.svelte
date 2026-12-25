@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
@@ -48,6 +48,8 @@
 	let form: HTMLFormElement;
 
 	onMount(() => () => (isAlive = false));
+	// The words about an export are about the filter that the page had before.
+	afterNavigate(() => (news = failure = ''));
 
 	async function askForEntries() {
 		const answer = await listAuditEntries(questionOf(applied), cursor);

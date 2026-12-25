@@ -373,6 +373,7 @@ for (const { name, person, expected, refused } of [
 		await expect(page.getByText(expected)).toBeVisible();
 		await expect(panel(page)).toHaveCount(0);
 		// One question about the session, and no second one for the data.
+		// NOTE: without a session, only the first count proves it, because `refused` counts only a person without the role.
 		await oneTurn(page);
 		expect(server.sessionAsked).toBe(asked + 1);
 		expect(server.refused).toBe(refused);

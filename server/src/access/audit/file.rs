@@ -75,6 +75,30 @@ mod tests {
     }
 
     #[test]
+    fn each_cell_is_in_its_own_column() {
+        let entry = AuditEntry {
+            id: Uuid::from_u128(1),
+            created_at: "2020-03-10T12:00:00.000000Z".to_owned(),
+            action: "role_taken".to_owned(),
+            person: Party {
+                id: Uuid::from_u128(2),
+                ..party("Ada Lovelace", Some("ada@example.com"))
+            },
+            subject: Party {
+                id: Uuid::from_u128(3),
+                ..party("Grace Hopper", Some("grace@example.com"))
+            },
+        };
+        let row = concat!(
+            r#""00000000-0000-0000-0000-000000000001","2020-03-10T12:00:00.000000Z","role_taken","#,
+            r#""00000000-0000-0000-0000-000000000002","Ada Lovelace","ada@example.com","#,
+            r#""00000000-0000-0000-0000-000000000003","Grace Hopper","grace@example.com""#,
+            "\r\n"
+        );
+        assert_eq!(of(&[entry]), format!("{HEADER}{row}"));
+    }
+
+    #[test]
     fn a_cell_cannot_end_early_or_start_a_formula() {
         const ID: &str = "00000000-0000-0000-0000-000000000000";
         for (name, email, cells) in [

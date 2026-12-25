@@ -70,9 +70,9 @@ async fn container_a_silent_database_gives_no_entries_and_no_file() -> TestResul
         let start = Instant::now();
         let answer = ada.get(path).await?;
         assert_eq!(refusal(&answer), (503, "not_ready".to_owned()), "{path}");
-        assert!(start.elapsed() < Duration::from_secs(seconds), "{path}");
-        // PostgreSQL gave up too. If it did not, each new try would keep one more connection.
+        // PostgreSQL gave up in this time too. If it did not, each new try would keep one more connection.
         until_waiting(&install, |requests| requests == 0).await?;
+        assert!(start.elapsed() < Duration::from_secs(seconds), "{path}");
     }
     // A file can need more time than one page of the list: this one waits 3 s for the lock and then comes.
     let file = ada.get(EXPORT);
