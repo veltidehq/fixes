@@ -3,8 +3,8 @@
 	import { getSignInSettings, listPeople } from '#lib/api/client.js';
 	import { text } from '#lib/text.js';
 	import LoadedPart from './LoadedPart.svelte';
+	import PartLink from './PartLink.svelte';
 	import PeopleList from './PeopleList.svelte';
-	import PeoplePageLink from './PeoplePageLink.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
 
 	const { signIn, people, loading } = text.access;
@@ -56,6 +56,7 @@
 			title={people.title}
 			detail={people.detail}
 			failed={people.failed}
+			notReadable={people.noSuchPage}
 			rows={3}
 			ask={askForPeople}
 			bind:isLoading={arePeopleLoading}
@@ -65,7 +66,7 @@
 				<PeopleList {list} isFirstPage={cursor === null} onchange={(said) => (news = said)} />
 			{/snippet}
 			{#snippet invalid()}
-				<PeoplePageLink cursor={null} />
+				<PartLink path="settings/access" part="people" label={people.firstPage} />
 			{/snippet}
 		</LoadedPart>
 	{/key}

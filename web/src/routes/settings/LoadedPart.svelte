@@ -20,7 +20,9 @@
 		/** The band of the server then names the time of this data. */
 		givesTime?: boolean;
 		children: Snippet<[T]>;
-		/** Takes the place of Try again when Fixes cannot read the address of the page. */
+		/** The sentence when Fixes cannot read the address of the page. */
+		notReadable?: string;
+		/** Then takes the place of Try again. */
 		invalid?: Snippet;
 	}
 	let {
@@ -33,6 +35,7 @@
 		isLoading = $bindable(),
 		givesTime = false,
 		children,
+		notReadable = failed,
 		invalid
 	}: Props = $props();
 	const session = getSession();
@@ -89,7 +92,7 @@
 		<!-- A new element makes a screen reader say the sentence again after a try that failed. -->
 		{#key failures}
 			<p role="alert" class="min-w-0 flex-1 basis-60">
-				{isInvalid && invalid ? text.access.people.noSuchPage : failed}
+				{isInvalid && invalid ? notReadable : failed}
 			</p>
 		{/key}
 		{#if isInvalid && invalid}

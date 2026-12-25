@@ -131,6 +131,10 @@ async fn container_the_last_admin_stays_admin() -> TestResult {
     let own = change_role(&mut ada, &ada_id, false).await?;
     assert_eq!(refusal(&own), last_admin(), "the only Admin of all");
     assert_eq!(people_rows(&install).await?, before);
+    // The rule is only for a role that goes away, so this Admin can still name another one.
+    let given = change_role(&mut ada, &grace_id, true).await?;
+    assert_eq!(given.status, 200, "{given:?}");
+    assert_eq!(install.fixes.number(ADMINS).await?, 2);
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
 }
 

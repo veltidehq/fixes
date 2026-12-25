@@ -6,7 +6,7 @@
 	import { text } from '#lib/text.js';
 
 	interface Props {
-		panel: 'access' | 'personal';
+		panel: 'access' | 'auditRecord' | 'personal';
 		/** False at the address of Settings itself, which opens a panel only in a wide window. */
 		isDetailAddress: boolean;
 		children: Snippet;
@@ -30,6 +30,12 @@
 				title={text.access.title}
 				secondLine={text.access.summary}
 				isSelected={panel === 'access'}
+			/>
+			<ListRow
+				path="settings/audit-record"
+				title={text.auditRecord.title}
+				secondLine={text.auditRecord.summary}
+				isSelected={panel === 'auditRecord'}
 			/>
 		{/if}
 		<ListRow

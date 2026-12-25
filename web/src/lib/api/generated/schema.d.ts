@@ -101,6 +101,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audit-entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who changed what
+         * @description At most 25 on each page, the newest first. An unknown parameter, a repeated one, or one without a value is refused.
+         */
+        get: operations["listAuditEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audit-entries/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The entries that match, as a file
+         * @description Has all entries that match, the newest first, or there is no file. The filter is the one of the list, without pages. Each cell is in quotes. A cell that a spreadsheet can read as a formula starts with `'`.
+         */
+        get: operations["exportAuditEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -130,6 +170,36 @@ export interface components {
             /** @description The email address or the subject of the person who becomes Admin while Fixes has none. */
             first_admin: string;
         };
+        /** @enum {string} */
+        AuditAction: "first_admin_named" | "role_given" | "role_taken";
+        /** @description A person as an audit entry keeps it. A later change of the name or the address does not change it. */
+        Party: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            email: string | null;
+        };
+        AuditEntry: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date-time
+             * @description In UTC, with 6 digits after the second.
+             */
+            created_at: string;
+            action: components["schemas"]["AuditAction"];
+            /** @description Who did it. */
+            person: components["schemas"]["Party"];
+            /** @description Whom it changed. */
+            subject: components["schemas"]["Party"];
+        };
+        AuditPage: {
+            audit_entries: components["schemas"]["AuditEntry"][];
+            /** @description Each person who made a change, with the name and the address of the newest entry, in the order of the names. They do not depend on the filter. */
+            people: components["schemas"]["Party"][];
+            /** @description The `cursor` of the next page. `null` on the last page. */
+            next_cursor: string | null;
+        };
         Error: {
             error: {
                 /** @description Also `not_found` and `method_not_allowed`, for an address or a method that does not exist. */
@@ -142,8 +212,17 @@ export interface components {
         };
     };
     responses: {
-        /** @description `invalid_request`: Fixes cannot read the cursor or the body. */
+        /** @description `invalid_request`: Fixes cannot read a parameter or the body. */
         InvalidRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `too_many_entries`: more than 50,000 entries match, so there is no file. `invalid_request`: Fixes cannot read a parameter. */
+        TooManyEntries: {
             headers: {
                 [name: string]: unknown;
             };
@@ -206,7 +285,16 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description Only the entries of changes that this person made. */
+        AuditPerson: string;
+        /** @description Only the entries with one of these actions, with commas between them. */
+        AuditActions: components["schemas"]["AuditAction"][];
+        /** @description Only the entries from this time on. RFC 3339 with an offset. */
+        AuditFrom: string;
+        /** @description Only the entries before this time. RFC 3339 with an offset. */
+        AuditUntil: string;
+    };
     requestBodies: never;
     headers: {
         /** @description Always `no-store`. */
@@ -348,6 +436,78 @@ export interface operations {
                     "application/json": components["schemas"]["SignInSettings"];
                 };
             };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listAuditEntries: {
+        parameters: {
+            query?: {
+                /** @description Only the entries of changes that this person made. */
+                person_id?: components["parameters"]["AuditPerson"];
+                /** @description Only the entries with one of these actions, with commas between them. */
+                action?: components["parameters"]["AuditActions"];
+                /** @description Only the entries from this time on. RFC 3339 with an offset. */
+                from?: components["parameters"]["AuditFrom"];
+                /** @description Only the entries before this time. RFC 3339 with an offset. */
+                until?: components["parameters"]["AuditUntil"];
+                /** @description The `next_cursor` of the page before. Without it, the answer is the first page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the entries that match. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditPage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    exportAuditEntries: {
+        parameters: {
+            query?: {
+                /** @description Only the entries of changes that this person made. */
+                person_id?: components["parameters"]["AuditPerson"];
+                /** @description Only the entries with one of these actions, with commas between them. */
+                action?: components["parameters"]["AuditActions"];
+                /** @description Only the entries from this time on. RFC 3339 with an offset. */
+                from?: components["parameters"]["AuditFrom"];
+                /** @description Only the entries before this time. RFC 3339 with an offset. */
+                until?: components["parameters"]["AuditUntil"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. The first row has the names of the columns. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /** @description An attachment with the name of the file. */
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            400: components["responses"]["TooManyEntries"];
             401: components["responses"]["SignedOut"];
             403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];

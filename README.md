@@ -12,7 +12,7 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what.
 
 ## Start Fixes
 
@@ -71,6 +71,20 @@ The person signs in one time. Then an Admin opens Settings, Access and uses Make
 - An Admin can do everything in Fixes. Names and email addresses come from your identity provider, and Fixes does not prove them. Check them before you confirm.
 - One Admin who can sign in must stay, so Fixes refuses to remove the last one. An Admin of an earlier provider does not count here.
 - Have two Admins. Then you do not need the database when one of them leaves.
+
+### See who changed what
+
+In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
+
+- **The filter** has the person who made the change, the action, and the first and the last day. Days and times are in the time zone of your browser.
+- **Export** saves the entries that match as `fixes-audit-record.csv`, with times in UTC. A file has at most 50,000 entries. If more match, there is no file: choose a shorter time.
+- **In the file,** a name or an address that starts with `=`, `+`, `-`, `@`, a tab or a return has a `'` before it, so that a spreadsheet does not run it as a formula.
+
+The record has limits:
+
+- A change in the configuration of the install, or directly in the database, has no entry. This is also so for the commands at the end of this section. An Admin from before an upgrade to this version has no entry for that role.
+- The database refuses to change or delete an entry. But the owner of the database, which is also the database user of Fixes, can remove this protection first. Keep exported files in another place if you must prove that nobody did.
+- Entries keep names and email addresses, and they have no end date. Fixes cannot delete them, also when a person leaves.
 
 ### Let other people open Fixes
 

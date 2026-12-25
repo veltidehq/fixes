@@ -13,6 +13,8 @@ mod sign_in;
 mod identity_provider;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub use tests::{Log, log_everything};
 
 use std::fmt;
 use std::sync::Arc;
@@ -50,6 +52,8 @@ pub enum Error {
     /// The role is gone since the check before the operation.
     Forbidden,
     InvalidRequest,
+    /// The file would not have all entries that match.
+    TooManyEntries,
     NotFound,
     /// Afterwards no Admin could sign in.
     LastAdmin,
@@ -78,6 +82,7 @@ impl Error {
             | Self::SignedOut
             | Self::Forbidden
             | Self::InvalidRequest
+            | Self::TooManyEntries
             | Self::NotFound
             | Self::LastAdmin => ("server", "unexpected"),
         }
@@ -93,6 +98,7 @@ impl fmt::Display for Error {
             Self::SignedOut => formatter.write_str("no valid session"),
             Self::Forbidden => formatter.write_str("the role does not permit this"),
             Self::InvalidRequest => formatter.write_str("the request is not readable"),
+            Self::TooManyEntries => formatter.write_str("too many entries for one file"),
             Self::NotFound => formatter.write_str("no such person"),
             Self::LastAdmin => formatter.write_str("no other Admin can sign in"),
             other => {
@@ -128,6 +134,11 @@ impl IntoResponse for Error {
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "Fixes cannot read this request.",
+            ),
+            Self::TooManyEntries => (
+                StatusCode::BAD_REQUEST,
+                "too_many_entries",
+                "More than 50,000 entries match.",
             ),
             Self::NotFound => (
                 StatusCode::NOT_FOUND,
@@ -196,6 +207,7 @@ pub fn api_routes() -> Router<Access> {
         .route("/people/me", get(me))
         .route("/sign-in-settings", get(sign_in_settings))
         .route("/sessions/current", delete(sign_out))
+        .merge(audit::routes())
 }
 
 /// Lets only a request with a valid session pass, and reads the person and the role again each time.
@@ -302,11 +314,13 @@ pub fn answer_examples() -> Vec<(&'static str, serde_json::Value)> {
         redirect_url: "https://fixes.example/sign-in/callback".to_owned(),
         first_admin: "ada@example.com".to_owned(),
     };
-    vec![
+    let mut examples = vec![
         ("Person", json!(person(None))),
         ("Person", json!(person(Some("ada@example.com")))),
         ("PeoplePage", json!(page(None))),
         ("PeoplePage", json!(page(Some("a-cursor")))),
         ("SignInSettings", json!(settings)),
-    ]
+    ];
+    examples.extend(audit::answer_examples());
+    examples
 }

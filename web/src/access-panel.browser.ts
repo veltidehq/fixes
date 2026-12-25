@@ -65,6 +65,7 @@ test('the confirmation names the person, the address and the effect', async ({ p
 		await expect(button(page, `Confirm (${name})`)).toHaveAccessibleDescription(sentence);
 	}
 	await expectNoLimeButton(page, 6);
+	await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(0);
 	// The own row has the action, because an Admin of an earlier provider is in the list too.
 	server.changeAnswer = answers.lastAdmin;
 	await button(page, `Confirm (${ADA})`).click();
@@ -114,6 +115,22 @@ test('an answer about an earlier change does not take the focus from another row
 	await expect(button(page, `Remove Admin (${GRACE})`)).toBeVisible();
 	await oneTurn(page);
 	await expect(other).toBeFocused();
+});
+
+test('an answer about a change does not take the focus from a link', async ({ page, server }) => {
+	const change = held((route) =>
+		route.fulfill({ json: { ...people.withoutRole, is_admin: true } })
+	);
+	server.changeAnswer = change.answer;
+	await page.goto('/settings/access');
+	await button(page, `Make Admin (${GRACE})`).click();
+	await page.keyboard.press('Enter');
+	const problems = page.getByRole('link', { name: 'Problems' });
+	await problems.focus();
+	change.release();
+	await expect(button(page, `Remove Admin (${GRACE})`)).toBeVisible();
+	await oneTurn(page);
+	await expect(problems).toBeFocused();
 });
 
 test('a question that closes because of another change gives the focus to that row', async ({
@@ -335,9 +352,14 @@ test('an answer about the session from before the own change does not bring Acce
 	await expect(page.getByRole('link', { name: /^Access/ })).toHaveCount(0);
 });
 
-for (const { name, person, expected } of [
-	{ name: 'role', person: people.withoutRole, expected: 'This page does not exist.' },
-	{ name: 'session', person: undefined, expected: 'Your session ended.' }
+for (const { name, person, expected, refused } of [
+	{
+		name: 'role',
+		person: people.withoutRole,
+		expected: 'This page does not exist.',
+		refused: 1
+	},
+	{ name: 'session', person: undefined, expected: 'Your session ended.', refused: 0 }
 ]) {
 	test(`Try again without the ${name} closes the panel`, async ({ page, server }) => {
 		server.peopleAnswer = answers.databaseDown;
@@ -346,9 +368,14 @@ for (const { name, person, expected } of [
 		await expectSettings(page);
 		server.peopleAnswer = undefined;
 		server.person = person;
+		const asked = server.sessionAsked;
 		await button(page, 'Try again').click();
 		await expect(page.getByText(expected)).toBeVisible();
 		await expect(panel(page)).toHaveCount(0);
+		// One question about the session, and no second one for the data.
+		await oneTurn(page);
+		expect(server.sessionAsked).toBe(asked + 1);
+		expect(server.refused).toBe(refused);
 	});
 }
 

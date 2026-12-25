@@ -73,12 +73,12 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
         assert_eq!(refusal(&answer), (401, "signed_out".to_owned()), "{path}");
     }
 
-    // The file is whole, so it has no pages: also a cursor of the list is refused there.
+    // All 30 have the same time, so only the ID says which entries are on the second page.
     let ids = (0..30).map(|number| format!("019b0000-0000-7000-9000-0000000000{number:02x}"));
     for id in ids {
         let added = sqlx::query(
-            "INSERT INTO access.audit_entries (id, action, person_id, person_name, subject_id, subject_name)
-             VALUES ($1::uuid, 'role_given', $2::uuid, 'Ada Lovelace', $2::uuid, 'Ada Lovelace')",
+            "INSERT INTO access.audit_entries (id, created_at, action, person_id, person_name, subject_id, subject_name)
+             VALUES ($1::uuid, '2020-03-10T12:00:00Z', 'role_given', $2::uuid, 'Ada Lovelace', $2::uuid, 'Ada Lovelace')",
         );
         let added = added.bind(id).bind(&ada_id);
         assert_eq!(
@@ -94,6 +94,7 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
     let second = ada.get(&address(ENTRIES, &[("cursor", cursor)])).await?;
     assert_eq!(second.status, 200, "{second:?}");
     assert_eq!(entries_of(&second.json()?).len(), 6);
+    // The file is whole, so it has no pages: also a cursor of the list is refused there.
     let file = ada.get(&address(EXPORT, &[("cursor", cursor)])).await?;
     assert_eq!(refusal(&file), refused);
     let half: String = cursor.chars().take(cursor.len() / 2).collect();

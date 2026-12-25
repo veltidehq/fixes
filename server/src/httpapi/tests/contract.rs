@@ -184,6 +184,9 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
     let mut actions = openapi::audit_actions(openapi::FILE).unwrap();
     actions.sort_unstable();
     assert_eq!(actions, ["first_admin_named", "role_given", "role_taken"]);
+    let mut of_the_server = access::audit::Action::ALL.map(access::audit::Action::name);
+    of_the_server.sort_unstable();
+    assert_eq!(of_the_server[..], actions, "`Action`, then `AuditAction`");
     let operations = operations();
     let audit = |method: &str, path: &str| {
         let is_same = |one: &&openapi::Operation| (&*one.method, &*one.path) == (method, path);
@@ -257,6 +260,8 @@ async fn the_contract_names_each_refusal_after_the_role_check() {
     };
     let list = ("GET", "/api/v1/people");
     let change = ("PATCH", "/api/v1/people/{person_id}");
+    let entries = ("GET", "/api/v1/audit-entries");
+    let export = ("GET", "/api/v1/audit-entries/export");
     for (operation, error, expected) in [
         (
             list,
@@ -267,6 +272,21 @@ async fn the_contract_names_each_refusal_after_the_role_check() {
             change,
             access::Error::InvalidRequest,
             (400, "invalid_request"),
+        ),
+        (
+            entries,
+            access::Error::InvalidRequest,
+            (400, "invalid_request"),
+        ),
+        (
+            export,
+            access::Error::InvalidRequest,
+            (400, "invalid_request"),
+        ),
+        (
+            export,
+            access::Error::TooManyEntries,
+            (400, "too_many_entries"),
         ),
         (change, access::Error::Forbidden, (403, "forbidden")),
         (change, access::Error::NotFound, (404, "not_found")),

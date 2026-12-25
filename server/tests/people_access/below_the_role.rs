@@ -39,6 +39,7 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
     let own = install.fixes.url.clone();
     let before = people_rows(&install).await?;
 
+    // Each call, and what it gives to an Admin.
     let mut calls = Vec::new();
     for (operation, (status, code)) in &with_a_role {
         let method = operation.method.as_str();
@@ -46,16 +47,24 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         assert!(!path.contains('{'), "this test has no value for {path}");
         let earlier = calls.len();
         if method == "GET" {
-            calls.push((operation, path.clone(), None));
+            calls.push((operation, path.clone(), None, None));
             let head = grace.send("HEAD", &path, None).await?;
             assert_eq!((head.status, &*head.body), (*status, ""), "HEAD {path}");
         } else {
             // A person below the role learns nothing about the input or the people.
             let of_nobody = operation.path.replace("{person_id}", &nobody);
-            calls.push((operation, of_nobody, GOOD));
-            calls.extend([BROKEN, GOOD].map(|content| (operation, path.clone(), content)));
+            calls.extend([
+                (operation, of_nobody, GOOD, Some((404, "not_found"))),
+                (
+                    operation,
+                    path.clone(),
+                    BROKEN,
+                    Some((400, "invalid_request")),
+                ),
+                (operation, path.clone(), GOOD, None),
+            ]);
         }
-        for (_, path, content) in &calls[earlier..] {
+        for (_, path, content, _) in &calls[earlier..] {
             let answer = grace.send_body(method, path, Some(&own), *content).await?;
             let expected = (*status, (*code).to_owned());
             assert_eq!(refusal(&answer), expected, "{method} {path} {content:?}");
@@ -65,21 +74,16 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
     assert_eq!(install.fixes.number(SESSIONS).await?, 2);
 
     // The same calls of an Admin pass the role check, so the role was the cause of each refusal.
-    for (operation, path, content) in &calls {
+    for (operation, path, content, refused) in &calls {
         let method = &operation.method;
         let answer = ada.send_body(method, path, Some(&own), *content).await?;
-        let is_refused_for_the_role = [401, 403].contains(&answer.status);
-        assert!(!is_refused_for_the_role, "{method} {path} {answer:?}");
-        if answer.status != 200 {
-            let (status, code) = refusal(&answer);
-            assert!(operation.declares(status, &code), "{method} {path} {code}");
+        if let Some((status, code)) = refused {
+            let expected = (*status, (*code).to_owned());
+            assert_eq!(refusal(&answer), expected, "{method} {path} {content:?}");
+            assert!(operation.declares(*status, code), "{method} {path} {code}");
+        } else {
+            assert_eq!(answer.status, 200, "{method} {path} {answer:?}");
         }
-    }
-    let good_calls = calls.iter().filter(|call| !call.1.contains(&nobody));
-    for (operation, path, _) in good_calls.filter(|call| call.2 != BROKEN) {
-        let method = &operation.method;
-        let answer = ada.send_body(method, path, Some(&own), GOOD).await?;
-        assert_eq!(answer.status, 200, "{method} {path} {answer:?}");
     }
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
 }

@@ -103,20 +103,28 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
         assert_eq!(*seen, types(schema), "{place}");
     }
 
-    let mut answers = 0;
+    let (mut answers, mut files) = (0, 0);
     for (path, item) in contract["paths"].as_object().unwrap() {
         for (method, operation) in item.as_object().unwrap() {
             let Some(answer) = operation["responses"].get("200") else {
                 continue;
             };
-            let schema = &answer["content"]["application/json"]["schema"]["$ref"];
+            let content = answer["content"].as_object().unwrap();
+            assert_eq!(content.len(), 1, "{method} {path} has one kind of answer");
+            // A file is one text without fields. The tests of `access::audit::file` have its rows.
+            if let Some(file) = content.get("text/csv") {
+                assert_eq!(file["schema"], json!({"type": "string"}), "{path}");
+                files += 1;
+                continue;
+            }
+            let schema = &content["application/json"]["schema"]["$ref"];
             let is_an_example = |(name, _): &(&str, Value)| schema_of(name)["$ref"] == *schema;
             let has_example = examples.iter().any(is_an_example);
             assert!(has_example, "{method} {path} has no example of {schema}");
             answers += 1;
         }
     }
-    assert_eq!(answers, 4);
+    assert_eq!((answers, files), (5, 1));
 }
 
 #[test]
@@ -165,6 +173,7 @@ async fn each_refusal_has_the_fields_of_the_error_schema() {
         access::Error::SignedOut,
         access::Error::Forbidden,
         access::Error::InvalidRequest,
+        access::Error::TooManyEntries,
         access::Error::NotFound,
         access::Error::LastAdmin,
         access::Error::Database("a cause for the log".to_owned()),

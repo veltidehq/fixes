@@ -7,6 +7,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Error;
+use super::audit::{self, Action};
 use super::people::{Person, begin, in_time, lock_people};
 
 const PAGE_SIZE: usize = 25;
@@ -145,6 +146,12 @@ async fn change_in(
     .bind(change.is_admin)
     .fetch_one(&mut **transaction)
     .await?;
+    let action = if change.is_admin {
+        Action::RoleGiven
+    } else {
+        Action::RoleTaken
+    };
+    audit::record(transaction, action, change.by, person.id).await?;
     Ok(Ok(changed))
 }
 

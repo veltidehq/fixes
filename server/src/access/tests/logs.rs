@@ -4,7 +4,7 @@ use super::*;
 use crate::access::{api_routes, require_session};
 
 /// Reads each log line of this test, also the ones of the libraries.
-fn log_everything(log: &Log) -> tracing::subscriber::DefaultGuard {
+pub fn log_everything(log: &Log) -> tracing::subscriber::DefaultGuard {
     let subscriber = tracing_subscriber::fmt()
         .with_writer(log.clone())
         .with_max_level(tracing::Level::DEBUG)
@@ -20,7 +20,7 @@ async fn a_token_answer_with_an_error_stays_out_of_the_log() -> TestResult {
     let _guard = log_everything(&log);
     let not_json = format!("access_token={TOKEN}");
     let unknown_code = json!({"error": TOKEN, "error_description": TOKEN}).to_string();
-    for (status, content_type, body, cause) in [
+    for (row, (status, content_type, body, cause)) in [
         (
             StatusCode::OK,
             "application/json",
@@ -45,7 +45,10 @@ async fn a_token_answer_with_an_error_stays_out_of_the_log() -> TestResult {
             &unknown_code,
             "other",
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let peer = odd_peer(json!({}), (status, content_type, body.clone())).await?;
         let routes = routes(&peer.issuer)?;
         let (address, cookie) = begin(&routes).await?;
@@ -55,9 +58,16 @@ async fn a_token_answer_with_an_error_stays_out_of_the_log() -> TestResult {
         assert_failed(&answer, "provider", PAGE)?;
         assert_eq!(peer.forms.lock().unwrap().len(), 1);
         let text = log.text();
-        let last = text.lines().rfind(|line| line.contains("cause="));
-        let last = last.unwrap_or_default();
-        assert!(last.contains(cause), "{cause}: {last}");
+        let causes: Vec<_> = text
+            .lines()
+            .filter(|line| line.contains("cause="))
+            .collect();
+        assert_eq!(
+            causes.len(),
+            row + 1,
+            "each answer writes one cause: {causes:?}"
+        );
+        assert!(causes[row].contains(cause), "{cause}: {causes:?}");
     }
     let log = log.text();
     assert!(!log.contains(TOKEN), "{log}");

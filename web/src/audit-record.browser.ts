@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
-import { type AuditEntry, type Question, auditEntries, parties } from './built-audit-record';
+import { type Question, auditEntries, parties } from './built-audit-record';
 import { type Answer, answers, expect, held, people, test } from './built-interface';
+import type { AuditEntry } from './lib/api/client';
 
 const PATH = '/settings/audit-record';
 const NOT_FOUND = 'This page does not exist.';
@@ -169,6 +170,7 @@ test('a person without the role sees no Audit record on any page, and the page a
 		await afterTheAnswer(page, () => page.goto(path));
 		await expect(shell(page)).toBeVisible();
 		await expect(auditLink(page), path).toHaveCount(0);
+		await expect(page.getByRole('main'), path).not.toContainText('Audit record');
 		const notFound = page.getByRole('heading', { name: NOT_FOUND });
 		await expect(notFound, path).toHaveCount(ofThePanel.includes(path) ? 1 : 0);
 	}

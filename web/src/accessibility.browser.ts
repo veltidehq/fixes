@@ -178,6 +178,8 @@ for (const theme of ['light', 'dark']) {
 			await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
 			await expectNoFailure(page, 'loading');
 			await expectNoSideScroll(page, 'loading');
+			// After 5 s the page shows an alert, and then the checks above would be about that state.
+			await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
 		});
 	}
 }
@@ -240,6 +242,8 @@ for (const theme of ['light', 'dark']) {
 			await expect(main.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
 			await expectNoFailure(page, 'loading');
 			await expectNoSideScroll(page, 'loading');
+			// After 5 s the page shows an alert, and then the checks above would be about that state.
+			await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
 		});
 	}
 }

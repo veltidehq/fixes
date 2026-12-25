@@ -2,7 +2,7 @@
 	import { untrack } from 'svelte';
 	import type { PeoplePage, Person } from '#lib/api/client.js';
 	import { text } from '#lib/text.js';
-	import PeoplePageLink from './PeoplePageLink.svelte';
+	import PartLink from './PartLink.svelte';
 	import PersonRow from './PersonRow.svelte';
 
 	interface Props {
@@ -16,6 +16,9 @@
 	let people = $state.raw(untrack(() => list.people));
 	// Admins come first, so the first page shows whether there is a second one. The server decides.
 	const hasOneAdmin = $derived(isFirstPage && people.filter((one) => one.is_admin).length === 1);
+
+	const { pages, firstPage, nextPage } = text.access.people;
+	const link = { path: 'settings/access', part: 'people' } as const;
 
 	function show(changed: Person) {
 		people = people.map((one) => (one.id === changed.id ? changed : one));
@@ -31,12 +34,16 @@
 	{/each}
 </ul>
 {#if !isFirstPage || list.next_cursor !== null}
-	<nav aria-label={text.access.people.pages} class="mt-5 flex flex-wrap gap-x-6 gap-y-3">
+	<nav aria-label={pages} class="mt-5 flex flex-wrap gap-x-6 gap-y-3">
 		{#if !isFirstPage}
-			<PeoplePageLink cursor={null} />
+			<PartLink {...link} label={firstPage} />
 		{/if}
 		{#if list.next_cursor !== null}
-			<PeoplePageLink cursor={list.next_cursor} />
+			<PartLink
+				{...link}
+				query={String(new URLSearchParams({ cursor: list.next_cursor }))}
+				label={nextPage}
+			/>
 		{/if}
 	</nav>
 {/if}

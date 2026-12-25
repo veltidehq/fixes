@@ -37,12 +37,14 @@ const ADMIN: LowestRole = LowestRole::Admin {
 
 /// Each operation of `api/openapi.yaml` with the same role. A test compares the two.
 /// NOTE: an operation without a row here is closed to everybody.
-pub static RULES: [Rule; 5] = [
+pub static RULES: [Rule; 7] = [
     rule(Method::GET, "/api/v1/people", ADMIN),
     rule(Method::PATCH, "/api/v1/people/{person_id}", ADMIN),
     rule(Method::GET, "/api/v1/people/me", LowestRole::None),
     rule(Method::DELETE, "/api/v1/sessions/current", LowestRole::None),
     rule(Method::GET, "/api/v1/sign-in-settings", ADMIN),
+    rule(Method::GET, "/api/v1/audit-entries", ADMIN),
+    rule(Method::GET, "/api/v1/audit-entries/export", ADMIN),
 ];
 
 /// Lets a request pass only when `rules` permits it to the person of the session.

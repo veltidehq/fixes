@@ -11,12 +11,13 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::Error;
+use super::audit::{self, Action};
 use super::provider::Identity;
 
 // The web interface waits 5 s for an answer, and a request asks two times: for the session, then for its own data.
-const ANSWER_LIMIT: Duration = Duration::from_secs(2);
+pub const ANSWER_LIMIT: Duration = Duration::from_secs(2);
 // NOTE: PostgreSQL waits on for a lock after Fixes gave up, and that keeps a connection. So this limit ends first.
-const LOCK_LIMIT: Duration = Duration::from_millis(1500);
+pub const LOCK_LIMIT: Duration = Duration::from_millis(1500);
 const _: () = assert!(LOCK_LIMIT.as_millis() < ANSWER_LIMIT.as_millis());
 
 /// A person as the API shows it.
@@ -117,13 +118,16 @@ async fn save(
     .fetch_one(&mut *transaction)
     .await?;
     if is_named {
-        sqlx::query(
+        let given = sqlx::query(
             "UPDATE access.people SET is_admin = true
              WHERE id = $1 AND NOT EXISTS (SELECT FROM access.people WHERE is_admin)",
         )
         .bind(person)
         .execute(&mut *transaction)
         .await?;
+        if given.rows_affected() == 1 {
+            audit::record(&mut transaction, Action::FirstAdminNamed, person, person).await?;
+        }
     }
     sqlx::query("DELETE FROM access.sessions WHERE expires_at <= now()")
         .execute(&mut *transaction)
@@ -181,14 +185,24 @@ pub async fn end_session(pool: &PgPool, session: &Session) -> Result<(), Error> 
     Ok(())
 }
 
-/// Keeps the SQLSTATE and not the text of an error, because that text can have data of a person.
 pub async fn in_time<T>(answer: impl Future<Output = Result<T, sqlx::Error>>) -> Result<T, Error> {
-    match timeout(ANSWER_LIMIT, answer).await {
+    within(ANSWER_LIMIT, answer).await
+}
+
+/// Keeps the SQLSTATE and not the text of an error, because that text can have data of a person.
+pub async fn within<T>(
+    limit: Duration,
+    answer: impl Future<Output = Result<T, sqlx::Error>>,
+) -> Result<T, Error> {
+    match timeout(limit, answer).await {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(sqlx::Error::Database(error))) => {
             let state = error.code().unwrap_or_default();
             Err(Error::Database(format!("SQLSTATE {state}")))
         }
+        Ok(Err(sqlx::Error::RowNotFound)) => Err(Error::Database(
+            "a row that must exist is missing".to_owned(),
+        )),
         Ok(Err(_)) => Err(Error::Database("the connection failed".to_owned())),
         Err(_) => Err(Error::Database("no answer in time".to_owned())),
     }

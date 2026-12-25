@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { type Answer, answers, expect, people, signInSettings, test } from './built-interface';
 import type { PeoplePage } from './lib/api/client';
 
@@ -48,8 +48,13 @@ const cancel = (page: Page, name: string) =>
 const setting = (page: Page, name: keyof typeof signInSettings) =>
 	panel(page).getByText(signInSettings[name], { exact: true });
 const tryAgain = (page: Page) => panel(page).getByRole('button', { name: 'Try again' });
+/** A paragraph, so a text that is hidden from a screen reader does not count. */
 const adminInWords = (page: Page, name: string) =>
-	rows(page, name).getByText('Admin', { exact: true });
+	rows(page, name)
+		.getByRole('paragraph')
+		.filter({ hasText: /^Admin$/ });
+/** A text that only a screen reader gets is visible for Playwright, but has a size of 1 px. */
+const sizeOf = async (text: Locator) => (await text.boundingBox()) ?? { width: 0, height: 0 };
 const cursorOfTheAddress = (page: Page) => new URL(page.url()).searchParams.get('cursor');
 
 /** Each main title that the page shows, also one that is there only for a moment. */
@@ -96,7 +101,7 @@ test('the Admin sees each person with the role, and the sign-in settings without
 	await expect(page).toHaveURL('/settings/access');
 	await expect(page).toHaveTitle('Access · Fixes');
 	await expect(page.getByRole('heading', { level: 2, name: 'Access' })).toBeVisible();
-	await expect(panels(page)).toHaveText([/^Access/, /^Personal/]);
+	await expect(panels(page)).toHaveText([/^Access/, /^Audit record/, /^Personal/]);
 	await expect(accessLink(page)).toHaveAttribute('aria-current', 'true');
 	await expect(panels(page).last()).not.toHaveAttribute('aria-current');
 
@@ -141,7 +146,25 @@ test('the people keep the order of Fixes, and each one has the role in words', a
 	await expect(adminInWords(page, hedy.name)).toBeVisible();
 	await expect(adminInWords(page, ADA)).toBeVisible();
 	await expect(adminInWords(page, GRACE)).toHaveCount(0);
-	await expect(rows(page, GRACE).getByText('No role', { exact: true })).toBeVisible();
+	const noRole = rows(page, GRACE)
+		.getByRole('paragraph')
+		.filter({ hasText: /^No role$/ });
+	await expect(noRole).toBeVisible();
+	for (const role of [adminInWords(page, hedy.name), adminInWords(page, ADA), noRole]) {
+		expect((await sizeOf(role)).width).toBeGreaterThan(20);
+	}
+	await expect(rows(page, ADA)).toContainText('You');
+	await expect(rows(page, hedy.name)).not.toContainText('You');
+});
+
+test('the only Admin has no action, also when the list has more than one page', async ({
+	page,
+	server
+}) => {
+	server.everyone = [people.admin, ...manyPeople.slice(2)];
+	await page.goto('/settings/access');
+	await expect(give(page, 'Person 10')).toBeVisible();
+	await expect(rows(page, ADA).getByRole('button')).toHaveCount(0);
 });
 
 test('an Admin gives the role after a confirmation in place, and Cancel or Escape changes nothing', async ({
@@ -187,7 +210,9 @@ test('a change that fails shows an alert in the row, and Confirm tries again', a
 	await expect(alert).toHaveText(NOT_CONFIRMED);
 	const effect = /^Grace Hopper \(grace@example\.com\) loses the role Admin/;
 	await expect(confirm(page, GRACE)).toHaveAccessibleDescription(effect);
-	await expect(rows(page, GRACE).getByText(effect)).toBeVisible();
+	const sentence = rows(page, GRACE).getByText(effect);
+	await expect(sentence).toBeVisible();
+	expect((await sizeOf(sentence)).height).toBeGreaterThan(10);
 	expect(server.roleChanges).toHaveLength(1);
 
 	server.changeAnswer = answers.lastAdmin;
@@ -195,6 +220,10 @@ test('a change that fails shows an alert in the row, and Confirm tries again', a
 	await expect(alert).toHaveText(LAST_ADMIN);
 	await expect(confirm(page, GRACE)).toBeVisible();
 	await expect(adminInWords(page, GRACE)).toBeVisible();
+	// The sentence of the last Admin is only for that refusal.
+	server.changeAnswer = answers.databaseDown;
+	await confirm(page, GRACE).click();
+	await expect(alert).toHaveText(NOT_CONFIRMED);
 
 	server.changeAnswer = undefined;
 	await confirm(page, GRACE).click();
@@ -203,7 +232,7 @@ test('a change that fails shows an alert in the row, and Confirm tries again', a
 	await expect(page.getByRole('alert')).toHaveCount(0);
 	await expect(panel(page).getByRole('status')).toHaveText('Grace Hopper is no longer an Admin.');
 	const change = { id: people.withoutRole.id, is_admin: false };
-	expect(server.roleChanges).toEqual([change, change, change]);
+	expect(server.roleChanges).toEqual([change, change, change, change]);
 });
 
 test('an Admin who takes the own role away goes to Settings without Access', async ({
@@ -248,15 +277,15 @@ test('a person without the role sees no Access on any page, and the page asks fo
 		await afterTheAnswer(page, () => page.goto(path));
 		await expect(shell(page)).toBeVisible();
 		await expect(accessLink(page), path).toHaveCount(0);
+		await expect(page.getByRole('main'), path).not.toContainText('Access');
 		const notFound = page.getByRole('heading', { name: NOT_FOUND });
 		await expect(notFound, path).toHaveCount(ofAccess.includes(path) ? 1 : 0);
 	}
 	await afterTheAnswer(page, () => page.goto('/settings'));
 	await expect(panels(page)).toHaveText([/^Personal/]);
 	await expect(page.getByRole('main')).toContainText('Your own settings are here.');
+	// NOTE: the proof is `refused`, because the fake server refuses a person without the role before it counts.
 	expect(server.refused).toBe(0);
-	expect(server.peopleAsked).toEqual([]);
-	expect(server.settingsAsked).toBe(0);
 });
 
 test('a role that is lost while the panel is open closes the panel at the next answer', async ({

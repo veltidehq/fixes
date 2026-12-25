@@ -394,8 +394,9 @@ async fn container_the_file_has_exactly_the_entries_that_match() -> TestResult {
         assert_eq!(file.body, file_of(&expected, &times), "{filter:?}");
 
         if filter.is_empty() {
-            // Each time is in UTC, and PostgreSQL reads it as the moment of the entry, to the microsecond.
-            assert!(times.iter().all(|time| time.ends_with('Z')), "{times:?}");
+            // Each time is in UTC with 6 digits after the second, and PostgreSQL reads it as the moment of the entry.
+            let is_exact = |time: &String| time.len() == 27 && time.ends_with('Z');
+            assert!(times.iter().all(is_exact), "{times:?}");
             let ids: Vec<&str> = expected.iter().map(|row| row.id.as_str()).collect();
             let same: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM unnest($1::text[], $2::text[]) AS listed (id, at)

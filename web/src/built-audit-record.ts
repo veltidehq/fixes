@@ -1,19 +1,5 @@
 import type { Route } from '@playwright/test';
-
-// NOTE: Build replaces these three types with the generated ones of `lib/api/client`.
-export type Party = { id: string; name: string; email: string | null };
-export type AuditEntry = {
-	id: string;
-	created_at: string;
-	action: string;
-	person: Party;
-	subject: Party;
-};
-export type AuditPage = {
-	audit_entries: AuditEntry[];
-	people: Party[];
-	next_cursor: string | null;
-};
+import type { AuditEntry, AuditPage, Party } from './lib/api/client';
 
 type Answer = (route: Route) => Promise<void>;
 /** The parameters of one question, as the page sent them. */

@@ -1,12 +1,12 @@
 //! The role check with a session that needs no database.
 
 use axum::extract::Extension;
-use axum::http::header::CONTENT_TYPE;
+use axum::http::header::{CONTENT_TYPE, COOKIE as COOKIE_HEADER};
 
 use super::super::roles::{LowestRole, Rule};
 use super::contract::{PERSON, openapi, operations};
 use super::*;
-use crate::access::Session;
+use crate::access::{Log, Session, log_everything};
 
 /// The same operation with the two answers that a role can have for a person below it.
 static PLANTED: [Rule; 2] = [
@@ -147,6 +147,13 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         let path = format!("/api/v1/people?{query}");
         api_request(Method::GET, &path, &[], None)
     };
+    let nobody = |body: &'static str| {
+        let path = "/api/v1/people/not-a-uuid";
+        json_request(Method::PATCH, path, Some("application/json"), body.into())
+    };
+    // 17 bytes in base64url, as the cursor of a page of people.
+    let cursor = format!("cursor=AQ{}", "A".repeat(21));
+    let twice = format!("{cursor}&{cursor}");
     let requests = || {
         let mut requests = vec![with_type(None), with_type(Some("text/plain"))];
         // 3 MB is more than Fixes reads, although the text is good JSON.
@@ -167,7 +174,20 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
             ]
             .map(change),
         );
-        requests.extend(["cursor=", "cursor=x", "cursor=x&cursor=y"].map(list));
+        requests.extend(["cursor=", "cursor=x", &twice].map(list));
+        requests.push(nobody("{"));
+        for path in ["/api/v1/audit-entries", "/api/v1/audit-entries/export"] {
+            for query in [
+                "from=",
+                "until=2020-03-10",
+                "action=x",
+                "limit=5",
+                "cursor=x",
+            ] {
+                let path = format!("{path}?{query}");
+                requests.push(api_request(Method::GET, &path, &[], None));
+            }
+        }
         requests
     };
     for (number, request) in requests().into_iter().enumerate() {
@@ -178,6 +198,14 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         let refused = refusal(call(without_a_role, 1, request).await).await;
         assert_eq!(refused, (403, "forbidden".to_owned()), "{number}");
     }
+}
+
+/// A good cursor passes, so the sample with two of them is refused only because of the second one.
+#[tokio::test(start_paused = true)]
+async fn one_good_cursor_goes_on_to_the_database() {
+    let path = format!("/api/v1/people?cursor=AQ{}", "A".repeat(21));
+    let request = api_request(Method::GET, &path, &[], None);
+    assert_not_ready(read(call(as_admin, 1, request).await).await);
 }
 
 /// The input of the contract is good, so the request goes on to the database, which is away.
@@ -212,6 +240,44 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
         assert_not_ready(read(call(as_admin, port, request).await).await);
         // The session check can need the same time before, and the page waits 5 s.
         assert!(start.elapsed() < Duration::from_millis(2400));
+    }
+    // The page waits 5 s for the entries and 15 s for the file.
+    for (path, limit) in [("", 2400), ("/export", 10_400)] {
+        let path = format!("/api/v1/audit-entries{path}");
+        let request = api_request(Method::GET, &path, &[], None);
+        let start = tokio::time::Instant::now();
+        assert_not_ready(read(call(as_admin, port, request).await).await);
+        assert!(start.elapsed() < Duration::from_millis(limit), "{path}");
+    }
+}
+
+/// Each operation at the level debug: no client secret, no cookie and no person is in the log.
+#[tokio::test(start_paused = true)]
+async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
+    const COOKIE: &str = "a-session-secret-that-no-log-may-have";
+    let log = Log::default();
+    let _guard = log_everything(&log);
+    let cookie = format!("__Host-fixes-session={COOKIE}");
+    let closed = operations().into_iter().filter(|one| one.below.is_some());
+    let closed: Vec<_> = closed.collect();
+    assert!(closed.len() >= 5);
+    for operation in closed {
+        let path = operation.path.replace("{person_id}", PERSON);
+        let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
+        for sessions in [as_admin as Sessions, without_a_role] {
+            let mut request = change(r#"{"is_admin": true}"#);
+            *request.method_mut() = method.clone();
+            *request.uri_mut() = path.parse().unwrap();
+            let cookie = HeaderValue::from_str(&cookie).unwrap();
+            request.headers_mut().insert(COOKIE_HEADER, cookie);
+            call(sessions, 1, request).await;
+        }
+    }
+    let text = log.text();
+    // The changes of the Admin came to the database, which is away.
+    assert!(text.contains("a request to the API failed"), "{text}");
+    for secret in ["the-client-secret", COOKIE, "Ada Lovelace"] {
+        assert!(!text.contains(secret), "{secret}: {text}");
     }
 }
 

@@ -30,6 +30,7 @@ reason and the proof for each check.
 - `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
 - `api/openapi.yaml`: the API contract. Change it first, then run `npm run generate` in `web/`.
   A new operation needs `x-access` there and the same row in `RULES` (`server/src/httpapi/roles.rs`). Without the row, it is closed to everybody.
+  If it is not a GET, it also needs `x-audit`: the values of `AuditAction` that it writes, or `none` with a reason in the test in `httpapi/tests/contract.rs`.
 - Planned: `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
 
 ## Code rules
@@ -38,6 +39,9 @@ reason and the proof for each check.
   handlers, logic, SQL and tests. No `utils/`, `helpers/` or `common/`.
 - A module calls only the modules that `mise-tasks/check/modules.json` permits. That file copies the
   dependency diagram of the architecture. Change the architecture first, with Daniel's agreement.
+- A module that changes a role, a setting or a credential, or does a Run, a Runtime action, an approval or a Fix PR,
+  calls `access::audit::record` in the transaction of that change. A new action goes in `Action` and in `AuditAction`.
+  A test names each module without a call (`server/src/access/audit/tests.rs`).
 - A result that must go the other way is a River job, not a call.
 - `main.rs` does all the wiring. No global state. `anyhow` only in `main.rs`; each module has one
   error enum.

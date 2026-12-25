@@ -29,6 +29,7 @@ use super::provider::Provider;
 use super::{Access, Error, Settings};
 
 mod logs;
+pub use logs::log_everything;
 mod tls;
 
 type TestResult<T = ()> = Result<T, Box<dyn StdError>>;
@@ -290,7 +291,7 @@ async fn the_client_secret_goes_in_the_body_only_when_the_provider_wants_it() ->
 }
 
 #[derive(Clone, Default)]
-pub(super) struct Log(Arc<Mutex<Vec<u8>>>);
+pub struct Log(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Log {
     fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
@@ -317,7 +318,7 @@ impl Log {
         subscriber.with_ansi(false).finish()
     }
 
-    pub(super) fn text(&self) -> String {
+    pub fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 }

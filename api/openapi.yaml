@@ -5,6 +5,9 @@
 #   lowest_role: `none` (each signed-in person) or `admin`.
 #   project_scope: `none`, because there are no Projects yet.
 #   below: the answer to a person below the lowest role, `forbidden` or `not_found`. Only with a lowest role.
+#
+# Each operation that is not a GET has `x-audit`: the values of `AuditAction` that it writes to the audit record, or `none`.
+# A test names each operation that may have `none`.
 openapi: 3.1.0
 info:
   title: Fixes
@@ -61,6 +64,7 @@ paths:
         lowest_role: admin
         project_scope: none
         below: forbidden
+      x-audit: [role_given, role_taken]
       parameters:
         - name: person_id
           in: path
@@ -130,6 +134,7 @@ paths:
       x-access:
         lowest_role: none
         project_scope: none
+      x-audit: none
       description: Ends only the session of Fixes. The person stays signed in at the identity provider.
       responses:
         "204":
@@ -165,7 +170,116 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /api/v1/audit-entries:
+    get:
+      operationId: listAuditEntries
+      summary: Who changed what
+      description: >-
+        At most 25 on each page, the newest first. An unknown parameter, a repeated one, or one without a value is refused.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      parameters:
+        - $ref: "#/components/parameters/AuditPerson"
+        - $ref: "#/components/parameters/AuditActions"
+        - $ref: "#/components/parameters/AuditFrom"
+        - $ref: "#/components/parameters/AuditUntil"
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the page before. Without it, the answer is the first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of the entries that match.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/audit-entries/export:
+    get:
+      operationId: exportAuditEntries
+      summary: The entries that match, as a file
+      description: >-
+        Has all entries that match, the newest first, or there is no file. The filter is the one of the list, without pages.
+        Each cell is in quotes. A cell that a spreadsheet can read as a formula starts with `'`.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      parameters:
+        - $ref: "#/components/parameters/AuditPerson"
+        - $ref: "#/components/parameters/AuditActions"
+        - $ref: "#/components/parameters/AuditFrom"
+        - $ref: "#/components/parameters/AuditUntil"
+      responses:
+        "200":
+          description: The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. The first row has the names of the columns.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Disposition:
+              description: An attachment with the name of the file.
+              schema:
+                type: string
+          content:
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/TooManyEntries"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
+  parameters:
+    AuditPerson:
+      name: person_id
+      in: query
+      description: Only the entries of changes that this person made.
+      schema:
+        type: string
+        format: uuid
+    AuditActions:
+      name: action
+      in: query
+      description: Only the entries with one of these actions, with commas between them.
+      style: form
+      explode: false
+      schema:
+        type: array
+        minItems: 1
+        items:
+          $ref: "#/components/schemas/AuditAction"
+    AuditFrom:
+      name: from
+      in: query
+      description: Only the entries from this time on. RFC 3339 with an offset.
+      schema:
+        type: string
+        format: date-time
+    AuditUntil:
+      name: until
+      in: query
+      description: Only the entries before this time. RFC 3339 with an offset.
+      schema:
+        type: string
+        format: date-time
   headers:
     NoStore:
       description: Always `no-store`.
@@ -179,7 +293,15 @@ components:
       description: Set after a sign-in. It ends 12 hours later. Page scripts cannot read it.
   responses:
     InvalidRequest:
-      description: "`invalid_request`: Fixes cannot read the cursor or the body."
+      description: "`invalid_request`: Fixes cannot read a parameter or the body."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyEntries:
+      description: >-
+        `too_many_entries`: more than 50,000 entries match, so there is no file.
+        `invalid_request`: Fixes cannot read a parameter.
       content:
         application/json:
           schema:
@@ -269,6 +391,59 @@ components:
         first_admin:
           type: string
           description: The email address or the subject of the person who becomes Admin while Fixes has none.
+    AuditAction:
+      type: string
+      enum: [first_admin_named, role_given, role_taken]
+    Party:
+      description: A person as an audit entry keeps it. A later change of the name or the address does not change it.
+      type: object
+      required: [id, name, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: [string, "null"]
+    AuditEntry:
+      type: object
+      required: [id, created_at, action, person, subject]
+      properties:
+        id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+          description: In UTC, with 6 digits after the second.
+        action:
+          $ref: "#/components/schemas/AuditAction"
+        person:
+          description: Who did it.
+          $ref: "#/components/schemas/Party"
+        subject:
+          description: Whom it changed.
+          $ref: "#/components/schemas/Party"
+    AuditPage:
+      type: object
+      required: [audit_entries, people, next_cursor]
+      properties:
+        audit_entries:
+          type: array
+          maxItems: 25
+          items:
+            $ref: "#/components/schemas/AuditEntry"
+        people:
+          type: array
+          description: >-
+            Each person who made a change, with the name and the address of the newest entry, in the order of the names.
+            They do not depend on the filter.
+          items:
+            $ref: "#/components/schemas/Party"
+        next_cursor:
+          type: [string, "null"]
+          description: The `cursor` of the next page. `null` on the last page.
     Error:
       type: object
       required: [error]

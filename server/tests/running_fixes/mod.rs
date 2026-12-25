@@ -137,6 +137,8 @@ impl Fixes {
             .env("FIXES_LISTEN", &address)
             .env("FIXES_URL", &url)
             .env("FIXES_WEB_DIR", &folder)
+            // Also the debug lines of Fixes itself, which must not have a person either.
+            .env("RUST_LOG", "info,fixes_server=debug")
             // Also the standard error, where a panic writes.
             .stderr(output.try_clone()?)
             .stdout(output);

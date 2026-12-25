@@ -1,3 +1,5 @@
+import type { AuditAction } from '#lib/api/client.js';
+
 /** All text of the interface, in one place for a later translation. */
 export const text = {
 	product: 'fixes',
@@ -37,13 +39,13 @@ export const text = {
 	settings: {
 		title: 'Settings',
 		summary: 'Your own settings are here.',
-		adminSummary: 'Who can use Fixes, and your own settings.'
+		adminSummary: 'Who can use Fixes, and your own settings.',
+		personUnknown: 'Fixes does not know yet who you are, so it shows nothing here.'
 	},
 	access: {
 		title: 'Access',
 		summary: 'People and sign-in',
 		detail: 'Who can use Fixes, and how people sign in.',
-		personUnknown: 'Fixes does not know yet who you are, so it shows nothing here.',
 		loading: 'Loading',
 		tryAgain: 'Try again',
 		trying: 'Trying…',
@@ -96,6 +98,46 @@ export const text = {
 			taken: (name: string) => `${name} is no longer an Admin.`,
 			lastAdmin: 'Fixes needs one Admin who can sign in. Make another person Admin first.',
 			failed: 'Fixes did not confirm this change. Try again.'
+		}
+	},
+	auditRecord: {
+		title: 'Audit record',
+		summary: 'Who changed what',
+		detail:
+			'Each change of a role, with the person who made it. Nobody can change or delete an entry in Fixes.',
+		loading: 'Loading',
+		changedBy: 'Changed by',
+		everybody: 'Everybody',
+		unknownPerson: 'The person in this address',
+		person: (name: string, email: string) => `${name} (${email})`,
+		noEmail: 'No email address',
+		action: 'Action',
+		actions: {
+			first_admin_named: 'First Admin named',
+			role_given: 'Role Admin given',
+			role_taken: 'Role Admin taken'
+		} satisfies Record<AuditAction, string>,
+		from: 'From',
+		to: 'To',
+		show: 'Show',
+		clear: 'Clear filter',
+		export: 'Export',
+		exporting: 'Exporting…',
+		fileReady: 'The file is ready.',
+		noFile: 'Fixes did not make the file. Try again.',
+		tooMany: 'More than 50,000 entries match. Choose a shorter time.',
+		entries: {
+			title: 'Entries',
+			detail:
+				'The newest first, 25 on a page. Days and times are in the time zone of this browser.',
+			failed: 'Fixes did not get the entries.',
+			notReadable: 'Fixes cannot read this filter.',
+			none: 'There are no entries yet.',
+			noMatch: 'No entry matches this filter.',
+			by: (person: string) => `Changed by ${person}`,
+			pages: 'Pages of entries',
+			firstPage: 'First page',
+			nextPage: 'Next page'
 		}
 	},
 	personal: {
@@ -153,7 +195,13 @@ export const text = {
 };
 
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+/** "24 Dec 2026, 09:12" for a time in RFC 3339, in the time zone of the browser. */
+export function momentInWords(time: string): string {
+	return moment.format(new Date(time));
+}
 
 /** "09:12" for a time of today, "23 Dec, 09:12" for an earlier day. */
 export function timeInWords(time: number, now: number): string {
