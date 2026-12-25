@@ -78,7 +78,7 @@ test('the Admin opens the audit record: the filter, and each entry with who did 
 	await expect(page).toHaveURL(PATH);
 	await expect(page).toHaveTitle('Audit record · Fixes');
 	await expect(page.getByRole('heading', { level: 2, name: 'Audit record' })).toBeVisible();
-	await expect(panels(page)).toHaveText([/^Access/, /^Audit record/, /^Personal/]);
+	await expect(panels(page)).toHaveText([/^Model/, /^Access/, /^Audit record/, /^Personal/]);
 	await expect(auditLink(page)).toContainText('Who changed what');
 	await expect(auditLink(page)).toHaveAttribute('aria-current', 'true');
 
@@ -112,8 +112,8 @@ test('the Admin opens the audit record: the filter, and each entry with who did 
 	const values = await options.evaluateAll((all) => all.map((one) => one.getAttribute('value')));
 	expect(values).toEqual(['', ada.id, grace.id, hedy.id]);
 	const actions = panel(page).getByRole('group', { name: 'Action' }).getByRole('checkbox');
-	await expect(actions).toHaveCount(3);
-	for (const name of [FIRST_ADMIN, GIVEN, TAKEN]) {
+	await expect(actions).toHaveCount(5);
+	for (const name of [FIRST_ADMIN, GIVEN, TAKEN, 'Model settings changed', 'Model key saved']) {
 		await expect(action(page, name)).not.toBeChecked();
 	}
 	for (const field of [from(page), to(page)]) {

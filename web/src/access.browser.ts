@@ -104,7 +104,7 @@ test('the Admin sees each person with the role, and the sign-in settings without
 	await expect(page).toHaveURL('/settings/access');
 	await expect(page).toHaveTitle('Access · Fixes');
 	await expect(page.getByRole('heading', { level: 2, name: 'Access' })).toBeVisible();
-	await expect(panels(page)).toHaveText([/^Access/, /^Audit record/, /^Personal/]);
+	await expect(panels(page)).toHaveText([/^Model/, /^Access/, /^Audit record/, /^Personal/]);
 	await expect(accessLink(page)).toHaveAttribute('aria-current', 'true');
 	await expect(panels(page).last()).not.toHaveAttribute('aria-current');
 

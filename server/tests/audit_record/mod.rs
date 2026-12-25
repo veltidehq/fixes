@@ -2,9 +2,9 @@
 
 mod export;
 mod list_and_file;
-mod protected;
+pub(crate) mod protected;
 mod refused_filter;
-mod saved_together;
+pub(crate) mod saved_together;
 
 use std::collections::BTreeSet;
 
@@ -18,11 +18,11 @@ use crate::people_access::{
 };
 use crate::{ADA, CURRENT_SESSION, Install, TestResult, install};
 
-const ENTRIES: &str = "/api/v1/audit-entries";
-const EXPORT: &str = "/api/v1/audit-entries/export";
+pub(crate) const ENTRIES: &str = "/api/v1/audit-entries";
+pub(crate) const EXPORT: &str = "/api/v1/audit-entries/export";
 
 /// Ada after a change of her name and address at the identity provider.
-const ADA_KING: Person = Person {
+pub(crate) const ADA_KING: Person = Person {
     subject: "subject-of-ada",
     email: Some("ada.king@example.com"),
     email_verified: Some(true),
@@ -67,7 +67,7 @@ async fn entries(install: &Install) -> TestResult<Vec<Entry>> {
 }
 
 /// The time of PostgreSQL, as a text that PostgreSQL reads again.
-async fn database_time(install: &Install) -> TestResult<String> {
+pub(crate) async fn database_time(install: &Install) -> TestResult<String> {
     Ok(sqlx::query_scalar("SELECT clock_timestamp()::text")
         .fetch_one(&install.fixes.database)
         .await?)

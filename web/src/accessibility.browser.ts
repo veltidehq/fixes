@@ -1,8 +1,18 @@
 // Browser tests: WCAG rules, focus and tab order on each page, in both themes.
-import { AxeBuilder } from '@axe-core/playwright';
-import type { Page } from '@playwright/test';
+import { expectNoFailure, expectNoSideScroll, nameOfVisibleFocus } from './accessibility-checks';
 import { auditEntries, manyEntries } from './built-audit-record';
-import { answers, expect, people, signInSettings, test } from './built-interface';
+import { answers, expect, held, people, signInSettings, test } from './built-interface';
+import {
+	NOT_PERMITTED,
+	NO_SETTINGS,
+	PASSED,
+	RUNNING,
+	SAVED,
+	TESTING,
+	httpStatus,
+	keyOfOtherAddress,
+	savedOn
+} from './model-panel';
 
 const paths = [
 	'/',
@@ -11,6 +21,7 @@ const paths = [
 	'/outcomes',
 	'/settings',
 	'/settings/personal',
+	'/settings/model',
 	'/settings/access',
 	'/settings/audit-record',
 	'/nothing-here'
@@ -49,13 +60,19 @@ for (const theme of ['light', 'dark']) {
 			await page.goto('/settings/personal');
 			await expect(page.getByRole('alert')).toBeVisible();
 			const names: string[] = [];
-			for (let step = 0; step < 13; step += 1) {
+			for (let step = 0; step < 14; step += 1) {
 				await page.keyboard.press('Tab');
 				const focused = await nameOfVisibleFocus(page);
 				if (!focused) break;
 				names.push(focused);
 			}
-			const list = ['Access People and sign-in', 'Audit record Who changed what', 'Personal Theme'];
+			// The second line of the row Model is free.
+			const list = [
+				expect.stringMatching(/^Model /),
+				'Access People and sign-in',
+				'Audit record Who changed what',
+				'Personal Theme'
+			];
 			const fromList = name === '320px' ? ['Back to Settings'] : list;
 			expect(names).toEqual([
 				'Skip to the content',
@@ -264,10 +281,101 @@ for (const theme of ['light', 'dark']) {
 	}
 }
 
+for (const theme of ['light', 'dark']) {
+	for (const { name, ...size } of windows) {
+		test(`WCAG 2.1 AA: the panel Model, ${theme}, ${name}`, async ({ page, server }) => {
+			await page.setViewportSize(size);
+			await page.addInitScript((value) => localStorage.setItem('fixes-theme', value), theme);
+			const main = page.getByRole('main');
+			const field = (label: string) => main.getByLabel(label, { exact: true });
+			const check = async (state: string) => {
+				await expectNoFailure(page, state);
+				await expectNoSideScroll(page, state);
+			};
+			await page.goto('/settings/model');
+			await expect(field('Address')).toHaveValue('');
+			await check('no connection');
+			// The fields and the buttons come directly after the rows of Settings.
+			const before = name === '320px' ? 'Back to Settings' : /^Personal/;
+			await page.getByRole('link', { name: before }).focus();
+			for (const control of ['Address', 'Model name', 'Key', 'Save', 'Test']) {
+				await page.keyboard.press('Tab');
+				expect(await nameOfVisibleFocus(page)).toBe(control);
+			}
+
+			const long = {
+				address: `https://models.example/${'a-long-part-of-the-path/'.repeat(8)}v1`,
+				model: `team-model-${'with-a-long-name-'.repeat(6)}high`,
+				key_saved_at: '2026-12-23T09:12:00.000000Z',
+				key_saved_by: `Marta ${'Brewster-Murray-'.repeat(6)}Hopper`
+			};
+			server.model.connection = long;
+			await page.goto('/settings/model');
+			const saved = savedOn('23 Dec 2026, 09:12', long.key_saved_by);
+			await expect(main.getByText(saved, { exact: true })).toBeVisible();
+			await check('a saved key');
+
+			// The sentence about the other address names the long saved one.
+			await field('Address').fill('https://models.example/v2');
+			await expect(main.getByText(keyOfOtherAddress(long.address), { exact: true })).toBeVisible();
+			await check('a new address');
+
+			await field('Key').fill('sk-the-key-of-the-test');
+			const answer = held(server.model.sendTest);
+			server.model.testAnswer = answer.answer;
+			// With the keyboard, because a click shows no focus ring.
+			await main.getByRole('button', { name: 'Test', exact: true }).focus();
+			await page.keyboard.press('Enter');
+			await expect(main.getByRole('status').filter({ hasText: RUNNING })).toBeVisible();
+			expect(await nameOfVisibleFocus(page)).toBe(TESTING);
+			await check('the test runs');
+			answer.release();
+			await expect(main.getByRole('status').filter({ hasText: PASSED })).toBeVisible();
+			expect(await nameOfVisibleFocus(page)).toBe('Test');
+			await check('pass');
+
+			server.model.testAnswer = undefined;
+			server.model.testResult = { reason: 'no_tool_call', status: 200 };
+			await page.keyboard.press('Enter');
+			await expect(main.getByRole('alert')).toContainText(httpStatus(200));
+			expect(await nameOfVisibleFocus(page)).toBe('Test');
+			await check('the test failed');
+
+			// A change of a field removes the result of the test, so the panel has one alert.
+			await field('Model name').fill('team-model-low');
+			await expect(main.getByRole('alert')).toHaveCount(0);
+			server.model.saveAnswer = answers.addressNotPermitted;
+			await main.getByRole('button', { name: 'Save', exact: true }).focus();
+			await page.keyboard.press('Enter');
+			await expect(main.getByRole('alert')).toHaveText(NOT_PERMITTED);
+			expect(await nameOfVisibleFocus(page)).toBe('Save');
+			await check('the save failed');
+			server.model.saveAnswer = undefined;
+			await page.keyboard.press('Enter');
+			await expect(main.getByRole('status').filter({ hasText: SAVED })).toBeVisible();
+			await check('saved');
+
+			server.model.settingsAnswer = answers.databaseDown;
+			await page.goto('/settings/model');
+			await expect(main.getByRole('alert')).toHaveText(NO_SETTINGS);
+			await main.getByRole('button', { name: /^Try again/ }).focus();
+			expect(await nameOfVisibleFocus(page)).toMatch(/^Try again/);
+			await check('no settings');
+
+			server.model.settingsAnswer = answers.silence;
+			await page.goto('/settings/model');
+			await expect(main.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+			await check('loading');
+			// After 5 s the page shows an alert, and then the checks above would be about that state.
+			await expect(main.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+		});
+	}
+}
+
 test('the focus is visible on a list row and on the link of the error page', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 640 });
 	for (const [path, name] of [
-		['/settings', 'Access'],
+		['/settings', 'Model'],
 		['/nothing-here', 'Go to Home']
 	] as const) {
 		await page.goto(path);
@@ -285,83 +393,5 @@ test('the skip link moves the focus past the sidebar', async ({ page }) => {
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('main')).toBeFocused();
 	await page.keyboard.press('Tab');
-	await expect(page.getByRole('link', { name: 'Access' })).toBeFocused();
+	await expect(page.getByRole('link', { name: /^Model/ })).toBeFocused();
 });
-
-async function expectNoFailure(page: Page, state: string) {
-	const { violations, passes } = await new AxeBuilder({ page })
-		.withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
-		.analyze();
-	expect(violations, state).toEqual([]);
-	expect(passes.map((rule) => rule.id)).toContain('color-contrast');
-}
-
-async function expectNoSideScroll(page: Page, state: string) {
-	const [content, visible] = await page.evaluate(() => {
-		const root = document.documentElement;
-		return [root.scrollWidth, root.clientWidth];
-	});
-	expect(content, state).toBeLessThanOrEqual(visible ?? 0);
-}
-
-/** The name of the focused element. Fails when its ring is not visible. */
-async function nameOfVisibleFocus(page: Page) {
-	const focused = await describeFocus(page);
-	if (!focused) return undefined;
-	// The colour of the ring changes for some moments, as each colour of a button does.
-	const contrast = async () => (await describeFocus(page))?.contrast;
-	await expect.poll(contrast, `focus ring of ${focused.name}`).toBeGreaterThanOrEqual(3);
-	return focused.name;
-}
-
-/** The name of the focused element, and the contrast of its ring with the colour that the ring is on. */
-async function describeFocus(page: Page) {
-	return page.evaluate(() => {
-		const focused = document.activeElement;
-		if (!(focused instanceof HTMLElement) || focused === document.body) return undefined;
-		const isField = focused instanceof HTMLInputElement || focused instanceof HTMLSelectElement;
-		const label = isField ? (focused.closest('label') ?? focused.labels?.[0]) : undefined;
-		// A radio button is invisible: its label shows the ring. A field that a person sees shows its own.
-		const isInvisible =
-			isField &&
-			(getComputedStyle(focused).opacity === '0' || focused.getBoundingClientRect().width <= 1);
-		const ringed = isInvisible ? label : focused;
-		if (!ringed) throw new Error('no element shows the focus');
-		const style = getComputedStyle(ringed);
-		const isInside = parseFloat(style.outlineOffset) < 0;
-		let behind = isInside ? ringed : ringed.parentElement;
-		const isClear = (element: Element) =>
-			getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)';
-		while (behind && isClear(behind)) behind = behind.parentElement;
-
-		const canvas = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
-		if (!canvas) throw new Error('no canvas');
-		const luminance = (colour: string) => {
-			canvas.fillStyle = colour;
-			canvas.fillRect(0, 0, 1, 1);
-			const [red = 0, green = 0, blue = 0] = [...canvas.getImageData(0, 0, 1, 1).data].map(
-				(value) => {
-					const part = value / 255;
-					return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-				}
-			);
-			return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-		};
-		const ring = luminance(style.outlineColor);
-		const under = luminance(getComputedStyle(behind ?? document.body).backgroundColor);
-		const box = ringed.getBoundingClientRect();
-		const isDrawn =
-			style.outlineStyle !== 'none' &&
-			parseFloat(style.outlineWidth) >= 2 &&
-			box.width > 1 &&
-			box.left >= 0 &&
-			box.right <= innerWidth;
-		// The name of a field is its label without the field, which has the text of each option.
-		const words = (label ?? ringed).cloneNode(true) as HTMLElement;
-		words.querySelectorAll('select, input').forEach((field) => field.remove());
-		const named = isField && !label ? focused.getAttribute('aria-label') : words.textContent;
-		const name = (named ?? '').replace(/\s+/g, ' ').trim();
-		const contrast = (Math.max(ring, under) + 0.05) / (Math.min(ring, under) + 0.05);
-		return { name, contrast: isDrawn ? contrast : 0 };
-	});
-}

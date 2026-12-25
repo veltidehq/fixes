@@ -37,8 +37,39 @@ fn each_operation_declares_its_role_and_scope() {
         ("GET", "/api/v1/sign-in-settings", ADMIN_ONLY),
         ("GET", "/api/v1/audit-entries", ADMIN_ONLY),
         ("GET", "/api/v1/audit-entries/export", ADMIN_ONLY),
+        ("GET", "/api/v1/model-settings", ADMIN_ONLY),
+        ("PUT", "/api/v1/model-settings", ADMIN_ONLY),
+        ("POST", "/api/v1/model-tests", ADMIN_ONLY),
     ] {
         assert!(declared.contains(&expected), "{expected:?} in {declared:?}");
+    }
+}
+
+/// The model key goes to an address of the Admin, so the contract names each refusal of these operations.
+#[test]
+fn the_contract_names_the_refusals_of_the_model_operations() {
+    let operations = operations();
+    let read = ("GET", "/api/v1/model-settings");
+    let save = ("PUT", "/api/v1/model-settings");
+    let test = ("POST", "/api/v1/model-tests");
+    for (id, status, code) in [
+        (read, 403, "forbidden"),
+        (read, 503, "not_ready"),
+        (save, 400, "invalid_request"),
+        (save, 400, "address_not_permitted"),
+        (save, 400, "key_needed"),
+        (save, 403, "forbidden"),
+        (save, 503, "not_ready"),
+        (test, 400, "invalid_request"),
+        (test, 400, "address_not_permitted"),
+        (test, 400, "key_needed"),
+        (test, 403, "forbidden"),
+        (test, 503, "not_ready"),
+    ] {
+        let is_same = |one: &&openapi::Operation| (&*one.method, &*one.path) == id;
+        let operation = operations.iter().find(is_same);
+        let is_named = operation.is_some_and(|operation| operation.declares(status, code));
+        assert!(is_named, "{id:?} does not name {status} {code}");
     }
 }
 
@@ -183,7 +214,14 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
 
     let mut actions = openapi::audit_actions(openapi::FILE).unwrap();
     actions.sort_unstable();
-    assert_eq!(actions, ["first_admin_named", "role_given", "role_taken"]);
+    let expected = [
+        "first_admin_named",
+        "model_changed",
+        "model_key_saved",
+        "role_given",
+        "role_taken",
+    ];
+    assert_eq!(actions, expected);
     let mut of_the_server = access::audit::Action::ALL.map(access::audit::Action::name);
     of_the_server.sort_unstable();
     assert_eq!(of_the_server[..], actions, "`Action`, then `AuditAction`");
@@ -194,6 +232,9 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
     };
     let change = audit("PATCH", "/api/v1/people/{person_id}");
     assert_eq!(change, ["role_given", "role_taken"]);
+    let mut save = audit("PUT", "/api/v1/model-settings");
+    save.sort_unstable();
+    assert_eq!(save, ["model_changed", "model_key_saved"]);
     // Each operation that may declare `none`. A new one needs a reason here.
     let without_entries = operations
         .iter()
@@ -201,8 +242,12 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
     let without_entries: Vec<_> = without_entries
         .map(|operation| (&*operation.method, &*operation.path))
         .collect();
-    // A sign-out changes only the session of the person who asks.
-    assert_eq!(without_entries, [("DELETE", "/api/v1/sessions/current")]);
+    // A sign-out changes only the session of the person who asks. A test of the model endpoint saves nothing.
+    let expected = [
+        ("POST", "/api/v1/model-tests"),
+        ("DELETE", "/api/v1/sessions/current"),
+    ];
+    assert_eq!(without_entries, expected);
 }
 
 /// The clock of this test jumps to the next limit, because each question to the database waits for one.

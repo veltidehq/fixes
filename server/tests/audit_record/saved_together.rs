@@ -7,26 +7,28 @@ use crate::identity_provider::Token;
 use crate::people_access::{GRACE, change_role, end, people_rows, refusal, signed_in};
 use crate::{ADA, PEOPLE, SESSIONS, TestResult, failure, install};
 
-const REFUSAL: &str = "CREATE FUNCTION access.planted_refusal() RETURNS trigger LANGUAGE plpgsql
+pub(crate) const REFUSAL: &str =
+    "CREATE FUNCTION access.planted_refusal() RETURNS trigger LANGUAGE plpgsql
      AS $$ BEGIN RAISE EXCEPTION 'planted by a test'; END $$";
 /// PostgreSQL writes no row and reports no error.
-const LOSS: &str = "CREATE FUNCTION access.planted_loss() RETURNS trigger LANGUAGE plpgsql
+pub(crate) const LOSS: &str =
+    "CREATE FUNCTION access.planted_loss() RETURNS trigger LANGUAGE plpgsql
      AS $$ BEGIN RETURN NULL; END $$";
 
 /// A failure that the test plants in the database, and the statement that removes it.
-struct Planted {
-    name: &'static str,
-    plant: &'static str,
-    remove: &'static str,
+pub(crate) struct Planted {
+    pub(crate) name: &'static str,
+    pub(crate) plant: &'static str,
+    pub(crate) remove: &'static str,
 }
 
-const ENTRY_FAILS: Planted = Planted {
+pub(crate) const ENTRY_FAILS: Planted = Planted {
     name: "the entry fails",
     plant: "CREATE TRIGGER planted BEFORE INSERT ON access.audit_entries
          FOR EACH ROW EXECUTE FUNCTION access.planted_refusal()",
     remove: "DROP TRIGGER planted ON access.audit_entries",
 };
-const ENTRY_IS_LOST: Planted = Planted {
+pub(crate) const ENTRY_IS_LOST: Planted = Planted {
     name: "the entry is not written, and PostgreSQL gives no error",
     plant: "CREATE TRIGGER planted BEFORE INSERT ON access.audit_entries
          FOR EACH ROW EXECUTE FUNCTION access.planted_loss()",

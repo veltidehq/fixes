@@ -26,14 +26,14 @@ const CHANGES: [&str; 7] = [
      WHEN MATCHED THEN DELETE",
 ];
 
-async fn run(install: &Install, statement: String) -> TestResult {
+pub(crate) async fn run(install: &Install, statement: String) -> TestResult {
     let statement = sqlx::query(AssertSqlSafe(statement));
     statement.execute(&install.fixes.database).await?;
     Ok(())
 }
 
 /// Each row of a table, and the version of the row, which each write changes.
-async fn rows(install: &Install, table: &str) -> TestResult<Vec<(String, String)>> {
+pub(crate) async fn rows(install: &Install, table: &str) -> TestResult<Vec<(String, String)>> {
     let rows =
         format!("SELECT row_to_json(entry)::text, xmin::text FROM {table} AS entry ORDER BY id");
     Ok(sqlx::query_as(AssertSqlSafe(rows))
@@ -42,7 +42,7 @@ async fn rows(install: &Install, table: &str) -> TestResult<Vec<(String, String)
 }
 
 /// Runs one statement as the database user of the server, in a transaction of its own.
-async fn attempt(
+pub(crate) async fn attempt(
     install: &Install,
     statement: &str,
     is_replica: bool,

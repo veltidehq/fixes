@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use sqlx::postgres::PgPool;
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
@@ -23,6 +25,19 @@ const ANSWER_LIMIT: Duration = Duration::from_secs(20);
 const CONTAINER_PASSWORD: &str = "fixes-test";
 /// The largest name and value of one cookie that each browser keeps.
 const COOKIE_LIMIT: usize = 4096;
+const ENCRYPTION_KEY: &str = "FIXES_ENCRYPTION_KEY";
+/// Also the debug lines of Fixes itself, which must not have a person either.
+const USUAL_LOG: &str = "info,fixes_server=debug";
+
+/// The encryption key of each install of a test: 32 bytes in base64, which no log may have.
+pub fn encryption_key() -> String {
+    STANDARD.encode(b"a-test-key-of-Fixes-do-not-use!!")
+}
+
+/// Another good encryption key, as an install has it after somebody replaced the first one.
+pub fn other_encryption_key() -> String {
+    STANDARD.encode(b"another-test-key-of-Fixes-no-use")
+}
 
 /// The sign-in settings of an install.
 pub struct SignIn<'a> {
@@ -96,6 +111,8 @@ fn free_port() -> TestResult<u16> {
 /// The real program, the database that only this test uses, and the log of the program.
 pub struct Fixes {
     program: Child,
+    /// The settings of the start, for a later start with the same database and address.
+    command: Command,
     log: PathBuf,
     /// The address at which the program listens, which is also `FIXES_URL`.
     pub url: String,
@@ -108,6 +125,15 @@ pub struct Fixes {
 impl Fixes {
     /// `test` is a name of small letters and `_`, because the database gets it.
     pub async fn start(test: &str, sign_in: Option<&SignIn<'_>>) -> TestResult<Self> {
+        Self::start_with_log(test, sign_in, USUAL_LOG).await
+    }
+
+    /// `levels` is the value of `RUST_LOG`, for a test that reads the log of each level.
+    pub async fn start_with_log(
+        test: &str,
+        sign_in: Option<&SignIn<'_>>,
+        levels: &str,
+    ) -> TestResult<Self> {
         let (server, first_database) = match std::env::var("FIXES_TEST_DATABASE_URL") {
             Ok(url) if !url.is_empty() => (DatabaseServer::Given, url),
             _ => start_container()?,
@@ -137,8 +163,8 @@ impl Fixes {
             .env("FIXES_LISTEN", &address)
             .env("FIXES_URL", &url)
             .env("FIXES_WEB_DIR", &folder)
-            // Also the debug lines of Fixes itself, which must not have a person either.
-            .env("RUST_LOG", "info,fixes_server=debug")
+            .env(ENCRYPTION_KEY, encryption_key())
+            .env("RUST_LOG", levels)
             // Also the standard error, where a panic writes.
             .stderr(output.try_clone()?)
             .stdout(output);
@@ -151,6 +177,7 @@ impl Fixes {
         }
         let mut fixes = Self {
             program: program.spawn()?,
+            command: program,
             log,
             url,
             database: PgPool::connect_lazy(database.as_str())?,
@@ -178,6 +205,22 @@ impl Fixes {
             }
             sleep(Duration::from_millis(50)).await;
         }
+    }
+
+    /// Stops the program and starts it with another encryption key. The database, the address and the log stay.
+    pub async fn start_again_with_encryption_key(&mut self, key: &str) -> TestResult {
+        let sent = Command::new("kill")
+            .arg(self.program.id().to_string())
+            .status()?;
+        assert!(sent.success(), "the program got no stop signal");
+        self.program.wait()?;
+        self.program = self.command.env(ENCRYPTION_KEY, key).spawn()?;
+        self.wait_until_ready().await
+    }
+
+    /// The log of the program until now, for a test that searches it and then ends as each other test.
+    pub fn log_so_far(&self) -> TestResult<String> {
+        Ok(std::fs::read_to_string(&self.log)?)
     }
 
     /// A browser without cookies.

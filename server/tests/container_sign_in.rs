@@ -3,6 +3,7 @@
 
 mod audit_record;
 mod identity_provider;
+mod model_settings;
 mod people_access;
 mod provider_change;
 mod refused_sign_ins;

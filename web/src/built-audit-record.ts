@@ -1,8 +1,13 @@
 // Answers of a pretend server for the audit record, for the browser tests.
 import type { Route } from '@playwright/test';
-import type { AuditEntry, AuditPage, Party } from './lib/api/client';
+import type { AuditEntry, Party } from './lib/api/client';
 
 type Answer = (route: Route) => Promise<void>;
+// NOTE: local, because the contract has no model actions and no entry without a subject yet. Build uses the generated type.
+export type Entry = Omit<AuditEntry, 'action' | 'subject'> & {
+	action: AuditEntry['action'] | 'model_changed' | 'model_key_saved';
+	subject: Party | null;
+};
 /** The parameters of one question, as the page sent them. */
 export type Question = Record<string, string>;
 
@@ -11,7 +16,13 @@ export const EXPORT_PATH = '/api/v1/audit-entries/export';
 export const FILE_NAME = 'fixes-audit-record.csv';
 export const EXPORT_LIMIT = 50_000;
 const PAGE_SIZE = 25;
-const ACTIONS = ['first_admin_named', 'role_given', 'role_taken'];
+const ACTIONS = [
+	'first_admin_named',
+	'role_given',
+	'role_taken',
+	'model_changed',
+	'model_key_saved'
+];
 const FILTER = ['person_id', 'action', 'from', 'until'];
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 /** RFC 3339 with an offset, which the real server needs to know the moment. */
@@ -71,6 +82,24 @@ export const auditEntries = {
 	}
 } satisfies Record<string, AuditEntry>;
 
+/** A first save in the panel Model: two entries in one transaction, without a changed person. */
+export const modelEntries = {
+	changed: {
+		id: '019b5000-0000-7000-8000-000000000005',
+		created_at: '2026-12-25T10:30:00.000000Z',
+		action: 'model_changed',
+		person: ada,
+		subject: null
+	},
+	keySaved: {
+		id: '019b5000-0000-7000-8000-000000000006',
+		created_at: '2026-12-25T10:30:00.000000Z',
+		action: 'model_key_saved',
+		person: ada,
+		subject: null
+	}
+} satisfies Record<string, Entry>;
+
 /** 30 entries of November 2026, one each day at 12:00, so that a filter for them has a second page with 5. */
 export const manyEntries: AuditEntry[] = Array.from({ length: 30 }, (_, index) => ({
 	id: `019b5000-0000-7000-9000-0000000000${String(index + 10)}`,
@@ -89,7 +118,7 @@ const cell = (text: string) =>
 	`"${/^[=+\-@\t\r]/.test(text) ? "'" : ''}${text.replaceAll('"', '""')}"`;
 
 /** The whole file for these entries, as the real server makes it. */
-export function fileOf(entries: AuditEntry[]): string {
+export function fileOf(entries: Entry[]): string {
 	const rows = entries.map(({ id, created_at, action, person, subject }) => [
 		id,
 		created_at,
@@ -97,9 +126,9 @@ export function fileOf(entries: AuditEntry[]): string {
 		person.id,
 		person.name,
 		person.email ?? '',
-		subject.id,
-		subject.name,
-		subject.email ?? ''
+		subject?.id ?? '',
+		subject?.name ?? '',
+		subject?.email ?? ''
 	]);
 	// The byte order mark, without which Excel reads the file in another character set.
 	return '\ufeff' + [HEADER, ...rows].map((row) => `${row.map(cell).join(',')}\r\n`).join('');
@@ -130,7 +159,7 @@ function readFilter(query: URLSearchParams, known: string[]): Filter | undefined
 /** The audit operations of the real server for an Admin, with the same filter for the list and the file. */
 export class AuditRecord {
 	/** Each entry, in any order. */
-	entries: AuditEntry[] = Object.values(auditEntries);
+	entries: Entry[] = Object.values(auditEntries);
 	/** The parameters of each question for a page of entries, also of one that was refused. */
 	listAsked: Question[] = [];
 	exportAsked: Question[] = [];
@@ -171,9 +200,9 @@ export class AuditRecord {
 	}
 
 	/** The newest first. */
-	#matching(filter: Filter): AuditEntry[] {
+	#matching(filter: Filter): Entry[] {
 		const { person, actions, from, until } = filter;
-		const matches = (entry: AuditEntry) => {
+		const matches = (entry: Entry) => {
 			const time = Date.parse(entry.created_at);
 			return (
 				(person === undefined || entry.person.id === person) &&
@@ -182,7 +211,7 @@ export class AuditRecord {
 				(until === undefined || time < until)
 			);
 		};
-		const newestFirst = (one: AuditEntry, other: AuditEntry) =>
+		const newestFirst = (one: Entry, other: Entry) =>
 			Date.parse(other.created_at) - Date.parse(one.created_at) || other.id.localeCompare(one.id);
 		return this.entries.filter(matches).sort(newestFirst);
 	}
@@ -206,7 +235,7 @@ export class AuditRecord {
 		const start = starts.find((rows) => cursor === (rows ? cursorAfter(rows) : null));
 		if (start === undefined) return this.#refusals.invalidRequest;
 		const end = start + PAGE_SIZE;
-		const page: AuditPage = {
+		const page = {
 			audit_entries: matching.slice(start, end),
 			people: this.#people(),
 			next_cursor: end < matching.length ? cursorAfter(end) : null

@@ -1,5 +1,7 @@
 //! Starts the real program with a configuration or a database that is not usable.
 
+mod encryption_key;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -7,9 +9,19 @@ use std::process::{Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 const PASSWORD: &str = "do-not-log-me";
+const KEY: &str = "FIXES_ENCRYPTION_KEY";
+const KEY_FILE: &str = "FIXES_ENCRYPTION_KEY_FILE";
+
+/// An encryption key of `bytes` bytes as an install gives it. 32 bytes are a good one.
+fn encryption_key(bytes: usize) -> String {
+    STANDARD.encode(&b"a-test-key-of-Fixes-do-not-use!!+"[..bytes])
+}
 
 /// A web folder that is good enough to pass the configuration check.
 fn web_folder(test: &str) -> std::io::Result<PathBuf> {
@@ -24,6 +36,7 @@ fn program(database_url: Option<&str>, web: &Path) -> Command {
     program
         .env_clear()
         .env("FIXES_LISTEN", "127.0.0.1:0")
+        .env(KEY, encryption_key(32))
         .env("FIXES_WEB_DIR", web);
     if let Some(url) = database_url {
         program.env("DATABASE_URL", url);
