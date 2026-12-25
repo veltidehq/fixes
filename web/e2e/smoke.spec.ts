@@ -15,5 +15,7 @@ test('a person without a session sees a working page and gets no data', async ({
 	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 	await expect(page.getByRole('navigation')).toHaveCount(0);
 	expect(failures).toEqual([]);
-	expect((await page.request.get('/api/v1/people')).status()).toBe(401);
+	// The deployment of CI has no identity provider, but a dev loop can have one.
+	const refusal = await (await page.request.get('/api/v1/people')).json();
+	expect(['sign_in_not_set_up', 'signed_out']).toContain(refusal.error.code);
 });
