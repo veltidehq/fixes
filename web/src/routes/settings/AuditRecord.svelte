@@ -22,17 +22,19 @@
 	const ENTRIES = 'entries';
 	/** The server cannot read the last days of the year 9999. */
 	const LAST_DAY = '9998-12-31';
+	// NOTE: the focus border is 1.5px: 1px of border and 0.5px of shadow, because a wider border moves the next field.
 	const FIELD =
-		'mt-2 block min-h-field max-w-full rounded-sm border border-field-border bg-canvas px-3 hover:border-text-3';
+		'mt-2 block min-h-field max-w-full rounded-sm border border-field-border bg-canvas px-3 hover:border-text-3 focus-visible:border-focus focus-visible:shadow-[inset_0_0_0_0.5px_var(--focus)]';
 
 	const words = text.auditRecord;
 	const session = getSession();
 	/** The filter of the entries on the page. */
 	const applied = $derived(filterOf(page.url.searchParams));
 	const cursor = $derived(page.url.searchParams.get('cursor'));
-	/** What the person chooses. Each new address sets the fields again. */
+	const search = $derived(page.url.search);
+	/** What the person chooses. Each new filter or page of the address sets the fields again; a new part after `#` does not. */
 	const fields = $derived.by(() => {
-		const fields = $state(filterOf(page.url.searchParams));
+		const fields = $state(filterOf(new URLSearchParams(search)));
 		return fields;
 	});
 	let people = $state.raw<Party[]>([]);

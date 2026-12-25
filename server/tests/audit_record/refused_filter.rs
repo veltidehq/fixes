@@ -1,11 +1,11 @@
-//! AC3 and AC5: Fixes refuses a filter that it cannot read, and the role comes before the filter.
+//! Fixes refuses a filter that it cannot read, and the role comes before the filter.
 
 use super::list_and_file::{address, entries_of};
 use super::{ENTRIES, EXPORT};
 use crate::people_access::{GRACE, end, refusal, signed_in};
 use crate::{ADA, TestResult, install};
 
-/// The matrix row "List", error handling: Fixes refuses what it cannot read, and never ignores it.
+/// Fixes refuses what it cannot read, and never ignores it.
 #[tokio::test]
 async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
     let install = install("audit_filter", "ada@example.com").await?;
@@ -51,7 +51,7 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
             let address = address(path, filter);
             let answer = ada.get(&address).await?;
             assert_eq!(refusal(&answer), refused, "{address}");
-            // AC5: the role comes before the parameters, so a person below the role learns nothing about them.
+            // The role comes before the parameters, so a person below the role learns nothing about them.
             let answer = grace.get(&address).await?;
             assert_eq!(refusal(&answer), forbidden, "{address}");
             let head = grace.send("HEAD", &address, None).await?;

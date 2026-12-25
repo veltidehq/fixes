@@ -1,4 +1,4 @@
-//! AC2, rule 2: a module that does an action of the audit record writes entries.
+//! A module that does an action of the audit record writes entries.
 //! Limit: this sees a module without a call, not one missing call in a module. The review of each story checks that.
 
 use std::fs;
@@ -64,6 +64,11 @@ fn after_the_block(text: &str) -> &str {
     ""
 }
 
+/// Says whether the code of a file calls `audit::record`.
+fn calls(file: &Path) -> bool {
+    code_of(&fs::read_to_string(file).unwrap()).contains(CALL)
+}
+
 /// Says whether a file in `folder` calls `audit::record` outside its tests.
 fn has_call(folder: &Path) -> bool {
     let entries = fs::read_dir(folder).unwrap();
@@ -72,12 +77,11 @@ fn has_call(folder: &Path) -> bool {
         if path.is_dir() {
             return name != "tests" && has_call(&path);
         }
-        let is_code = name.ends_with(".rs") && name != "tests.rs";
-        is_code && code_of(&fs::read_to_string(&path).unwrap()).contains(CALL)
+        name.ends_with(".rs") && name != "tests.rs" && calls(&path)
     })
 }
 
-/// Each module in `source` that breaks the rule. A module without a folder does not exist yet.
+/// Each module in `source` that breaks the rule. A module without a folder and without a file does not exist yet.
 fn problems(source: &Path, not_yet: &[(&str, &str)]) -> Vec<String> {
     let mut problems = Vec::new();
     for (module, story) in not_yet {
@@ -88,12 +92,14 @@ fn problems(source: &Path, not_yet: &[(&str, &str)]) -> Vec<String> {
         }
     }
     for (module, action) in MODULES {
-        let folder = source.join(module);
-        if !folder.is_dir() {
+        // A module is `<module>/`, `<module>.rs`, or both.
+        let (folder, file) = (source.join(module), source.join(format!("{module}.rs")));
+        if !folder.is_dir() && !file.is_file() {
             continue;
         }
         let later = not_yet.iter().find(|(named, _)| *named == module);
-        match (has_call(&folder), later) {
+        let writes = (folder.is_dir() && has_call(&folder)) || (file.is_file() && calls(&file));
+        match (writes, later) {
             (true, None) | (false, Some(_)) => {}
             (false, None) => problems.push(format!(
                 "{module} does {action}, but no code of it calls audit::record"
@@ -152,6 +158,9 @@ fn a_module_without_a_call_fails_the_same_check() {
         Planted::problems(&[("secrets/store/keys.rs", WRITES)], &[]),
         none
     );
+    assert_eq!(Planted::problems(&[("secrets.rs", WRITES)], &[]), none);
+    let beside_its_folder = [("secrets.rs", WRITES), ("secrets/keys.rs", "fn key() {}\n")];
+    assert_eq!(Planted::problems(&beside_its_folder, &[]), none);
     // Code after an item of the tests counts, as in a `mod.rs` that names its tests first.
     let after_tests = format!(
         "#[cfg(test)]\nmod tests;\n\n#[cfg(test)]\nmod more {{\n    fn one() {{}}\n}}\n\n{WRITES}"
@@ -169,6 +178,10 @@ fn a_module_without_a_call_fails_the_same_check() {
     let in_tests = format!("fn save() {{}}\n\n#[cfg(test)]\nmod tests {{\n    {WRITES}}}\n");
     for (case, files) in [
         ("no call", vec![("secrets/mod.rs", "fn save() {}\n")]),
+        (
+            "a module of one file",
+            vec![("secrets.rs", "fn save() {}\n")],
+        ),
         ("no file", vec![("secrets/README.md", WRITES)]),
         (
             "a comment",

@@ -152,7 +152,7 @@ fn planted_change(method: &str, audit: &str) -> String {
     )
 }
 
-/// AC2, rule 1: a later operation that changes something cannot leave the audit record out.
+/// A later operation that changes something cannot leave the audit record out.
 #[test]
 fn each_operation_that_changes_something_declares_its_audit_actions() {
     let audit_of = |audit: &str| openapi::read(&planted_change("patch", audit));

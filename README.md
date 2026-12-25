@@ -78,7 +78,8 @@ In Settings, Audit record an Admin sees each change of a role: who made it, whom
 
 - **The filter** has the person who made the change, the action, and the first and the last day. Days and times are in the time zone of your browser.
 - **Export** saves the entries that match as `fixes-audit-record.csv`, with times in UTC. A file has at most 50,000 entries. If more match, there is no file: choose a shorter time.
-- **In the file,** a name or an address that starts with `=`, `+`, `-`, `@`, a tab or a return has a `'` before it, so that a spreadsheet does not run it as a formula. `person_id` and `subject_id` are values of `id` in `access.people`, which also has the subject of each person at the provider.
+- **In the file,** the cells are in quotes, with commas between them. A name or an address that starts with `=`, `+`, `-`, `@`, a tab or a return has a `'` before it, so that a spreadsheet does not run it as a formula. `person_id` and `subject_id` are values of `id` in `access.people`, which also has the subject of each person at the provider.
+- **Where Excel uses `;` between cells,** do not open the file directly. Excel does not split the rows at the commas there, and it can split a name at a `;`, so the protection against formulas can fail. Import the file with Data, From Text/CSV.
 
 The record has limits:
 

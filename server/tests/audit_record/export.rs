@@ -1,4 +1,4 @@
-//! AC3, the limits of the file: all entries that match or no file, and an answer in time.
+//! The limits of the file: all entries that match or no file, and an answer in time.
 
 use std::time::{Duration, Instant};
 
@@ -57,7 +57,7 @@ async fn container_too_many_entries_give_no_file() -> TestResult {
     end(install, &[&ada], &[ADA]).await
 }
 
-/// The matrix row "Database down or silent": the page waits 5 s for the list and 15 s for the file.
+/// A database that is down or silent: the page waits 5 s for the list and 15 s for the file.
 #[tokio::test]
 async fn container_a_silent_database_gives_no_entries_and_no_file() -> TestResult {
     let install = install("audit_silent", "ada@example.com").await?;

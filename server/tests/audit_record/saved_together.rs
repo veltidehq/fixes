@@ -1,4 +1,4 @@
-//! AC1: a change and its entry are saved together. When one of them fails, the other one is not saved.
+//! A change and its entry are saved together. When one of them fails, the other one is not saved.
 
 use std::time::{Duration, Instant};
 

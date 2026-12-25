@@ -73,7 +73,7 @@ async fn database_time(install: &Install) -> TestResult<String> {
         .await?)
 }
 
-/// AC1: role given, role taken and the first Admin have one entry each. No change, no entry.
+/// Role given, role taken and the first Admin have one entry each. No change, no entry.
 #[tokio::test]
 async fn container_each_role_change_has_one_entry() -> TestResult {
     let install = install("audit_changes", "ada@example.com").await?;
@@ -165,7 +165,7 @@ async fn container_each_role_change_has_one_entry() -> TestResult {
     end(install, &browsers, &[ADA, GRACE, ADA_KING]).await
 }
 
-/// AC1, "Two changes at the same time": one entry for each change that is done, with the time after its wait.
+/// Two changes at the same time: one entry for each change that is done, with the time after its wait.
 #[tokio::test]
 async fn container_two_changes_at_the_same_time_have_one_entry_for_each_that_is_done() -> TestResult
 {
@@ -226,7 +226,7 @@ async fn container_two_changes_at_the_same_time_have_one_entry_for_each_that_is_
 const GIVE: Option<(&str, &str)> = Some(("application/json", r#"{"is_admin": true}"#));
 const TAKE: Option<(&str, &str)> = Some(("application/json", r#"{"is_admin": false}"#));
 
-/// AC2: each operation that changes something writes exactly the entries that the contract declares for it.
+/// Each operation that changes something writes exactly the entries that the contract declares for it.
 #[tokio::test]
 async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult {
     let operations = contract::read(contract::FILE)?;

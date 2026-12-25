@@ -4,6 +4,7 @@ import {
 	TAKEN,
 	action,
 	alert,
+	changedBy,
 	entriesTitle,
 	entryRows,
 	exportButton,
@@ -48,6 +49,60 @@ test('the date fields refuse a day that is too late for the server', async ({ pa
 	expect(server.audit.listAsked).toEqual([{}]);
 	await show(page).click();
 	await expect.poll(() => server.audit.listAsked).toHaveLength(2);
+});
+
+test('a link to a part of this page keeps the fields that are not shown yet', async ({
+	page,
+	server
+}) => {
+	await openPanel(page);
+	await from(page).fill('2026-12-01');
+	await action(page, TAKEN).check();
+	await page.getByRole('link', { name: 'Skip to the content' }).focus();
+	await page.keyboard.press('Enter');
+	await expect(page).toHaveURL(`${PATH}#main`);
+	await expect(from(page)).toHaveValue('2026-12-01');
+	await expect(action(page, TAKEN)).toBeChecked();
+	expect(server.audit.listAsked).toEqual([{}]);
+});
+
+test.describe('on a screen with two device pixels for each pixel', () => {
+	// A border of 1.5px is 1px on other screens, so only here a wider border moves the next field.
+	test.use({ deviceScaleFactor: 2 });
+
+	test('a field with the focus has a border of 1.5px in the colour of the focus ring, and keeps its size', async ({
+		page
+	}) => {
+		await openPanel(page);
+		for (const field of [changedBy(page), from(page), to(page)]) {
+			const look = () =>
+				field.evaluate((element) => {
+					const { borderTopColor, borderTopWidth, boxShadow, outlineColor } =
+						getComputedStyle(element);
+					const { x, width, height } = element.getBoundingClientRect();
+					return {
+						border: `${borderTopWidth} ${borderTopColor}`,
+						boxShadow,
+						outlineColor,
+						x,
+						width,
+						height
+					};
+				});
+			const before = await look();
+			await field.focus();
+			const border = async () => (await look()).border;
+			await expect.poll(border).toBe(`1px ${(await look()).outlineColor}`);
+			const { boxShadow, outlineColor: ring, x, width, height } = await look();
+			expect(before.border).not.toBe(`1px ${ring}`);
+			expect(boxShadow.endsWith(`${ring} 0px 0px 0px 0.5px inset`), boxShadow).toBe(true);
+			expect({ x, width, height }).toEqual({
+				x: before.x,
+				width: before.width,
+				height: before.height
+			});
+		}
+	});
 });
 
 for (const query of ['from=yesterday', 'to=2026-02-30', 'person=ada', 'action=role_lost']) {

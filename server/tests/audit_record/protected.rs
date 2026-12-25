@@ -1,4 +1,4 @@
-//! AC4: the database refuses to change or delete an entry, also for the database user of the server.
+//! The database refuses to change or delete an entry, also for the database user of the server.
 //! Limit: this user owns the table, so it can go around the protection, for example with `ALTER TABLE`. The README says so.
 
 use sqlx::AssertSqlSafe;
@@ -99,8 +99,12 @@ async fn container_the_database_refuses_to_change_an_entry() -> TestResult {
             run(&install, format!("DROP TABLE {COPY}")).await?;
 
             let refused = attempt(&install, statement, is_replica).await?;
-            let is_refused = matches!(refused, Err(sqlx::Error::Database(_)));
-            assert!(is_refused, "{case}: {refused:?}");
+            // The code of the trigger, because another error of PostgreSQL is not this refusal.
+            let code = match &refused {
+                Err(sqlx::Error::Database(error)) => error.code().map(String::from),
+                _ => None,
+            };
+            assert_eq!(code.as_deref(), Some("42501"), "{case}: {refused:?}");
             assert_eq!(rows(&install, TABLE).await?, entries, "{case}");
         }
     }

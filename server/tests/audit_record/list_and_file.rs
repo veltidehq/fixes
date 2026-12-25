@@ -1,4 +1,4 @@
-//! AC3: the list and the file have exactly the entries that match the filter, the newest first.
+//! The list and the file have exactly the entries that match the filter, the newest first.
 
 use serde_json::{Value, json};
 use url::form_urlencoded::Serializer;
