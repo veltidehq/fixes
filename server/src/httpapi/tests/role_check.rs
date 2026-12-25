@@ -326,8 +326,10 @@ async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
     let text = log.text();
     // The changes of the Admin came to the database, which is away.
     assert!(text.contains("a request to the API failed"), "{text}");
-    for secret in ["the-client-secret", COOKIE, "Ada Lovelace"] {
-        assert!(!text.contains(secret), "{secret}: {text}");
+    // The message gives only the position, because CodeQL refuses a secret in the output of a test too.
+    let secrets = ["the-client-secret", COOKIE, "Ada Lovelace"];
+    for (position, secret) in secrets.into_iter().enumerate() {
+        assert!(!text.contains(secret), "the log has secret {position}");
     }
 }
 
