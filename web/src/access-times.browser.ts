@@ -53,6 +53,25 @@ test('with the server away, the band gives the time when the people were loaded'
 	await expectTime(page, '09:13');
 });
 
+test('with the server away, the band gives the time when the entries were loaded', async ({
+	page,
+	server
+}) => {
+	const entries = panel(page).getByRole('listitem');
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/settings/audit-record'));
+	await expect(entries).toHaveCount(3);
+	// Two more answers of the server, the last one at 09:13: the entries are still from 09:12.
+	for (const asked of [2, 3]) {
+		await afterReadyz(page, () => page.clock.fastForward(30_000));
+		expect(server.asked).toBe(asked);
+	}
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:12');
+	await expect(entries).toHaveCount(3);
+});
+
 test('people who come after the person left the panel give no time to another page', async ({
 	page,
 	server

@@ -45,25 +45,25 @@ export const parties = {
 } satisfies Record<string, Party>;
 
 const { ada, grace, hedy } = parties;
-/** The entries of each test at its start, the oldest first. */
+/** The entries of each test at its start, the oldest first. A time has 6 digits after the second, as the real server sends it. */
 export const auditEntries = {
 	firstAdmin: {
 		id: '019b5000-0000-7000-8000-000000000001',
-		created_at: '2026-12-22T08:05:00Z',
+		created_at: '2026-12-22T08:05:00.000000Z',
 		action: 'first_admin_named',
 		person: ada,
 		subject: ada
 	},
 	given: {
 		id: '019b5000-0000-7000-8000-000000000002',
-		created_at: '2026-12-23T14:30:00Z',
+		created_at: '2026-12-23T14:30:00.000000Z',
 		action: 'role_given',
 		person: ada,
 		subject: grace
 	},
 	taken: {
 		id: '019b5000-0000-7000-8000-000000000003',
-		created_at: '2026-12-24T09:12:00Z',
+		created_at: '2026-12-24T09:12:00.000000Z',
 		action: 'role_taken',
 		person: grace,
 		subject: hedy

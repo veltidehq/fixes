@@ -241,13 +241,15 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
         // The session check can need the same time before, and the page waits 5 s.
         assert!(start.elapsed() < Duration::from_millis(2400));
     }
-    // The page waits 5 s for the entries and 15 s for the file.
-    for (path, limit) in [("", 2400), ("/export", 10_400)] {
+    // The page waits 5 s for the entries and 15 s for the file, which can need more time than one page of the list.
+    for (path, least, limit) in [("", 0, 2400), ("/export", 2400, 10_400)] {
         let path = format!("/api/v1/audit-entries{path}");
         let request = api_request(Method::GET, &path, &[], None);
         let start = tokio::time::Instant::now();
         assert_not_ready(read(call(as_admin, port, request).await).await);
-        assert!(start.elapsed() < Duration::from_millis(limit), "{path}");
+        let waited = start.elapsed();
+        assert!(waited >= Duration::from_millis(least), "{path}");
+        assert!(waited < Duration::from_millis(limit), "{path}");
     }
 }
 

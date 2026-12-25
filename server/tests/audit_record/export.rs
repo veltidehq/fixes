@@ -74,7 +74,15 @@ async fn container_a_silent_database_gives_no_entries_and_no_file() -> TestResul
         // PostgreSQL gave up too. If it did not, each new try would keep one more connection.
         until_waiting(&install, |requests| requests == 0).await?;
     }
-    other.commit().await?;
+    // A file can need more time than one page of the list: this one waits 3 s for the lock and then comes.
+    let file = ada.get(EXPORT);
+    let give_the_lock_back = async {
+        until_waiting(&install, |requests| requests == 1).await?;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        Ok(other.commit().await?)
+    };
+    let (file, ()) = tokio::try_join!(file, give_the_lock_back)?;
+    assert_eq!(file.status, 200, "{file:?}");
     // The same questions get their answers now, so the lock was the cause.
     for path in [ENTRIES, EXPORT] {
         let answer = ada.get(path).await?;
