@@ -5,10 +5,10 @@ it works. Owner: Daniel decides, Vera (`bmad-agent-steward`) maintains.
 
 ## Status
 
-**building** (2026-12-24). The local loops and CI are proven, except the items in
-[Deferred](#deferred-with-the-event-that-ends-it). Open before `ready`: the readiness score, which has
-no result yet, and the Rust part of L1 (D3). The jobs `codeql` and `containers` passed with code for the
-first time in CI run 51474920015.
+**building** (2026-12-25). The local loops are proven, except the items in
+[Deferred](#deferred-with-the-event-that-ends-it). The score is above the agreed 8/10. Open before `ready`: the first
+run of the job `e2e` on our own runners (L11), a test that their network policy blocks private addresses, and Daniel's
+acceptance.
 
 Daniel starts the story loop before `ready` (S1).
 
@@ -73,7 +73,7 @@ Times are from 2026-12-23. The proofs with product code are from Story 1.1.
 
 | Loop | Mistake | Where the agent sees it | Proof |
 | --- | --- | --- | --- |
-| L1 | Type or lint error while editing | pi-lens, after each write | Seen for TOML, JSON, YAML, TypeScript and Svelte (a planted type error in `+page.svelte` was refused at line 2). **Rust: not proven.** A planted type error gave no diagnostic, because the pinned toolchain has no `rust-analyzer` (D3) |
+| L1 | Type or lint error while editing | pi-lens, after each write | Seen for TOML, JSON, YAML, TypeScript and Svelte (a planted type error in `+page.svelte` was refused at line 2). **Rust: only on demand.** A planted type error in `httpapi/mod.rs` gave no diagnostic after two writes. `lens_diagnostics` with `source=lsp` named the file, the line and both types; its first call timed out while `rust-analyzer` started (2026-12-25) |
 | L2 | File in a forbidden folder | The write is refused with the reason | A write to `server/src/utils/probe.rs` was refused with R1 |
 | L3 | Forbidden module call, skipped test, lint switched off | `check:structure`, file and line | `checks.test.mjs` plants 12 mistakes and accepts the correct form. Below 1 s |
 | L4 | Floating version, unsafe workflow, secret | `check:pins`, `check:workflows`, `check:secrets` | `checks.test.mjs` plants 14 mistakes. During the build, the gate also found an unpinned `shellcheck`, and a test found that `if: false` was not refused. Both are repaired |
@@ -82,7 +82,7 @@ Times are from 2026-12-23. The proofs with product code are from Story 1.1.
 | L7 | Wrong web code | `check:web` | Planted in a copy of `web/`: a type error (`svelte-check`, file and line), an unused variable (ESLint, file and line) and an image from another address (Vitest, with the address). Each failed |
 | L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests, 2026-12-24: the traffic test failed in CI run 51485592906 after 11 minutes, and `gh` showed the packet and the capture. After the repair, both passed in run 51490834538 |
 | L10 | A change that does not work in the running system | `mise run dev`, and `mise run e2e` | See S2: 11 to 17 s after a Rust change, 8 to 14 s after a change of the interface |
-| L11 | A deployment that does not work | CI job `e2e`, only on `develop` | **Not proven yet**: the first push of `develop` with this job proves it |
+| L11 | A deployment that does not work | CI job `e2e`, only on `develop` | `mise run ci:e2e` from the Mac: failed on a wrong check, showed the pods and deleted its namespace; passed in 8.5 minutes after the repair. **On our own runners: not proven yet**, the first push of `develop` proves it |
 | L9 | A failed or skipped job that looks green | `ci-gate` | The same run: `ci-gate` failed because `check` failed. A skipped job was refused in a local test |
 
 The full gate took 55 s on 2026-12-23 and 81 s on 2026-12-24 with the browser tests, with the Rust dependencies already built.
@@ -91,7 +91,7 @@ The full gate took 55 s on 2026-12-23 and 81 s on 2026-12-24 with the browser te
 
 | ID | Item | Trigger |
 | --- | --- | --- |
-| D3 | Proof of L1 with Rust. The proof for Svelte and L7 is done | Daniel agrees to add the component `rust-analyzer` to `mise.toml` |
+| D3 | Rust diagnostics that arrive after a write without a question. Until then, ask `lens_diagnostics` or run `check:rust` | pi-lens reports them |
 | D4 | Renovate for the pinned versions. `renovate.json` is not useful before the app is installed for `veltidehq` | Daniel installs the app |
 | D5 | `SECURITY.md` and private vulnerability reports on GitHub | Before the first public release (Epic 9) |
 | D6 | Prompt-injection cases, hostile Plugin and isolation test in CI | The stories that build them |
@@ -140,7 +140,10 @@ time in run 51474920015, without a result.
 Command: `npx @danielboothcloud/agent-readiness@0.3.2 . --format json`. The score shows missing
 subjects. It does not prove a loop, so it is not a CI job (Armoury removed its job on 2026-12-03).
 
-Result: **none yet**. The first try on 2026-12-23 was stopped before it finished.
+Result on 2026-12-25: level 3, 34 of 42 (80 %; the agreed threshold is 8/10). The scorer does not read mise tasks, so
+`.agent-profile.yml` names the evidence; without it the result is 24 of 42. Not met: pre-commit hooks (jj runs none),
+coverage (D7), `CONTRIBUTING.md`, public architecture text (A5), a deployment, bundle analysis, `SECURITY.md` (D5) and
+updates of dependencies (D4).
 
 ## Steward decisions
 
