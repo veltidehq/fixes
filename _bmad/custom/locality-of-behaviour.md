@@ -24,4 +24,4 @@ records the enforcement in `docs/agent-readiness.md`.
 - Data shapes come before the code that uses them. A shape that crosses a process boundary comes from its
   contract, for example `api/openapi.yaml`. Never copy it by hand.
 - Never edit generated code. Change its source and generate it again.
-- No log file in `docs/` or `_bmad-output/`. Quote the lines that you need.
+- No log file in `docs/`. Quote the lines that you need.

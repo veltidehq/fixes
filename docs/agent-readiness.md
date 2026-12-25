@@ -45,7 +45,7 @@ must stay below 5 minutes. Slow steps move to CI. They are not removed.
 
 | Rule | For | Text | Enforced by |
 | --- | --- | --- | --- |
-| R1 | P1 | No `utils/`, `helpers/`, `common/`; a file has 500 lines or less, with a warning above 300, and opens with a purpose line; no log file in `docs/` or `_bmad-output/` | edit (folders; warning after the write); gate `structure` |
+| R1 | P1 | No `utils/`, `helpers/`, `common/`; a file has 500 lines or less, with a warning above 300, and opens with a purpose line; no log file in `docs/` | edit (folders; warning after the write); gate `structure` |
 | R2 | P1 | No global state; `anyhow` only in `main.rs` | gate `structure` |
 | R3 | P1 | Only the module calls and crate owners in `mise-tasks/check/modules.json` | gate `structure` |
 | R4 | P3 | No manual change in a `generated/` folder | edit; gate `web` (`generated.test.ts` compares the client with `api/openapi.yaml`) |

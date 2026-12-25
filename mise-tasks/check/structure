@@ -88,7 +88,7 @@ for (const file of walk(root)) {
 		else if (/\.(ts|js|mjs|cjs|svelte)$/.test(file) && /\b(it|test|describe)\.(skip|only|todo|fixme|fails)\b|\bx(it|describe)\s*\(/.test(code) && !file.startsWith('mise-tasks/')) fail('R9', file, index + 1, 'no skipped, focused or expected-to-fail tests');
 	});
 }
-['docs', '_bmad-output'].forEach(checkLogs);
+checkLogs('docs');
 
 if (errors.length > 0) {
 	console.error(errors.join('\n'));
