@@ -1,3 +1,4 @@
+// Browser tests: the export of the audit record.
 import type { Download, Page } from '@playwright/test';
 import {
 	GIVEN,

@@ -1,3 +1,4 @@
+<!-- The menu with the person, the role and Sign out. -->
 <script lang="ts">
 	import type { Person } from '#lib/api/client.js';
 	import { text } from '#lib/text.js';

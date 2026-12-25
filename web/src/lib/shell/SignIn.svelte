@@ -1,3 +1,4 @@
+<!-- The page that takes the place of each page without a session. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';

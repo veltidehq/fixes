@@ -1,3 +1,4 @@
+// Browser tests: the filter fields of the audit record.
 import {
 	NOT_READABLE,
 	PATH,

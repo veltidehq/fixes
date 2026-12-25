@@ -1,3 +1,4 @@
+<!-- The link that starts the sign-in and returns to this page. -->
 <script lang="ts">
 	import { cn } from '#lib/cn.js';
 	import { buttonVariants } from '#lib/ui/button/index.js';

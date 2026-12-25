@@ -1,3 +1,4 @@
+<!-- One page of entries of the audit record. -->
 <script lang="ts">
 	import type { AuditPage, Party } from '#lib/api/client.js';
 	import { momentInWords, text } from '#lib/text.js';

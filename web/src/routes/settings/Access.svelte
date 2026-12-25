@@ -1,3 +1,4 @@
+<!-- The Access panel: the sign-in settings and the people. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import { getSignInSettings, listPeople } from '#lib/api/client.js';

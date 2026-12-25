@@ -1,3 +1,4 @@
+<!-- One page of people, with the links to the other pages. -->
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { PeoplePage, Person } from '#lib/api/client.js';

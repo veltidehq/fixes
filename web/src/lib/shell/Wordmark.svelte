@@ -1,3 +1,4 @@
+<!-- The mark and the name of Fixes. -->
 <script lang="ts">
 	import { text } from '#lib/text.js';
 

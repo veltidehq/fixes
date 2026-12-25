@@ -1,3 +1,4 @@
+// Browser tests: the time of the data in the band while the server is away.
 import type { Page } from '@playwright/test';
 import { answers, expect, held, people, signInSettings, test } from './built-interface';
 

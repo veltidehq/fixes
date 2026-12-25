@@ -1,3 +1,4 @@
+// All text of the interface.
 import type { AuditAction } from '#lib/api/client.js';
 
 /** All text of the interface, in one place for a later translation. */

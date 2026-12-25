@@ -1,3 +1,4 @@
+// Whether the server answers, for the band and the times of the data.
 import { createContext } from 'svelte';
 
 export type Cause = 'unreachable' | 'database';

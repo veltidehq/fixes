@@ -1,3 +1,4 @@
+// Browser tests: the entries of the audit record, and the filter in the address.
 import type { Page } from '@playwright/test';
 import {
 	GIVEN,

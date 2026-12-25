@@ -1,3 +1,4 @@
+// Who uses the page, and whether the session is open.
 import { createContext } from 'svelte';
 import { askWhoIAm, type Person, signOut } from '#lib/api/client.js';
 import type { Cause } from '#lib/server-status.svelte.js';

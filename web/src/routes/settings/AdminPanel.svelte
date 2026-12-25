@@ -1,3 +1,4 @@
+<!-- Shows a settings panel only to an Admin. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { getSession } from '#lib/session.svelte.js';

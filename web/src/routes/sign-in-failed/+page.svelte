@@ -1,3 +1,4 @@
+<!-- The page after a sign-in that failed, with the cause. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import OutsidePage from '#lib/shell/OutsidePage.svelte';

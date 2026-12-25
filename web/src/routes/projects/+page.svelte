@@ -1,3 +1,4 @@
+<!-- Projects. -->
 <script lang="ts">
 	import { getSession } from '#lib/session.svelte.js';
 	import Columns from '#lib/shell/Columns.svelte';

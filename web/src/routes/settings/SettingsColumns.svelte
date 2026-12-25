@@ -1,3 +1,4 @@
+<!-- The columns of a settings page, with the list of its panels. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { getSession } from '#lib/session.svelte.js';

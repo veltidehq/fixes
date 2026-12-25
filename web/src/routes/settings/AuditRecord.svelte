@@ -1,3 +1,4 @@
+<!-- The Audit record panel: filter, entries and export. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto } from '$app/navigation';

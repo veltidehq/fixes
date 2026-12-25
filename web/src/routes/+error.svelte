@@ -1,3 +1,4 @@
+<!-- The page for each error of the router. -->
 <script lang="ts">
 	import { page } from '$app/state';
 	import ErrorPage from '#lib/shell/ErrorPage.svelte';

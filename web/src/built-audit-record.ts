@@ -1,3 +1,4 @@
+// Answers of a pretend server for the audit record, for the browser tests.
 import type { Route } from '@playwright/test';
 import type { AuditEntry, AuditPage, Party } from './lib/api/client';
 

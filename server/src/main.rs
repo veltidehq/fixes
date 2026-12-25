@@ -1,3 +1,5 @@
+//! Starts Fixes: reads the settings, opens the database and connects the modules.
+
 mod access;
 mod httpapi;
 

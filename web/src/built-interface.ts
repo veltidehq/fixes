@@ -1,3 +1,4 @@
+// Opens the built interface with a pretend server, for the browser tests.
 import { type Page, type Route, expect, test as base } from '@playwright/test';
 import { AuditRecord } from './built-audit-record';
 import type { PeoplePage, Person, SignInSettings } from './lib/api/client';

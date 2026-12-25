@@ -20,9 +20,10 @@ Agreed with Daniel on 2026-12-23. The base is the setup of Armoury, reduced to w
 | --- | --- |
 | A1 | Agents work directly on Daniel's Mac, with mise. This is **not sandboxed**. A devcontainer was offered and declined |
 | A2 | The broad GitHub token in agent sessions is an accepted risk until 2027-02-06. Then replace it with a token for this repository only |
-| A3 | GitHub Actions on GitHub-hosted runners, with mise tasks as the one place for the logic. No Dagger |
+| A3 | GitHub Actions, with mise tasks as the one place for the logic. No Dagger. Changed on 2026-12-25 (S2): only the job `e2e` uses our own runners, `veltide-arc`; every other job uses GitHub-hosted runners |
 | A4 | Tests that need a container run only in CI. A story pushes one time, at its close, so such a failure shows late. If it hurts, start a local Podman machine |
 | A5 | The planning documents stay private in `_bmad-output/`, outside this public repository. **They have no backup until Daniel chooses a place** |
+| A7 | The dev loop and the job `e2e` run on Daniel's Okteto, as for Armoury (S2) |
 | A6 | `main` needs a green `ci-gate`. Only Daniel moves `main` |
 
 ## Principles
@@ -45,7 +46,7 @@ must stay below 5 minutes. Slow steps move to CI. They are not removed.
 
 | Rule | For | Text | Enforced by |
 | --- | --- | --- | --- |
-| R1 | P1 | No `utils/`, `helpers/`, `common/`; a file has 500 lines or less | edit (folders); gate `structure` |
+| R1 | P1 | No `utils/`, `helpers/`, `common/`; a file has 500 lines or less, with a warning above 300, and opens with a purpose line; no log file in `docs/` or `_bmad-output/` | edit (folders; warning after the write); gate `structure` |
 | R2 | P1 | No global state; `anyhow` only in `main.rs` | gate `structure` |
 | R3 | P1 | Only the module calls and crate owners in `mise-tasks/check/modules.json` | gate `structure` |
 | R4 | P3 | No manual change in a `generated/` folder | edit; gate `web` (`generated.test.ts` compares the client with `api/openapi.yaml`) |
@@ -55,7 +56,7 @@ must stay below 5 minutes. Slow steps move to CI. They are not removed.
 | R8 | P2 | No known vulnerable, unlicensed or unsigned dependency | gate `rust` (cargo-deny), `web` (npm signatures) |
 | R9 | P4 | Tests pass; none is skipped, ignored or focused | gate `rust`, `web` (Vitest and Playwright), `structure` |
 | R10 | P4 | Container tests run in CI and cannot be empty once there is Rust code | CI job `containers` |
-| R11 | P2 | Workflows are read-only, hide no failure and give no secret to a fork; `ci-gate` needs every job | gate `workflows` |
+| R11 | P2 | Workflows are read-only, hide no failure and give no secret to a fork; `ci-gate` needs every job. Only `e2e` may use `veltide-arc`, and only for a push to `develop` | gate `workflows`; the runner group on GitHub |
 | R12 | P6 | `AGENTS.md` is the only context file for agents | edit |
 | R13 | P4 | No merge to `main` without a green `ci-gate` | GitHub ruleset "main: require ci-gate", no bypass |
 
@@ -80,6 +81,8 @@ Times are from 2026-12-23. The proofs with product code are from Story 1.1.
 | L6 | Wrong Rust behaviour | `check:rust`, nextest with expected and actual value | Throwaway crate: `left: 1, right: 2` in 5.7 s, passed after the repair |
 | L7 | Wrong web code | `check:web` | Planted in a copy of `web/`: a type error (`svelte-check`, file and line), an unused variable (ESLint, file and line) and an image from another address (Vitest, with the address). Each failed |
 | L8 | Failure only in CI, or a container test | `gh run view --log-failed` | CI run 51461349047 on 2026-12-23: a forbidden module call failed in the job `check` after 20 s, and `gh` showed the file, line and rule. Container tests, 2026-12-24: the traffic test failed in CI run 51485592906 after 11 minutes, and `gh` showed the packet and the capture. After the repair, both passed in run 51490834538 |
+| L10 | A change that does not work in the running system | `mise run dev`, and `mise run e2e` | See S2: 11 to 17 s after a Rust change, 8 to 14 s after a change of the interface |
+| L11 | A deployment that does not work | CI job `e2e`, only on `develop` | **Not proven yet**: the first push of `develop` with this job proves it |
 | L9 | A failed or skipped job that looks green | `ci-gate` | The same run: `ci-gate` failed because `check` failed. A skipped job was refused in a local test |
 
 The full gate took 55 s on 2026-12-23 and 81 s on 2026-12-24 with the browser tests, with the Rust dependencies already built.
@@ -116,6 +119,10 @@ time in run 51474920015, without a result.
 - **Network:** not limited.
 - **Pull requests from outside:** each run needs an approval. Workflows have a read-only token, no
   secrets and only GitHub-hosted runners.
+- **Our own runners (`veltide-arc`):** GitHub gives them only to `ci.yml` on `develop` of `fixes` and `infra`, so a pull
+  request cannot use them, also after an approval. Each job has a new pod. A network policy permits the internet, Okteto and
+  the dev cluster, and no other private address. **Accepted risk:** the runners have the Okteto token that Armoury also uses,
+  so bad code on `develop`, for example a dependency, can reach the namespaces of all three products.
 - **Setup from nothing:** `mise install`, then `mise run check`.
 
 ## Agent surface
@@ -143,3 +150,14 @@ Result: **none yet**. The first try on 2026-12-23 was stopped before it finished
 - **What this gives up:** the score, and the proof of the Rust and web steps with real code.
 - **Cover:** Story 1.1 supplies that proof (D1, D3). Its review must check it.
 - **Revisit:** at the close of Story 1.1.
+
+### S2: The dev loop, `e2e` and the file rules of Armoury (2026-12-25)
+
+- **Decision (Daniel):** the same dev loop, linting and Locality of Behaviour rules in Armoury, Fixes and Infra. Cluster
+  jobs run on our own runners and all others on GitHub-hosted ones.
+- **What changed:** `okteto.yaml`, `deploy/dev/`, the tasks `dev`, `e2e` and `ci:e2e`, the job `e2e`, the rules R1 and
+  R11, the lints in `Cargo.toml` and the rules of ESLint against text that runs as code.
+- **Measured:** first start of the dev container 16 minutes; then 11 to 17 s from a saved Rust file to the new answer, and 8 to 14 s from
+  a saved Svelte file to the new page.
+- **What this gives up:** a pull request gets no `e2e`, and `ci-gate` accepts that there. `develop` always needs it.
+- **Revisit:** when a pull request from outside must run `e2e`, or when `e2e` is the slowest job.

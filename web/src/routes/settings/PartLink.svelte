@@ -1,3 +1,4 @@
+<!-- A link to a part of a settings page, which gets the focus. -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Path } from '$app/types';

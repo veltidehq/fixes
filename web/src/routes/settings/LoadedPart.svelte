@@ -1,3 +1,4 @@
+<!-- A part of a panel that loads its own data, with its skeleton and its failure. -->
 <script lang="ts" generics="T">
 	import { type Snippet, onMount, tick } from 'svelte';
 	import type { Answer } from '#lib/api/client.js';

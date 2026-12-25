@@ -1,3 +1,4 @@
+<!-- The page for an address that does not exist or a page that failed. -->
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';

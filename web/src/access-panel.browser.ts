@@ -1,3 +1,4 @@
+// Browser tests: late answers, focus and confirmation in the Access panel.
 import type { Page } from '@playwright/test';
 import { answers, expect, held, people, signInSettings, test } from './built-interface';
 

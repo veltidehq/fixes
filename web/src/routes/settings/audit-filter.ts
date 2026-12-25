@@ -1,3 +1,4 @@
+// The filter of the audit record, between the fields, the address and the server.
 import type { AuditAction, AuditQuestion } from '#lib/api/client.js';
 
 /** The filter as the fields and the address have it. An empty value permits each entry. */

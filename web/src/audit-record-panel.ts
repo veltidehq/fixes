@@ -1,3 +1,4 @@
+// Locators and names of the audit record, for its browser tests.
 import { type Locator, type Page, expect } from '@playwright/test';
 import type { Question } from './built-audit-record';
 

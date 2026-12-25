@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="End-to-end tests against a running Fixes: the dev loop, or the address in FIXES_E2E_URL"
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../web"
+export FIXES_E2E_URL="${FIXES_E2E_URL:-http://127.0.0.1:8081}"
+echo "e2e: testing $FIXES_E2E_URL"
+[ -d node_modules ] || npm ci --no-audit --no-fund
+npx --no -- playwright install --only-shell chromium
+npx --no -- playwright test --config playwright.e2e.config.ts

@@ -1,3 +1,4 @@
+// Browser tests: the people, their role and the sign-in settings in the Access panel.
 import type { Locator, Page } from '@playwright/test';
 import { type Answer, answers, expect, people, signInSettings, test } from './built-interface';
 import type { PeoplePage } from './lib/api/client';

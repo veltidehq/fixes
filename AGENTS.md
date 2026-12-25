@@ -11,6 +11,8 @@ reason and the proof for each check.
 | `mise install` | Install the pinned tools |
 | `mise run check` | The project gate. It must pass before each handoff |
 | `mise run check:<step>` | One step: `pins`, `workflows`, `structure`, `secrets`, `tasks`, `rust`, `web` |
+| `mise run dev` | The dev loop: Fixes on Okteto at `http://127.0.0.1:8081`, with each change of the server and the interface |
+| `mise run e2e` | The end-to-end tests of `web/e2e/` against the dev loop |
 | `gh run view --log-failed` | Read a failed CI run |
 
 - Run Cargo and npm with the pinned tools: `mise x -- cargo ...`. `npm run format` in `web/` repairs the format.
@@ -22,11 +24,23 @@ reason and the proof for each check.
   Exception: `container_sign_in` also runs here, with `FIXES_TEST_DATABASE_URL` set to a PostgreSQL server:
   `mise x -- cargo nextest run --locked --profile containers -E 'binary(container_sign_in)'`.
 
+## Dev loop
+
+- Keep `mise run dev` running while you write code, and look at each change there. Copy `mise.local.toml.example` to
+  `mise.local.toml` one time. Use `mise run dev --deploy` after a change in `deploy/`.
+- The dev database keeps its data. A saved migration runs at once, so finish it before you save it: PostgreSQL refuses
+  a migration that changes after it ran.
+- Each `okteto` and `kubectl` command names its context and namespace. Never use the current context, because this Mac
+  has contexts of other systems. Change only `fixes-dev`.
+- **The CI job `e2e` runs only after a push to `develop`,** on our own runners. A pull request skips it. A story closes
+  only when `e2e` passed for its commit on `develop`; skipped is not passed.
+
 ## Layout
 
 - `server/`: the Rust server. `src/<module>/`, `migrations/`, and `tests/` for tests of the whole program.
 - `web/`: the SvelteKit interface. The server sends the static files of `web/build/`.
   `src/app.css` has the design tokens, `src/lib/text.ts` all UI text, `src/lib/shell/` the layout and `src/lib/ui/` the shadcn components.
+- `okteto.yaml` and `deploy/dev/`: the dev loop and the deployment for the end-to-end tests, never for an install.
 - `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
 - `api/openapi.yaml`: the API contract. Change it first, then run `npm run generate` in `web/`.
   A new operation needs `x-access` there and the same row in `RULES` (`server/src/httpapi/roles.rs`). Without the row, it is closed to everybody.
@@ -35,7 +49,7 @@ reason and the proof for each check.
 
 ## Code rules
 
-- Code that changes together stays together. One folder in `server/src/` for each module, with its
+- Follow `_bmad/custom/locality-of-behaviour.md`: code that changes together stays together. One folder in `server/src/` for each module, with its
   handlers, logic, SQL and tests. No `utils/`, `helpers/` or `common/`.
 - A module calls only the modules that `mise-tasks/check/modules.json` permits. That file copies the
   dependency diagram of the architecture. Change the architecture first, with Daniel's agreement.
@@ -52,7 +66,8 @@ reason and the proof for each check.
 - Generated code goes in a folder with the name `generated/`. Never edit it by hand.
 - Pin every version exactly: tools, crates, npm packages, images by digest, actions by commit.
 - Never write a credential, Signal text or a prompt to a log.
-- A file has a maximum of 500 lines.
+- Each source file opens with one comment line that says what it is for. Keep it below 300 lines; the gate warns above
+  300 and refuses more than 500. Split at a natural boundary, never into `part2` or `misc`.
 
 ## Limits
 

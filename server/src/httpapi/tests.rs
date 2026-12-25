@@ -1,3 +1,5 @@
+//! Tests of the HTTP routes without a database.
+
 use super::*;
 use axum::body::{Body, to_bytes};
 use axum::http::header::COOKIE;

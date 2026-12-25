@@ -1,3 +1,4 @@
+<!-- One person, with the change of the role and its confirmation. -->
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
 	import { goto } from '$app/navigation';

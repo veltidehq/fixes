@@ -1,3 +1,4 @@
+// Tests of the filter of the audit record.
 import { expect, test } from 'vitest';
 import type { AuditAction } from '#lib/api/client.js';
 import { queryOf } from './audit-filter';
