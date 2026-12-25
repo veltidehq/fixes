@@ -7,8 +7,7 @@ it works. Owner: Daniel decides, Vera (`bmad-agent-steward`) maintains.
 
 **building** (2026-12-25). The local loops are proven, except the items in
 [Deferred](#deferred-with-the-event-that-ends-it). The score is above the agreed 8/10. Open before `ready`: the first
-run of the job `e2e` on our own runners (L11), a test that their network policy blocks private addresses, and Daniel's
-acceptance.
+run of the job `e2e` on our own runners (L11), and Daniel's acceptance.
 
 Daniel starts the story loop before `ready` (S1).
 
@@ -123,6 +122,9 @@ time in run 51474920015, without a result.
   request cannot use them, also after an approval. Each job has a new pod. A network policy permits the internet, Okteto and
   the dev cluster, and no other private address. **Accepted risk:** the runners have the Okteto token that Armoury also uses,
   so bad code on `develop`, for example a dependency, can reach the namespaces of all three products.
+  Proof of the policy on 2026-12-25, with a probe pod that had the labels of these runners: GitHub, Okteto and the dev
+  cluster answered. Two other apps on the gateway of Okteto, the cluster API, a node, a kubelet and another pod did not.
+  A pod without the labels reached all of them.
 - **Setup from nothing:** `mise install`, then `mise run check`.
 
 ## Agent surface
