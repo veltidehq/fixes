@@ -5,3 +5,8 @@ default-filter = "not test(/(^|::)container_/)"
 [profile.containers]
 default-filter = "test(/(^|::)container_/)"
 fail-fast = false
+
+# A cluster of its own and an image build: beside other tests, both can be too slow for their time limits.
+[[profile.containers.overrides]]
+filter = "binary(container_helm)"
+threads-required = "num-test-threads"

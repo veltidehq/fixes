@@ -1,5 +1,5 @@
-//! The database refuses to change or delete an entry, also for the database user of the server.
-//! Limit: this user owns the table, so it can go around the protection, for example with `ALTER TABLE`. The README says so.
+//! The database refuses to change or delete an entry, also for a superuser, as the user of the Compose file is one.
+//! Limit: a superuser can go around the protection, for example with `ALTER TABLE`. `database_users` has the server's user.
 
 use sqlx::AssertSqlSafe;
 
@@ -46,7 +46,7 @@ pub(crate) async fn rows(install: &Install, table: &str) -> TestResult<Vec<(Stri
         .await?)
 }
 
-/// Runs one statement as the database user of the server, in a transaction of its own.
+/// Runs one statement as a superuser, in a transaction of its own.
 pub(crate) async fn attempt(
     install: &Install,
     statement: &str,

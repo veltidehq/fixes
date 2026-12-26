@@ -1,5 +1,9 @@
 //! Sign-ins that Fixes must refuse: a wrong token, a return that is not its own, an unsafe return path, no settings.
 
+// NOTE: only the Linux client of Fixes reads `SSL_CERT_FILE`; on macOS it asks the system.
+#[cfg(target_os = "linux")]
+mod company_certificate;
+
 use crate::identity_provider::Token;
 use crate::running_fixes::Fixes;
 use crate::{ADA, CURRENT_SESSION, ME, PEOPLE, SESSION, SESSIONS, SIGN_IN, TestResult};

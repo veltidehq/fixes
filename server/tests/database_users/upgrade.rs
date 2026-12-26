@@ -1,0 +1,126 @@
+//! An upgrade: `migrate` runs first, then the server starts, and each row of the install is still there.
+
+use serde_json::Value;
+use sqlx::{Connection, PgConnection};
+
+use super::{NO_RIGHT, attempt, own_migrations, refusal, rows_of_each_table};
+use crate::model_settings::endpoint::{Behaviour, Endpoint};
+use crate::model_settings::{KEY, MODEL, outcome, passed, save, test};
+use crate::people_access::{GRACE, change_role, end, signed_in};
+use crate::running_fixes::{Database, Fixes};
+use crate::{ADA, ME, TestResult, install};
+
+/// Rows of an install of the version before this one, for each table that it had.
+/// NOTE: a story with a new migration moves this to the tables of the version before it.
+const OLD_ROWS: [&str; 3] = [
+    "INSERT INTO access.people (id, issuer, subject, name, email, is_admin)
+     VALUES ('018f0000-0000-7000-8000-000000000001', 'https://accounts.example', 'subject-of-ada',
+         'Ada Lovelace', 'ada@example.com', true)",
+    "INSERT INTO access.sessions (id, person_id, token_hash, expires_at)
+     VALUES (gen_random_uuid(), '018f0000-0000-7000-8000-000000000001', sha256('a-secret'),
+         now() + interval '12 hours')",
+    "INSERT INTO access.audit_entries
+         (id, action, person_id, person_name, subject_id, subject_name, subject_email)
+     VALUES (gen_random_uuid(), 'role_given', gen_random_uuid(), 'Ada Lovelace',
+         gen_random_uuid(), 'Grace Hopper', 'grace@example.com')",
+];
+
+/// A row after an upgrade has each value of the row from before it. A new column is permitted.
+fn is_kept(old: &Value, rows: &[Value]) -> bool {
+    let old = old.as_object();
+    rows.iter().any(|new| {
+        old.is_some_and(|old| {
+            old.iter()
+                .all(|(column, value)| new.get(column) == Some(value))
+        })
+    })
+}
+
+#[tokio::test]
+async fn container_an_upgrade_from_the_version_before_keeps_each_row() -> TestResult {
+    let made = Database::create("upgrade_one_version").await?;
+    let before_last = own_migrations().into_iter().rev().nth(1);
+    let before_last = before_last.ok_or("fewer than two migrations")?;
+    let mut owner = PgConnection::connect(&made.owner_url).await?;
+    sqlx::migrate!().run_to(before_last, &mut owner).await?;
+    for row in OLD_ROWS {
+        sqlx::query(row).execute(&mut owner).await?;
+    }
+    owner.close().await?;
+    let before = rows_of_each_table(&made.superuser).await?;
+    assert!(!before.is_empty(), "the version before has no table");
+    for (table, rows) in &before {
+        assert!(
+            !rows.is_empty(),
+            "{table} has no row; give it one in OLD_ROWS"
+        );
+    }
+
+    // The new version: `migrate` as the owner, then `serve` as the server's user.
+    let fixes = Fixes::start_on(made, None).await?;
+    let after = rows_of_each_table(&fixes.database).await?;
+    for (table, rows) in &before {
+        let kept = after.get(table).ok_or(format!("{table} is away"))?;
+        assert_eq!(kept.len(), rows.len(), "{table}");
+        for row in rows {
+            assert!(is_kept(row, kept), "{table}: {row} is not in {kept:?}");
+        }
+    }
+    fixes.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn container_an_upgrade_keeps_the_people_the_model_key_and_the_protected_entries()
+-> TestResult {
+    let mut install = install("upgrade_same_version", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let (grace, grace_id) = signed_in(&install, GRACE).await?;
+    let given = change_role(&mut ada, &grace_id, true).await?;
+    assert_eq!(given.status, 200, "{given:?}");
+    let endpoint = Endpoint::start(Behaviour::CallsTheTool).await?;
+    let saved = save(&mut ada, &endpoint.address(), MODEL, Some(KEY)).await?;
+    assert_eq!(saved.status, 200, "{saved:?}");
+    let before = rows_of_each_table(&install.fixes.database).await?;
+    assert!(before.len() >= 5, "{:?}", before.keys());
+    for (table, rows) in &before {
+        // NOTE: a story with a new table gives it a row above, so that an upgrade is proven for it.
+        assert!(!rows.is_empty(), "{table} has no row in this test");
+    }
+
+    install.fixes.upgrade().await?;
+    assert_eq!(rows_of_each_table(&install.fixes.database).await?, before);
+    let me = ada.get(ME).await?;
+    assert_eq!(me.status, 200, "the session of before the upgrade: {me:?}");
+    // The key of the model still opens: Fixes sends it, and the request has no key.
+    let tested = test(&mut ada, &endpoint.address(), MODEL, None).await?;
+    assert_eq!(outcome(&tested)?.0, passed());
+    let received = endpoint.take_received();
+    let keys: Vec<_> = received
+        .iter()
+        .map(|one| one.authorization.clone())
+        .collect();
+    assert_eq!(keys, [Some(format!("Bearer {KEY}"))]);
+
+    // The entries are still protected: the server's user has no right, and the trigger refuses the owner.
+    let made = &install.fixes.made;
+    for statement in [
+        "UPDATE access.audit_entries SET person_name = 'Mallory'",
+        "DELETE FROM access.audit_entries",
+        "TRUNCATE access.audit_entries",
+    ] {
+        for (user, message) in [
+            (&made.server_url, "permission denied"),
+            (
+                &made.owner_url,
+                "an audit entry cannot be changed or deleted",
+            ),
+        ] {
+            let refused = attempt(user, statement).await?;
+            let (code, said) = refusal(&refused);
+            assert_eq!(code.as_deref(), Some(NO_RIGHT), "{statement}: {said}");
+            assert!(said.starts_with(message), "{statement}: {said}");
+        }
+    }
+    end(install, &[&ada, &grace], &[ADA, GRACE]).await
+}

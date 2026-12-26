@@ -1,6 +1,8 @@
 //! Starts the real program with a configuration or a database that is not usable.
 
+mod commands;
 mod encryption_key;
+mod metrics_address;
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -12,7 +14,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 const PASSWORD: &str = "do-not-log-me";
 const KEY: &str = "FIXES_ENCRYPTION_KEY";

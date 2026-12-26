@@ -2,7 +2,9 @@
 //! It runs in CI, and on a workstation with a PostgreSQL server in `FIXES_TEST_DATABASE_URL`.
 
 mod audit_record;
+mod database_users;
 mod identity_provider;
+mod metrics_port;
 mod model_settings;
 mod people_access;
 mod provider_change;
