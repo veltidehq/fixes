@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use super::endpoint::{Behaviour, Endpoint};
 use super::{
-    CREDENTIALS, KEY, LATER_KEY, MODEL, MODEL_SETTINGS, all_rows, connection, key_needed, outcome,
-    passed, save, test,
+    CREDENTIALS, KEY, LATER_KEY, MODEL, MODEL_SETTINGS, all_rows, assert_no_secret, connection,
+    key_needed, outcome, passed, save, test,
 };
 use crate::audit_record::saved_together::{ENTRY_FAILS, ENTRY_IS_LOST, LOSS, Planted, REFUSAL};
 use crate::people_access::{end, refusal, signed_in};
@@ -144,5 +144,9 @@ async fn container_a_model_change_and_its_entries_are_saved_together() -> TestRe
     sqlx::query(KEY_ENTRY_FAILS.remove)
         .execute(database)
         .await?;
+    // The log has the cause of each failure above, and no key.
+    let log = install.fixes.log_so_far()?;
+    assert!(log.contains("a request to the API failed"), "no cause");
+    assert_no_secret(&[log], &[KEY, LATER_KEY], "the log");
     end(install, &[&ada], &[ADA]).await
 }

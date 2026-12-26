@@ -7,6 +7,8 @@ use super::{KEY, KEY_FILE, TestResult, assert_stops, encryption_key, program, we
 
 /// The cause of a start that got as far as the database, which refuses each connection here.
 const DATABASE: &str = "cannot connect to the database";
+// NOTE: the name of one setting is the start of the other name, so each test gives the setting with its problem.
+const NOT_32_BYTES: &str = "does not have 32 bytes";
 
 /// Starts with these settings in place of the good key. Only a check before the database can name a setting.
 fn start_with(test: &str, settings: &[(&str, &str)]) -> std::io::Result<Output> {
@@ -43,7 +45,7 @@ fn a_start_without_an_encryption_key_stops_before_the_database() -> TestResult {
     ];
     for settings in cases {
         let output = start_with("key-missing", settings)?;
-        assert_stops(&output, KEY)?;
+        assert_stops(&output, &format!("{KEY} is missing"))?;
     }
     Ok(())
 }
@@ -53,8 +55,7 @@ fn both_encryption_key_settings_stop_the_start() -> TestResult {
     let good = encryption_key(32);
     let file = key_file("key-both", &good)?;
     let output = start_with("key-both", &[(KEY, &good), (KEY_FILE, &file)])?;
-    assert_stops(&output, KEY)?;
-    assert_stops(&output, KEY_FILE)?;
+    assert_stops(&output, &format!("{KEY} and {KEY_FILE} are both set"))?;
     assert_no_value(&output, &good, "both settings");
     Ok(())
 }
@@ -74,12 +75,12 @@ fn an_encryption_key_that_is_not_usable_stops_the_start_without_its_value() -> T
     ];
     for (case, value) in &cases {
         let output = start_with("key-not-usable", &[(KEY, value)])?;
-        assert_stops(&output, KEY)?;
+        assert_stops(&output, &format!("{KEY} {NOT_32_BYTES}"))?;
         assert_no_value(&output, value, case);
 
         let file = key_file("key-not-usable", value)?;
         let output = start_with("key-not-usable", &[(KEY_FILE, &file)])?;
-        assert_stops(&output, KEY_FILE)?;
+        assert_stops(&output, &format!("{KEY_FILE} {NOT_32_BYTES}"))?;
         assert_no_value(&output, value, case);
     }
     Ok(())
@@ -92,14 +93,15 @@ fn an_encryption_key_file_that_fixes_cannot_read_stops_the_start() -> TestResult
     assert!(!Path::exists(&missing));
     let empty = key_file("key-file", "")?;
     let only_spaces = key_file("key-file-spaces", " \n")?;
-    for file in [
-        &*missing.to_string_lossy(),
-        &*folder.to_string_lossy(),
-        &empty,
-        &only_spaces,
+    let not_readable = "names a file that Fixes cannot read";
+    for (file, problem) in [
+        (&*missing.to_string_lossy(), not_readable),
+        (&*folder.to_string_lossy(), not_readable),
+        (&empty, NOT_32_BYTES),
+        (&only_spaces, NOT_32_BYTES),
     ] {
         let output = start_with("key-file", &[(KEY_FILE, file)])?;
-        assert_stops(&output, KEY_FILE)?;
+        assert_stops(&output, &format!("{KEY_FILE} {problem}"))?;
     }
     Ok(())
 }

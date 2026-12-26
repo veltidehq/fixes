@@ -226,6 +226,8 @@ async fn each_refusal_has_the_fields_of_the_error_schema() {
         agent::Error::AddressNotPermitted,
         agent::Error::KeyNeeded,
         agent::Error::Encryption,
+        agent::Error::Client,
+        agent::Error::Database("a cause for the log".to_owned()),
     ];
     let of_httpapi = of_httpapi.map(Error::into_response).into_iter();
     let of_access = of_access.map(access::Error::into_response).into_iter();

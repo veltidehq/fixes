@@ -15,6 +15,8 @@ import {
 	expectSeen,
 	fill,
 	key,
+	keyOfOtherAddress,
+	keySavedOn,
 	modelName,
 	news,
 	oneTurn,
@@ -94,6 +96,39 @@ test('a test that passes does not hide that the save failed', async ({ page, ser
 	result.release();
 	await expectSeen(news(page, PASSED));
 	await expect(alert(page)).toHaveText(NOT_SAVED);
+});
+
+test('a test that starts after the save failed does not hide that either', async ({
+	page,
+	server
+}) => {
+	server.model.saveAnswer = answers.databaseDown;
+	await openPanel(page);
+	await fill(page, values);
+	await save(page).click();
+	await expect(alert(page)).toHaveText(NOT_SAVED);
+	await testButton(page).click();
+	await expectSeen(news(page, PASSED));
+	await expect(alert(page)).toHaveText(NOT_SAVED);
+});
+
+test('an address with only other spaces or / at its end than the saved one keeps the saved key', async ({
+	page,
+	server
+}) => {
+	server.model.connection = savedByMarta;
+	await openPanel(page);
+	const entered = ` ${ADDRESS}// `;
+	await address(page).fill(entered);
+	await expect(keySavedOn(page)).toHaveCount(1);
+	await expect(panel(page).getByText(keyOfOtherAddress(ADDRESS))).toHaveCount(0);
+	await expect(key(page)).not.toHaveAttribute('required');
+	await save(page).click();
+	await expectSeen(news(page, SAVED));
+	expect(server.model.asked).toEqual([read, saveOf({ address: entered, model: MODEL })]);
+	// An empty address is no other address, so the page names no other one.
+	await address(page).fill('');
+	await expect(panel(page).getByText(keyOfOtherAddress(ADDRESS))).toHaveCount(0);
 });
 
 test('a field that changes while the save is on its way keeps its new value', async ({

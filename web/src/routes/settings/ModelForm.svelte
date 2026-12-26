@@ -82,7 +82,9 @@
 
 	async function test() {
 		if (isTesting || !form.reportValidity()) return;
-		forgetResult();
+		// Only its own result goes, so that a save that failed stays in the page.
+		edits += 1;
+		testResult = NO_RESULT;
 		isTesting = true;
 		const tested = edits;
 		const answer = await testModel(values());

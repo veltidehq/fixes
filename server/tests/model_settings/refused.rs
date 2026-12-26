@@ -13,9 +13,10 @@ use crate::people_access::role_changes::until_waiting;
 use crate::people_access::{end, refusal, signed_in};
 use crate::{ADA, TestResult, install};
 
-/// Each body that Fixes cannot read as a `ModelChange`. All of them hold the key, which no answer may repeat.
+/// Each body that Fixes cannot read as a `ModelChange`. Each one but "no body" holds the key, which no answer may repeat.
 fn unreadable(address: &str) -> Vec<(&'static str, String)> {
     let good = json!({"address": address, "model": MODEL, "key": KEY});
+    let whole = good.to_string();
     let with = |field: &str, value: Value| {
         let mut change = good.clone();
         change[field] = value;
@@ -65,7 +66,8 @@ fn unreadable(address: &str) -> Vec<(&'static str, String)> {
         ("a number as the model", with("model", json!(4))),
         ("a list", format!("[{good}]")),
         ("only the key", json!(KEY).to_string()),
-        ("half a body", good.to_string()[..40].to_owned()),
+        // Without only its last sign, so that it still holds the key.
+        ("half a body", whole[..whole.len() - 1].to_owned()),
         ("no body", String::new()),
     ]
 }
@@ -188,5 +190,9 @@ async fn container_a_silent_database_gets_an_answer_in_time_and_no_request_goes_
     assert_eq!(connection(&mut ada).await?, before, "nothing is saved");
     let tested = test(&mut ada, &address, MODEL, None).await?;
     assert_eq!(outcome(&tested)?.0, passed());
+    // The log has the cause of each 503, and the key of none of these requests.
+    let log = install.fixes.log_so_far()?;
+    assert_eq!(log.matches("a request to the API failed").count(), 4);
+    assert_no_secret(&[log], &[KEY], "the log");
     end(install, &[&ada], &[ADA]).await
 }

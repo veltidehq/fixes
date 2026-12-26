@@ -1,4 +1,4 @@
-//! AC3: Test is one Chat Completions request with a tool, and its answer is a pass or one fixed reason.
+//! Test is one Chat Completions request with a tool, and its answer is a pass or one fixed reason.
 
 use serde_json::{Value, json};
 

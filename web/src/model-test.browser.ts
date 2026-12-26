@@ -257,7 +257,10 @@ for (const { name, answer, words } of [
 		words: NOT_TESTED
 	},
 	{ name: 'a status that is no number', answer: ofTest(null, '200'), words: NOT_TESTED },
-	{ name: 'a result without a status', answer: ofTest(null, undefined), words: NOT_TESTED }
+	{ name: 'a result without a status', answer: ofTest(null, undefined), words: NOT_TESTED },
+	// Only the reason is missing, so only its check can refuse these two.
+	{ name: 'a result without a reason', answer: ofTest(undefined, null), words: NOT_TESTED },
+	{ name: 'a status without a reason', answer: ofTest(undefined, 200), words: NOT_TESTED }
 ]) {
 	test(`${name} at Test shows an alert, and each value stays`, async ({ page, server }) => {
 		await openPanel(page);

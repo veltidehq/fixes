@@ -172,6 +172,8 @@ test('a save that is on its way is sent one time', async ({ page, server }) => {
 	server.model.saveAnswer = answer.answer;
 	await save(page).click();
 	await expect.poll(() => server.model.asked).toHaveLength(2);
+	await expect(save(page)).toHaveText('Saving…');
+	await expect(save(page)).toHaveAttribute('aria-disabled', 'true');
 	await expect(save(page)).toBeFocused();
 	await page.keyboard.press('Enter');
 	await oneTurn(page);
@@ -181,6 +183,8 @@ test('a save that is on its way is sent one time', async ({ page, server }) => {
 	server.model.connection = { ...savedByMarta, key_saved_by: people.admin.name };
 	answer.release();
 	await expectSeen(news(page, SAVED));
+	await expect(save(page)).toHaveText('Save');
+	await expect(save(page)).not.toHaveAttribute('aria-disabled', 'true');
 	await expect(save(page)).toBeFocused();
 	await expect(key(page)).toHaveValue('');
 	expect(server.model.asked).toEqual([read, saveOf(values)]);

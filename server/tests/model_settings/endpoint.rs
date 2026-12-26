@@ -71,7 +71,7 @@ impl Endpoint {
         Ok(Self { shared, port })
     }
 
-    /// The address that an Admin enters: the endpoint adds `/chat/completions` to it.
+    /// The address that an Admin enters: Fixes adds `/chat/completions` to it.
     pub(crate) fn address(&self) -> String {
         format!("http://127.0.0.1:{}/v1", self.port)
     }

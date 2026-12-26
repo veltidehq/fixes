@@ -170,11 +170,11 @@ test('no answer in 15 s to an export saves no file', async ({ page, server }) =>
 	await openPanel(page);
 	await exportButton(page).click();
 	await expect.poll(() => server.audit.exportAsked).toEqual([{}]);
-	await page.clock.fastForward(14_000);
+	// The clock goes on by itself too. So these checks at 11 s have 4 s, as the tests of the model limits have.
+	await page.clock.fastForward(11_000);
 	await expect(exportButton(page)).toHaveText(/Exporting…/);
 	await expect(alert(page)).toHaveCount(0);
-	// The clock goes on by itself too, so the end is a little later than 15 s.
-	await page.clock.fastForward(1000);
+	await page.clock.fastForward(4000);
 	await expect(alert(page)).toHaveText(NO_FILE, { timeout: 2000 });
 	await expect(exportButton(page)).toBeFocused();
 	await expect(ready(page)).toHaveCount(0);

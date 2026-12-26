@@ -321,7 +321,7 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
     assert_eq!(causes, 2, "{}", log.text());
 }
 
-/// Each operation at the level debug: no client secret, no cookie and no person is in the log.
+/// Each operation at each level: no client secret, no cookie and no person is in the log.
 // NOTE: the persons of the record come only from PostgreSQL, so only the `container_` tests can find them in the log.
 #[tokio::test(start_paused = true)]
 async fn no_operation_writes_a_secret_or_a_person_to_the_log() {

@@ -1,4 +1,4 @@
-//! AC2: no log line of any level has the model key, the encryption key or a text of the endpoint.
+//! No log line of any level has the model key, the encryption key or a text of the endpoint.
 
 use std::cell::RefCell;
 
@@ -65,12 +65,14 @@ async fn container_no_log_line_of_any_level_has_the_key() -> TestResult {
 
     // Each refusal of a request that has the key.
     let with_line_break = change(&address, MODEL, Some(&format!("{KEY}\r\nX-Other: 1")));
+    let whole = change(&address, MODEL, Some(KEY));
     let in_the_address = format!("https://name:{KEY}@model.example/v1");
     let bodies = [
         json!(KEY).to_string(),
         json!({"address": address, "model": MODEL, "api_key": KEY}).to_string(),
         with_line_break,
-        change(&address, MODEL, Some(KEY))[..60].to_owned(),
+        // Half a body that still holds the key: without only its last sign.
+        whole[..whole.len() - 1].to_owned(),
     ];
     for body in &bodies {
         for (method, path) in [("PUT", SETTINGS), ("POST", TESTS)] {

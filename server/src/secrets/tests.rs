@@ -3,7 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
-use super::encryption::{KEY, KEY_FILE};
+use super::encryption::KEY;
 use super::*;
 
 const ADDRESS: &str = "https://models.example/v1";
@@ -86,19 +86,32 @@ fn two_saves_of_one_value_are_different_and_have_no_part_of_it() {
 fn a_setting_that_is_not_usable_is_named_without_its_value() {
     let good = STANDARD.encode([7; 32]);
     let short = STANDARD.encode([7; 31]);
+    // The whole start of each message, because the name of one setting is the start of the other name.
     for (value, file, expected) in [
-        (None, None, KEY),
-        (Some(" \n"), Some(""), KEY),
-        (Some(&*short), None, KEY),
-        (None, Some("/no/such/file"), KEY_FILE),
-        (Some(&*good), Some("/no/such/file"), KEY_FILE),
+        (None, None, "FIXES_ENCRYPTION_KEY is missing"),
+        (Some(" \n"), Some(""), "FIXES_ENCRYPTION_KEY is missing"),
+        (
+            Some(&*short),
+            None,
+            "FIXES_ENCRYPTION_KEY does not have 32 bytes",
+        ),
+        (
+            None,
+            Some("/no/such/file"),
+            "FIXES_ENCRYPTION_KEY_FILE names a file that Fixes cannot read",
+        ),
+        (
+            Some(&*good),
+            Some("/no/such/file"),
+            "FIXES_ENCRYPTION_KEY and FIXES_ENCRYPTION_KEY_FILE are both set",
+        ),
     ] {
         let read = EncryptionKey::read(|name| {
             let value = if name == KEY { value } else { file };
             value.map(str::to_owned)
         });
         let message = read.err().unwrap().to_string();
-        assert!(message.contains(expected), "{message}");
+        assert!(message.starts_with(expected), "{message}");
         for hidden in [&good, &short, "/no/such/file"] {
             assert!(!message.contains(hidden), "{message}");
         }

@@ -1,6 +1,6 @@
 // Answers of a pretend server for the audit record, for the browser tests.
 import type { Route } from '@playwright/test';
-import type { AuditEntry, Party } from './lib/api/client';
+import type { AuditEntry, AuditPage, Party } from './lib/api/client';
 
 type Answer = (route: Route) => Promise<void>;
 /** The parameters of one question, as the page sent them. */
@@ -234,7 +234,7 @@ export class AuditRecord {
 			audit_entries: matching.slice(start, end),
 			people: this.#people(),
 			next_cursor: end < matching.length ? cursorAfter(end) : null
-		};
+		} satisfies AuditPage;
 		return (route) => route.fulfill({ json: page, headers: { 'cache-control': 'no-store' } });
 	}
 

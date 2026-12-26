@@ -316,6 +316,8 @@ async fn the_contract_names_each_refusal_after_the_role_check() {
             agent::Error::AddressNotPermitted,
             agent::Error::KeyNeeded,
             agent::Error::Encryption,
+            agent::Error::Client,
+            agent::Error::Database("a cause for the log".to_owned()),
         ] {
             let (status, code) = refusal(error.into_response()).await;
             assert!(named(operation, status, &code), "{operation:?}: {code}");
