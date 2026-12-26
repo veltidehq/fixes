@@ -5,6 +5,7 @@ mod migration_check;
 mod refused_users;
 mod rights;
 mod upgrade;
+mod ways_around;
 
 use std::collections::BTreeMap;
 

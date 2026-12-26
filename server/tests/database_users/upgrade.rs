@@ -6,6 +6,7 @@ use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 
 use super::{NO_RIGHT, applied, attempt, own_migrations, refusal, rows_of_each_table};
+use crate::metrics_port::{scrape, with_metrics};
 use crate::model_settings::endpoint::{Behaviour, Endpoint};
 use crate::model_settings::{KEY, MODEL, outcome, passed, save, test};
 use crate::people_access::{GRACE, change_role, end, signed_in};
@@ -90,8 +91,10 @@ async fn container_a_start_without_a_command_upgrades_and_starts_again_with_the_
     let (made, before) = old_install("upgrade_one_user").await?;
     let mut fixes = Fixes::start_with_one_user_on(made).await?;
     assert_keeps(&fixes, &before).await?;
-    fixes.start_again_with(&[]).await?;
+    let mut prometheus = with_metrics(&mut fixes, &[]).await?;
     assert_keeps(&fixes, &before).await?;
+    // The metrics port is not only for `serve`.
+    scrape(&mut prometheus).await?;
     fixes.stop().await?;
     Ok(())
 }

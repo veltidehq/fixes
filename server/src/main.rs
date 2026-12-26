@@ -238,6 +238,12 @@ mod tests {
         assert_eq!(config(None).unwrap().listen.to_string(), "127.0.0.1:8080");
     }
 
+    /// The port has no sign-in, so only an Admin who asks for it gets it.
+    #[test]
+    fn without_its_setting_there_is_no_metrics_port() {
+        assert_eq!(config(None).unwrap().metrics, None);
+    }
+
     #[test]
     fn a_bad_listen_address_is_named() {
         let error = config(Some("localhost")).err().unwrap();

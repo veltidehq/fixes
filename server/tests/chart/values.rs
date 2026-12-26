@@ -88,6 +88,7 @@ fn a_misspelt_value_is_named() -> TestResult {
         ("certificateAuthority=x", "certificateAuthority"),
         ("httpProxy=http://proxy.example", "httpProxy"),
         ("imagePullSecrets[0].nme=x", "nme"),
+        ("resources.limts.memory=1Gi", "limts"),
     ] {
         assert_names(&refusal(&all_values()?, &[set])?, name);
     }
@@ -97,6 +98,54 @@ fn a_misspelt_value_is_named() -> TestResult {
         &refusal(&with(needed_values(), "image", in_parts)?, &[])?,
         "image",
     );
+    Ok(())
+}
+
+#[test]
+fn an_optional_value_of_another_form_is_named() -> TestResult {
+    for (name, value, named) in [
+        // Kubernetes would drop a pull secret without its name, and the node then cannot pull the image.
+        ("imagePullSecrets", json!([{}]), "imagePullSecrets.name"),
+        ("noProxy", json!(["postgres.example", ".svc"]), "noProxy"),
+        // Helm writes a long number as 1.1e+20, and then no person or client has it.
+        ("signIn.clientId", json!(1234567890), "signIn.clientId"),
+        ("signIn.firstAdmin", json!(1234567890), "signIn.firstAdmin"),
+    ] {
+        let message = refusal(&with(needed_values(), name, value)?, &[])?;
+        assert_names(&message, named);
+    }
+    Ok(())
+}
+
+/// The subject of a person or the name of a Secret can have only digits. Kubernetes refuses a number in these places.
+#[test]
+fn a_value_of_only_digits_stays_a_text() -> TestResult {
+    const DIGITS: &str = "110169484474386276334";
+    let mut values = all_values()?;
+    for name in [
+        "image",
+        "database.owner.secret",
+        "database.owner.key",
+        "database.server.secret",
+        "database.server.key",
+        "encryptionKey.secret",
+        "encryptionKey.key",
+        "url",
+        "signIn.issuer",
+        "signIn.clientId",
+        "signIn.clientSecret.secret",
+        "signIn.clientSecret.key",
+        "signIn.firstAdmin",
+        "certificateAuthorities",
+        "noProxy",
+    ] {
+        values = with(values, name, json!(DIGITS))?;
+    }
+    values["imagePullSecrets"] = json!([{ "name": DIGITS }]);
+    let deployment = render(&values)?.deployment()?.to_string();
+    let texts = deployment.matches(&format!("\"{DIGITS}\"")).count();
+    // The image and the address of the server's user are in both containers.
+    assert_eq!(texts, 19, "{deployment}");
     Ok(())
 }
 
@@ -127,13 +176,15 @@ fn a_credential_as_text_is_refused_and_not_repeated() -> TestResult {
     Ok(())
 }
 
-/// The address of the proxy is a plain text in the Deployment, so it must not have a password.
+/// The address of the proxy is a plain text in the Deployment, so it must not have a password. A token can be a user name.
 #[test]
-fn a_proxy_with_a_password_is_refused_and_not_repeated() -> TestResult {
-    let set = "httpsProxy=http://fixes:do-not-log-me@proxy.example:3128";
-    let message = refusal(&needed_values(), &[set])?;
-    assert_names(&message, "httpsProxy");
-    assert!(!message.contains("do-not-log-me"), "{message}");
+fn a_proxy_with_a_user_name_or_a_password_is_refused_and_not_repeated() -> TestResult {
+    for user in ["fixes:do-not-log-me", "do-not-log-me"] {
+        let set = format!("httpsProxy=http://{user}@proxy.example:3128");
+        let message = refusal(&needed_values(), &[&set])?;
+        assert_names(&message, "httpsProxy");
+        assert!(!message.contains("do-not-log-me"), "{message}");
+    }
     Ok(())
 }
 
@@ -192,14 +243,15 @@ fn no_value_adds_an_object_or_takes_a_protection_away() -> TestResult {
     Ok(())
 }
 
-/// Helm gives `global` to each chart that is a part of another chart.
+/// Helm gives `global` to each chart that is a part of another chart. No value in it can change the objects.
 #[test]
 fn the_values_of_a_parent_chart_are_permitted() -> TestResult {
-    let values = with(
-        needed_values(),
-        "global.imageRegistry",
-        json!("registry.example"),
-    )?;
+    let global = json!({
+        "imageRegistry": "registry.example",
+        "extraEnv": [{ "name": "FIXES_ENCRYPTION_KEY", "value": KEY_AS_TEXT }],
+        "replicas": 2,
+    });
+    let values = with(needed_values(), "global", global)?;
     let (with_global, without_global) = (render(&values)?, render(&needed_values())?);
     assert_eq!(with_global.objects, without_global.objects);
     Ok(())

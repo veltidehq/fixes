@@ -18,7 +18,8 @@ const SERVER: &str = "fixes_server";
 const PASSWORD: &str = "do-not-log-me";
 /// 32 zero bytes in base64.
 const KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
-const LONG: &str = "10m";
+/// NOTE: three of these waits, and the build of the image, must fit into the 45 minutes of the CI job.
+const LONG: &str = "5m";
 /// Long enough for the first tries of `migrate`, because the image is already on the node.
 const SHORT: &str = "90s";
 const STATUS_LIMIT: Duration = Duration::from_secs(120);
@@ -89,23 +90,27 @@ fn status(pod: &Value, list: &str, name: &str) -> TestResult<Value> {
 }
 
 /// One ready pod, in which `migrate` ended well before the server started, and the two ports answer.
-fn assert_runs(cluster: &Cluster) -> TestResult {
-    let pod = cluster.pod()?;
+/// `step` is the part of the test that made this release, for the messages.
+async fn assert_runs(cluster: &Cluster, step: &str) -> TestResult {
+    let in_step = |error| format!("{step}: {error}");
+    let pod = cluster.pod().map_err(in_step)?;
     let migrate = status(&pod, "initContainerStatuses", "migrate")?;
     let server = status(&pod, "containerStatuses", "server")?;
-    assert_eq!(server["ready"], true, "{server}");
-    assert_eq!(server["restartCount"], 0, "{server}");
+    assert_eq!(server["ready"], true, "{step}: {server}");
+    assert_eq!(server["restartCount"], 0, "{step}: {server}");
     let ended = &migrate["state"]["terminated"];
-    assert_eq!(ended["exitCode"], 0, "{migrate}");
+    assert_eq!(ended["exitCode"], 0, "{step}: {migrate}");
     // Both times have the same form in UTC, so the order of the letters is the order of the times.
     let ended = ended["finishedAt"].as_str().ok_or("migrate has no end")?;
     let started = server["state"]["running"]["startedAt"].as_str();
     let started = started.ok_or("the server has no start")?;
-    assert!(ended <= started, "{ended} is after {started}");
+    assert!(ended <= started, "{step}: {ended} is after {started}");
 
-    assert_eq!(cluster.get("http", "/readyz")?, r#"{"status":"ready"}"#);
-    let counts = cluster.get("metrics", "/metrics")?;
-    assert!(counts.contains("fixes_http_requests_total{"), "{counts}");
+    let ready = cluster.get("http", "/readyz").await.map_err(in_step)?;
+    assert_eq!(ready, r#"{"status":"ready"}"#, "{step}");
+    let counts = cluster.get("metrics", "/metrics").await.map_err(in_step)?;
+    let has_requests = counts.contains("fixes_http_requests_total{");
+    assert!(has_requests, "{step}: {counts}");
     Ok(())
 }
 
@@ -161,7 +166,7 @@ async fn upgrade_with_a_failure(cluster: &Cluster) -> TestResult<BTreeMap<String
 
     run(&mut owner, "DROP SCHEMA agent".to_owned()).await?;
     cluster.helm("upgrade", &values, LONG)?;
-    assert_runs(cluster)?;
+    assert_runs(cluster, "the upgrade after the repair").await?;
     let after = rows(&mut owner).await?;
     for table in ["access.people", "access.audit_entries"] {
         let kept = before.get(table).ok_or("the test has no old rows")?;
@@ -172,7 +177,7 @@ async fn upgrade_with_a_failure(cluster: &Cluster) -> TestResult<BTreeMap<String
     Ok(after)
 }
 
-/// AC4: the commands of "Back up and restore" in the README, into a new database.
+/// AC4: `pg_dump` and `pg_restore` with the options of "Back up and restore" in the README, into a new database.
 async fn restore(cluster: &Cluster, saved: &BTreeMap<String, Value>) -> TestResult {
     let user = format!("--username={OWNER}");
     let connect = ["--host=127.0.0.1", user.as_str()];
@@ -184,7 +189,7 @@ async fn restore(cluster: &Cluster, saved: &BTreeMap<String, Value>) -> TestResu
     cluster.in_the_database(&[&restore[..], &connect, &to].concat())?;
 
     cluster.helm("upgrade", &values, LONG)?;
-    assert_runs(cluster)?;
+    assert_runs(cluster, "the restore").await?;
     let mut owner = cluster.connect(OWNER, PASSWORD, "restored").await?;
     assert_eq!(&rows(&mut owner).await?, saved);
     // The rows come from `pg_restore`, so only a connection of the server shows that the release uses them.
@@ -223,7 +228,7 @@ async fn container_helm_installs_upgrades_and_restores_fixes() -> TestResult {
 
     let values = new_database(&cluster, "installed").await?;
     cluster.helm("install", &values, LONG)?;
-    assert_runs(&cluster)?;
+    assert_runs(&cluster, "the install").await?;
 
     let saved = upgrade_with_a_failure(&cluster).await?;
     restore(&cluster, &saved).await

@@ -2,6 +2,8 @@
 
 #[path = "chart/credentials.rs"]
 mod credentials;
+#[path = "chart/installs.rs"]
+mod installs;
 #[path = "chart/pod.rs"]
 mod pod;
 #[path = "chart/values.rs"]
@@ -44,7 +46,8 @@ fn all_values() -> TestResult<Value> {
     for (name, value) in [
         ("url", json!("https://fixes.example")),
         ("signIn.issuer", json!("https://accounts.example")),
-        ("signIn.clientId", json!("fixes-of-the-company")),
+        // Only digits, which YAML without quotes makes a number.
+        ("signIn.clientId", json!("1234567890")),
         ("signIn.firstAdmin", json!("ada@example.com")),
         (
             "signIn.clientSecret",
@@ -151,6 +154,9 @@ fn refusal(values: &Value, sets: &[&str]) -> TestResult<String> {
 
 /// The message has each part of the name, in any wording, because the text belongs to Helm.
 fn assert_names(message: &str, name: &str) {
+    // This one has the words of the template, so it can have the name by chance.
+    let is_a_crash = message.contains("nil pointer evaluating");
+    assert!(!is_a_crash, "no check refuses {name}: {message}");
     for part in name.split('.') {
         assert!(message.contains(part), "no {part} of {name} in: {message}");
     }

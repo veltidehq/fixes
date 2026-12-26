@@ -229,8 +229,10 @@ fn proxy_that_notes() -> TestResult<(String, Arc<Mutex<Vec<String>>>)> {
     let notes = noted.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            // In a variable, because the connection must not end, and Fixes must not answer, before the note is there.
+            let mut request = BufReader::new(stream);
             let mut line = String::new();
-            if BufReader::new(stream).read_line(&mut line).is_ok()
+            if request.read_line(&mut line).is_ok()
                 && let Ok(mut notes) = notes.lock()
             {
                 notes.push(line.trim().to_owned());

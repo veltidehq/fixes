@@ -15,10 +15,16 @@ const OWNER_ADDRESS: &str = "postgres://fixes_owner@127.0.0.1:1/fixes?sslmode=di
 const SERVER_ADDRESS: &str = "postgres://fixes_server@127.0.0.1:1/fixes?sslmode=disable";
 
 /// Runs the program with good settings for each command, then `settings`. Only a check before the database can stop it earlier.
-fn run(test: &str, arguments: &[&str], settings: &[(&str, &str)]) -> std::io::Result<Output> {
+/// Each program here stops, and its cause must not name a user of the two addresses.
+fn run(test: &str, arguments: &[&str], settings: &[(&str, &str)]) -> TestResult<Output> {
     let mut program = program(Some(OWNER_ADDRESS), &web_folder(test)?);
     program.args(arguments).env(SERVER_USER, SERVER_ADDRESS);
-    program.envs(settings.iter().copied()).output()
+    let output = program.envs(settings.iter().copied()).output()?;
+    let cause = cause(&output)?;
+    for value in ["fixes_owner", "fixes_server"] {
+        assert!(!cause.contains(value), "{arguments:?}: {cause}");
+    }
+    Ok(output)
 }
 
 /// The cause in the one log line of a program that stopped.
@@ -80,7 +86,10 @@ fn a_line_break_at_the_end_of_an_address_is_not_a_part_of_it() -> TestResult {
         let server = format!("postgres://fixes_server@127.0.0.1:1/fixes{end}");
         let settings = [("DATABASE_URL", &*owner), (SERVER_USER, &*server)];
         for command in ["migrate", "serve"] {
-            assert_stops(&run("address-line-break", &[command], &settings)?, DATABASE)?;
+            let output = run("address-line-break", &[command], &settings)?;
+            assert_stops(&output, DATABASE)?;
+            let cause = cause(&output)?;
+            assert!(!cause.contains("127.0.0.1"), "the host: {cause}");
         }
     }
     Ok(())

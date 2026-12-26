@@ -20,6 +20,8 @@ const NAMESPACE: &str = "default";
 const RELEASE: &str = "fixes";
 const CHART: &str = "deploy/helm";
 const START_LIMIT: Duration = Duration::from_secs(120);
+/// Kubernetes adds a ready pod to its Service a moment after `helm --wait` ends.
+const SERVICE_LIMIT: Duration = Duration::from_secs(20);
 
 /// Runs a program in the root of the repository. `input` is its standard input.
 fn run(program: &str, arguments: &[&str], input: &str) -> TestResult<String> {
@@ -135,10 +137,19 @@ impl Cluster {
         Ok(())
     }
 
-    /// What Kubernetes gets from a port of the Service. An answer other than 2xx is an error.
-    pub fn get(&self, port: &str, path: &str) -> TestResult<String> {
+    /// What Kubernetes gets from a port of the Service. An answer other than 2xx is an error after `SERVICE_LIMIT`.
+    pub async fn get(&self, port: &str, path: &str) -> TestResult<String> {
         let service = format!("/api/v1/namespaces/{NAMESPACE}/services/{RELEASE}:{port}");
-        self.kubectl(&["get", "--raw", &format!("{service}/proxy{path}")])
+        let address = format!("{service}/proxy{path}");
+        let begin = Instant::now();
+        loop {
+            match self.kubectl(&["get", "--raw", &address]) {
+                Err(_) if begin.elapsed() < SERVICE_LIMIT => {
+                    sleep(Duration::from_millis(500)).await;
+                }
+                answer => return answer,
+            }
+        }
     }
 
     /// The one pod of the release. Two pods would be two versions at the same time.

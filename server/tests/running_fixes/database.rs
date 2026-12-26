@@ -9,6 +9,8 @@ use sqlx::{AssertSqlSafe, Connection, PgConnection};
 use tokio::time::sleep;
 use url::Url;
 
+use super::USUAL_LOG;
+
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const START_LIMIT: Duration = Duration::from_secs(60);
@@ -202,7 +204,7 @@ impl Database {
         password: &str,
     ) -> TestResult<String> {
         let user = format!("{}_{kind}", self.name);
-        let role = format!("CREATE ROLE {user} LOGIN PASSWORD '{password}'");
+        let role = format!(r#"CREATE ROLE "{user}" LOGIN PASSWORD '{password}'"#);
         sqlx::query(AssertSqlSafe(role)).execute(connection).await?;
         let mut url = Url::parse(&self.superuser_url)?;
         let is_set = url.set_username(&user).is_ok() && url.set_password(Some(password)).is_ok();
@@ -238,6 +240,7 @@ impl Database {
         let settings = [
             ("DATABASE_URL", owner),
             ("FIXES_SERVER_DATABASE_URL", server_user),
+            ("RUST_LOG", USUAL_LOG),
         ];
         run_to_the_end(&["migrate"], &settings).await
     }
@@ -257,7 +260,7 @@ impl Database {
             .await?;
         assert!(users.len() >= 2, "{users:?}");
         for user in users {
-            sqlx::query(AssertSqlSafe(format!("DROP ROLE {user}")))
+            sqlx::query(AssertSqlSafe(format!(r#"DROP ROLE "{user}""#)))
                 .execute(&mut connection)
                 .await?;
         }

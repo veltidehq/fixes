@@ -14,8 +14,8 @@ BEGIN
         EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO %I', one, server);
         EXECUTE format('GRANT USAGE ON ALL SEQUENCES IN SCHEMA %I TO %I', one, server);
     END LOOP;
-    -- Also takes away a right that somebody gave by hand.
-    EXECUTE format('REVOKE ALL ON access.audit_entries, _sqlx_migrations FROM %I', server);
+    -- Also takes away a right that somebody gave by hand, and that this user gave to others.
+    EXECUTE format('REVOKE ALL ON access.audit_entries, _sqlx_migrations FROM %I CASCADE', server);
     EXECUTE format('GRANT SELECT, INSERT ON access.audit_entries TO %I', server);
     EXECUTE format('GRANT SELECT ON _sqlx_migrations TO %I', server);
 END

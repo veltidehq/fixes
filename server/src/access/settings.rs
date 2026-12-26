@@ -88,11 +88,11 @@ mod tests {
     }
 
     #[test]
-    fn a_line_break_at_the_end_is_not_a_part_of_the_client_secret() {
+    fn spaces_and_line_breaks_around_the_client_secret_are_not_a_part_of_it() {
         let settings = Settings::read(|name| match name {
             "FIXES_URL" => None,
             "FIXES_OIDC_ISSUER" => Some("https://accounts.example".to_owned()),
-            _ => Some("a-value\n".to_owned()),
+            _ => Some(" a-value\r\n".to_owned()),
         });
         let sign_in = settings.ok().unwrap().sign_in.unwrap();
         assert_eq!(sign_in.client_secret.secret(), "a-value");

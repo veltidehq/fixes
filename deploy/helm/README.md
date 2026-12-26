@@ -35,7 +35,7 @@ CREATE DATABASE fixes OWNER fixes_owner;
 
 An administrator without the superuser right, as in most managed PostgreSQL services, needs the `GRANT` to make a database for another user.
 
-Give `fixes_server` nothing else. Fixes gives it its rights at each install and upgrade. Fixes refuses to start when this user is a superuser or an owner, or can become one through a role. The roles `pg_execute_server_program` and `pg_write_server_files` count as such a way.
+Give `fixes_server` nothing else. Fixes gives it its rights at each install and upgrade. Fixes refuses to start when this user is a superuser or an owner, or can become one through a role. The roles `pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files` count as such a way.
 
 There is one exception. If you took the rights on the schema `public` away from everybody, `serve` cannot see which migrations ran. It stops with `relation "_sqlx_migrations" does not exist`, also after a good `migrate`. Then run this in the database `fixes`: `GRANT USAGE ON SCHEMA public TO fixes_server;`
 
@@ -106,7 +106,7 @@ signIn:
 | `httpsProxy`, `noProxy` | The outgoing proxy of the server, without a user name or a password |
 | `resources` | The requests and limits of both containers |
 
-Helm refuses a value that is missing or that it does not know, and names it.
+Helm refuses a needed value that is missing, or a value that it does not know, and names it. Only the server checks that the sign-in is complete: it stops at its start and names the missing part.
 
 ### 4. Install
 

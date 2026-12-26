@@ -61,6 +61,7 @@ async fn each_answer_is_counted_once_and_only_with_fixed_labels() {
     for private in ["a-private", PERSON, "PURGE", "word"] {
         assert!(!text.contains(private), "{private}: {text}");
     }
+    assert_eq!(self::text(&counts).await, text, "a scrape counts itself");
 }
 
 #[tokio::test]
@@ -73,6 +74,14 @@ async fn the_jobs_and_the_errors_are_there_before_the_first_one() {
             r#"fixes_jobs_total{result="failed"} 0"#,
             r#"fixes_errors_total{level="error"} 0"#,
             r#"fixes_errors_total{level="warn"} 0"#,
+        ]
+    );
+    assert_eq!(
+        lines(&text, "# TYPE"),
+        [
+            "# TYPE fixes_http_requests_total counter",
+            "# TYPE fixes_jobs_total counter",
+            "# TYPE fixes_errors_total counter",
         ]
     );
 }
@@ -111,4 +120,7 @@ async fn the_metrics_port_has_nothing_but_the_counts() {
         let answer = Counts::default().routes().oneshot(request).await.unwrap();
         assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{path}");
     }
+    let post = Request::post("/metrics").body(Body::empty()).unwrap();
+    let answer = Counts::default().routes().oneshot(post).await.unwrap();
+    assert_eq!(answer.status(), StatusCode::METHOD_NOT_ALLOWED);
 }
