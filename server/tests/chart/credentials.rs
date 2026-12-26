@@ -211,7 +211,7 @@ fn assert_has_the_certificates(container: &Value, volume: &Value) -> TestResult 
     Ok(())
 }
 
-/// Both, because `migrate` opens a TLS connection to the database too.
+/// Both, because `sslrootcert` in a database address can name the file, and `migrate` connects to the database too.
 #[test]
 fn the_company_certificates_are_a_file_in_both_containers() -> TestResult {
     let values = all_values()?;

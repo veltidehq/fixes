@@ -1,9 +1,11 @@
 //! An upgrade: `migrate` runs first, then the server starts, and each row of the install is still there.
 
+use std::collections::BTreeMap;
+
 use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 
-use super::{NO_RIGHT, attempt, own_migrations, refusal, rows_of_each_table};
+use super::{NO_RIGHT, applied, attempt, own_migrations, refusal, rows_of_each_table};
 use crate::model_settings::endpoint::{Behaviour, Endpoint};
 use crate::model_settings::{KEY, MODEL, outcome, passed, save, test};
 use crate::people_access::{GRACE, change_role, end, signed_in};
@@ -36,9 +38,9 @@ fn is_kept(old: &Value, rows: &[Value]) -> bool {
     })
 }
 
-#[tokio::test]
-async fn container_an_upgrade_from_the_version_before_keeps_each_row() -> TestResult {
-    let made = Database::create("upgrade_one_version").await?;
+/// Makes an install of the version before this one with `OLD_ROWS`. Gives its rows too.
+async fn old_install(test: &str) -> TestResult<(Database, BTreeMap<String, Vec<Value>>)> {
+    let made = Database::create(test).await?;
     let before_last = own_migrations().into_iter().rev().nth(1);
     let before_last = before_last.ok_or("fewer than two migrations")?;
     let mut owner = PgConnection::connect(&made.owner_url).await?;
@@ -55,17 +57,41 @@ async fn container_an_upgrade_from_the_version_before_keeps_each_row() -> TestRe
             "{table} has no row; give it one in OLD_ROWS"
         );
     }
+    Ok((made, before))
+}
 
-    // The new version: `migrate` as the owner, then `serve` as the server's user.
-    let fixes = Fixes::start_on(made, None).await?;
+async fn assert_keeps(fixes: &Fixes, before: &BTreeMap<String, Vec<Value>>) -> TestResult {
     let after = rows_of_each_table(&fixes.database).await?;
-    for (table, rows) in &before {
+    for (table, rows) in before {
         let kept = after.get(table).ok_or(format!("{table} is away"))?;
         assert_eq!(kept.len(), rows.len(), "{table}");
         for row in rows {
             assert!(is_kept(row, kept), "{table}: {row} is not in {kept:?}");
         }
     }
+    let versions = applied(&fixes.database).await?;
+    assert_eq!(versions, own_migrations());
+    Ok(())
+}
+
+#[tokio::test]
+async fn container_an_upgrade_from_the_version_before_keeps_each_row() -> TestResult {
+    let (made, before) = old_install("upgrade_one_version").await?;
+    let fixes = Fixes::start_on(made, None).await?;
+    assert_keeps(&fixes, &before).await?;
+    fixes.stop().await?;
+    Ok(())
+}
+
+/// An install with Compose gives no command, and each of its starts finds the data of the start before.
+#[tokio::test]
+async fn container_a_start_without_a_command_upgrades_and_starts_again_with_the_same_rows()
+-> TestResult {
+    let (made, before) = old_install("upgrade_one_user").await?;
+    let mut fixes = Fixes::start_with_one_user_on(made).await?;
+    assert_keeps(&fixes, &before).await?;
+    fixes.start_again_with(&[]).await?;
+    assert_keeps(&fixes, &before).await?;
     fixes.stop().await?;
     Ok(())
 }

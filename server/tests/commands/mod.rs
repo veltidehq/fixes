@@ -1,5 +1,7 @@
 //! The two commands of an install on Kubernetes, `migrate` and `serve`. No test here needs a database.
 
+mod database_tls;
+
 use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -66,6 +68,21 @@ fn migrate_needs_the_address_of_the_server_user() -> TestResult {
     assert_stops(&output, "DATABASE_URL is missing")?;
     let cause = cause(&output)?;
     assert!(!cause.contains(SERVER_USER), "{cause}");
+    Ok(())
+}
+
+/// A file for a Kubernetes Secret often ends with a line break.
+#[test]
+fn a_line_break_at_the_end_of_an_address_is_not_a_part_of_it() -> TestResult {
+    let ends = ["\n", "\r\n", "?sslmode=disable\n"];
+    for end in ends {
+        let owner = format!("postgres://fixes_owner@127.0.0.1:1/fixes{end}");
+        let server = format!("postgres://fixes_server@127.0.0.1:1/fixes{end}");
+        let settings = [("DATABASE_URL", &*owner), (SERVER_USER, &*server)];
+        for command in ["migrate", "serve"] {
+            assert_stops(&run("address-line-break", &[command], &settings)?, DATABASE)?;
+        }
+    }
     Ok(())
 }
 

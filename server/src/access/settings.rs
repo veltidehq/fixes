@@ -30,7 +30,7 @@ pub(super) struct SignIn {
 impl Settings {
     /// Without the four sign-in settings, Fixes starts and nobody can use it. Only some of them are a mistake.
     pub fn read(setting: impl Fn(&str) -> Option<String>) -> Result<Self, Error> {
-        let value = |name| setting(name).filter(|value| !value.is_empty());
+        let value = |name| setting(name).filter(|value| !value.trim().is_empty());
         let url = value("FIXES_URL").unwrap_or_else(|| DEFAULT_URL.to_owned());
         let url = Url::parse(&url)
             .ok()
@@ -96,5 +96,14 @@ mod tests {
         });
         let sign_in = settings.ok().unwrap().sign_in.unwrap();
         assert_eq!(sign_in.client_secret.secret(), "a-value");
+
+        // A file with only a line break is a missing secret, not an empty one.
+        let settings = Settings::read(|name| match name {
+            "FIXES_URL" => None,
+            "FIXES_OIDC_CLIENT_SECRET" => Some("\n".to_owned()),
+            _ => Some("a-value".to_owned()),
+        });
+        let message = settings.err().unwrap().to_string();
+        assert!(message.contains("FIXES_OIDC_CLIENT_SECRET is missing"));
     }
 }

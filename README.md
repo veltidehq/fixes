@@ -183,7 +183,7 @@ Use `pg_dump` and `pg_restore` of the same PostgreSQL version as the server, or 
 ### Back up with Compose
 
 ```sh
-docker compose -f deploy/compose.yaml exec -T db pg_dump --username=fixes --format=custom fixes > "fixes-$(date +%F).dump"
+docker compose -f deploy/compose.yaml exec -T db pg_dump --username=fixes --format=custom fixes > "fixes-$(date +%F-%H%M%S).dump"
 ```
 
 The encryption key is `FIXES_ENCRYPTION_KEY` in `deploy/.env`. Copy it to your password store, not beside the backup.
@@ -196,7 +196,7 @@ Use the version of Fixes that made the backup, or a later one. `FIXES_ENCRYPTION
 docker compose -f deploy/compose.yaml stop server
 docker compose -f deploy/compose.yaml exec db psql --username=fixes --dbname=postgres --command="ALTER DATABASE fixes RENAME TO fixes_before_restore"
 docker compose -f deploy/compose.yaml exec db createdb --username=fixes --maintenance-db=postgres fixes
-docker compose -f deploy/compose.yaml exec -T db pg_restore --username=fixes --dbname=fixes --exit-on-error --single-transaction < fixes-2026-12-25.dump
+docker compose -f deploy/compose.yaml exec -T db pg_restore --username=fixes --dbname=fixes --exit-on-error --single-transaction < fixes-2026-12-25-083000.dump
 ```
 
 When all of them passed, start Fixes:
@@ -223,7 +223,7 @@ docker compose -f deploy/compose.yaml exec db dropdb --username=fixes --maintena
 Run this as the owner, on a machine that can reach PostgreSQL. It asks for the password. `sslrootcert=system` accepts the usual public certificate authorities. For an authority of your company, write the path of its file there. A managed PostgreSQL can also make its own backups.
 
 ```sh
-pg_dump --format=custom --file="fixes-$(date +%F).dump" "postgres://fixes_owner@postgres.example.com/fixes?sslmode=verify-full&sslrootcert=system"
+pg_dump --format=custom --file="fixes-$(date +%F-%H%M%S).dump" "postgres://fixes_owner@postgres.example.com/fixes?sslmode=verify-full&sslrootcert=system"
 ```
 
 The Secrets of the chart are not in this file. Keep the encryption key and the two database addresses in your password store.
@@ -242,7 +242,7 @@ Restore into a new database, so that the old one stays until you know that the n
 2. As the owner, restore the backup:
 
    ```sh
-   pg_restore --exit-on-error --single-transaction --dbname="postgres://fixes_owner@postgres.example.com/fixes_restored?sslmode=verify-full&sslrootcert=system" fixes-2026-12-25.dump
+   pg_restore --exit-on-error --single-transaction --dbname="postgres://fixes_owner@postgres.example.com/fixes_restored?sslmode=verify-full&sslrootcert=system" fixes-2026-12-25-083000.dump
    ```
 
    For a backup from Compose, add `--no-owner --no-privileges`, because its tables belong to the user `fixes`.

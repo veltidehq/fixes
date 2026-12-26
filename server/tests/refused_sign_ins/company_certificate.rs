@@ -1,4 +1,8 @@
-//! A provider with a certificate of the company: Fixes trusts it only through `SSL_CERT_FILE` (Portfolio item 12).
+//! A provider and a model endpoint with a certificate of the company: Fixes trusts them only through `SSL_CERT_FILE`
+//! (Portfolio item 12).
+
+#[path = "../company_authority/mod.rs"]
+mod company_authority;
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -6,40 +10,15 @@ use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
-use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
-use rustls::pki_types::PrivatePkcs8KeyDer;
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use serde_json::json;
 
 use crate::identity_provider::{CLIENT_ID, CLIENT_SECRET};
+use crate::model_settings::{KEY, MODEL, outcome, test};
+use crate::people_access::{end, signed_in};
 use crate::running_fixes::{Fixes, SignIn};
-use crate::{TestResult, failure, location};
-
-/// Gives the certificate of the company's authority, and the TLS settings of a server that it signed.
-fn certificates() -> TestResult<(String, ServerConfig)> {
-    let mut authority = CertificateParams::new(Vec::new())?;
-    authority.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-    let authority_key = KeyPair::generate()?;
-    let authority_certificate = authority.self_signed(&authority_key)?;
-    let authority = Issuer::new(authority, authority_key);
-    let key = KeyPair::generate()?;
-    let certificate =
-        CertificateParams::new(["localhost".to_owned()])?.signed_by(&key, &authority)?;
-    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let server = ServerConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()?
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![certificate.der().clone()],
-            PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
-        )?;
-    let authority = STANDARD.encode(authority_certificate.der());
-    let authority =
-        format!("-----BEGIN CERTIFICATE-----\n{authority}\n-----END CERTIFICATE-----\n");
-    Ok((authority, server))
-}
+use crate::{ADA, TestResult, failure, install, location};
+use company_authority::certificates;
 
 /// Answers each request with `body` until the test process ends. A client that refuses the certificate gets nothing.
 fn serve(listener: TcpListener, tls: ServerConfig, issuer: &str) {
@@ -112,4 +91,29 @@ async fn container_a_company_certificate_needs_its_file() -> TestResult {
     assert!(to.starts_with(&format!("{issuer}/authorize?")), "{to}");
     fixes.stop().await?;
     Ok(())
+}
+
+/// The model endpoint has an HTTP client of its own. The stand-in answers with a text that no model sends.
+#[tokio::test]
+async fn container_a_model_endpoint_with_a_company_certificate_needs_the_file() -> TestResult {
+    let (authority, tls) = certificates()?;
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let endpoint = format!("https://localhost:{}", listener.local_addr()?.port());
+    serve(listener, tls, &endpoint);
+    let mut install = install("company_certificate_model", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let refused = test(&mut ada, &endpoint, MODEL, Some(KEY)).await?;
+    let no_trust = (Some("certificate_or_tls".to_owned()), None);
+    assert_eq!(outcome(&refused)?, no_trust);
+
+    let file = format!("{}.pem", install.fixes.made.name);
+    let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join(file);
+    std::fs::write(&file, authority)?;
+    let file = file.to_str().ok_or("the path of the file is not text")?;
+    let settings = [("SSL_CERT_FILE", file)];
+    install.fixes.start_again_with(&settings).await?;
+    let answered = test(&mut ada, &endpoint, MODEL, Some(KEY)).await?;
+    // Only an answer of the endpoint gives a status.
+    assert_eq!(outcome(&answered)?.1, Some(200), "{answered:?}");
+    end(install, &[&ada], &[ADA]).await
 }

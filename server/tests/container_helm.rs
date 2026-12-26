@@ -187,6 +187,14 @@ async fn restore(cluster: &Cluster, saved: &BTreeMap<String, Value>) -> TestResu
     assert_runs(cluster)?;
     let mut owner = cluster.connect(OWNER, PASSWORD, "restored").await?;
     assert_eq!(&rows(&mut owner).await?, saved);
+    // The rows come from `pg_restore`, so only a connection of the server shows that the release uses them.
+    let connections =
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = 'restored' AND usename = $1";
+    let connections: i64 = sqlx::query_scalar(connections)
+        .bind(SERVER)
+        .fetch_one(&mut owner)
+        .await?;
+    assert!(connections > 0, "the server uses another database");
     // A restore keeps the protection of the entries.
     let change = sqlx::query("DELETE FROM access.audit_entries");
     let refused = change.execute(&mut owner).await.err();

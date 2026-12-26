@@ -4,6 +4,7 @@ The chart starts one copy of Fixes. It needs a PostgreSQL that you run yourself,
 
 You need:
 
+- **Kubernetes** with IPv4 addresses for its pods. Fixes does not listen on IPv6 there.
 - **Helm 4.** Helm 3 is not tested.
 - **PostgreSQL 18** that the cluster can reach.
 - **An image.** Fixes publishes none yet, so build it from a checkout of this repository, and push it to a registry that the cluster can read:
@@ -36,6 +37,8 @@ An administrator without the superuser right, as in most managed PostgreSQL serv
 
 Give `fixes_server` nothing else. Fixes gives it its rights at each install and upgrade. Fixes refuses to start when this user is a superuser or an owner, or can become one through a role. The roles `pg_execute_server_program` and `pg_write_server_files` count as such a way.
 
+There is one exception. If you took the rights on the schema `public` away from everybody, `serve` cannot see which migrations ran. It stops with `relation "_sqlx_migrations" does not exist`, also after a good `migrate`. Then run this in the database `fixes`: `GRANT USAGE ON SCHEMA public TO fixes_server;`
+
 ### 2. Make the Secrets
 
 Write each address into a file, so that no password goes to the history of your shell. A sign such as `@`, `/` or `%` in a password needs its [percent form](https://developer.mozilla.org/docs/Glossary/Percent-encoding).
@@ -54,13 +57,15 @@ openssl rand -base64 32 > encryption-key
 kubectl create secret generic fixes-encryption --namespace fixes --from-file=encryption-key
 ```
 
-Put `encryption-key` in your password store, apart from the backups of the database. Then delete the files. The [README of Fixes](../../README.md#the-encryption-key) says what this key does.
+Put `encryption-key` in your password store, apart from the backups of the database. The [README of Fixes](../../README.md#the-encryption-key) says what this key does.
 
 For the sign-in, write the client secret of your identity provider into a file `client-secret`, and make its Secret in the same way:
 
 ```sh
 kubectl create secret generic fixes-sign-in --namespace fixes --from-file=client-secret
 ```
+
+Then delete all these files: `owner-url`, `server-url`, `encryption-key` and `client-secret`.
 
 ### 3. Write the values
 
@@ -129,6 +134,8 @@ Then send your Ingress or gateway, with HTTPS, to the port `http` of the Service
 
 The old version stops first. Then the init container `migrate` changes the database, and the new version starts. Fixes is away during this time.
 
+A migration of much data can take longer than `--timeout`. Helm then reports a failure, but the migration goes on. Look at the pod before you do anything else: while `migrate` is `Running`, wait, and do not go back or restart. When Fixes is ready, run the same `helm upgrade` again, so that Helm records a good upgrade.
+
 **After you change a Secret or the ConfigMap,** the pod keeps the old value until you start it again:
 
 ```sh
@@ -156,9 +163,14 @@ The failed migration changed nothing. An earlier migration of the same upgrade c
 
 ### Go back to the version before
 
+Find the last revision that worked, and go back to it. For example, for revision 3:
+
 ```sh
-helm rollback fixes --namespace fixes --wait --timeout 10m
+helm history fixes --namespace fixes
+helm rollback fixes 3 --namespace fixes --wait --timeout 10m
 ```
+
+Always name the revision. Without it, Helm takes the one before the last, which is a failed one after a second try.
 
 This is enough only when no migration of the new version ran. If one ran, the old version stops with "migration 5 was previously applied but is missing in the resolved migrations". There is no way to take a migration back. [Restore the backup](../../README.md#restore-on-kubernetes) from before the upgrade. What people did after the backup is lost.
 
@@ -170,7 +182,7 @@ The Service has the port `metrics` (9464) with the path `/metrics`:
 | --- | --- |
 | `fixes_http_requests_total` | `method`, `route`, `status`. `route` is the template of the address, for example `/api/v1/people/{person_id}`. A page, a file or an unknown path is `other` |
 | `fixes_jobs_total` | `result`: `completed` or `failed`. Fixes has no jobs yet, so both are 0 |
-| `fixes_errors_total` | `level`: `error` or `warn`. The errors and warnings in the log of Fixes, also when `RUST_LOG` hides them |
+| `fixes_errors_total` | `level`: `error` or `warn`. The errors and warnings in the log of Fixes, also when `RUST_LOG` hides them. An error stops Fixes, and the counts then start again at 0, so watch `warn`, the `status` 5xx and the restarts of the pod |
 
 The counts have no name, address or ID of a person. They start at 0 when the pod starts. The port has no sign-in, and each pod of the cluster can read it. Use a NetworkPolicy if that is too open.
 

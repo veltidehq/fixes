@@ -37,6 +37,14 @@ pub fn other_encryption_key() -> String {
     STANDARD.encode(b"another-test-key-of-Fixes-no-use")
 }
 
+/// How an install starts the program.
+enum Start {
+    /// On Kubernetes: `migrate` as the owner, then `serve` as the server's user.
+    TwoUsers,
+    /// With Compose: no command, and the owner does both.
+    OneUser,
+}
+
 /// The sign-in settings of an install.
 pub struct SignIn<'a> {
     pub issuer: &'a str,
@@ -78,16 +86,22 @@ impl Fixes {
         levels: &str,
     ) -> TestResult<Self> {
         let made = Database::create(test).await?;
-        Self::start_with_database(made, sign_in, levels).await
+        Self::start_with_database(made, Start::TwoUsers, sign_in, levels).await
     }
 
     /// Starts on a database that a test prepared, as a new version does after an upgrade.
     pub async fn start_on(made: Database, sign_in: Option<&SignIn<'_>>) -> TestResult<Self> {
-        Self::start_with_database(made, sign_in, USUAL_LOG).await
+        Self::start_with_database(made, Start::TwoUsers, sign_in, USUAL_LOG).await
+    }
+
+    /// The same as `start_on`, for an install with Compose.
+    pub async fn start_with_one_user_on(made: Database) -> TestResult<Self> {
+        Self::start_with_database(made, Start::OneUser, None, USUAL_LOG).await
     }
 
     async fn start_with_database(
         made: Database,
+        start: Start,
         sign_in: Option<&SignIn<'_>>,
         levels: &str,
     ) -> TestResult<Self> {
@@ -97,15 +111,21 @@ impl Fixes {
         let log = folder.join("log.jsonl");
         // NOTE: each write goes to the end, because `migrate` and each start of `serve` write to this file.
         let output = OpenOptions::new().create(true).append(true).open(&log)?;
-        migrate(&made, &output).await?;
+        let mut program = Command::new(env!("CARGO_BIN_EXE_fixes-server"));
+        let database = match start {
+            Start::TwoUsers => {
+                migrate(&made, &output).await?;
+                program.arg("serve");
+                &made.server_url
+            }
+            Start::OneUser => &made.owner_url,
+        };
         let address = free_address()?;
         let url = format!("http://{address}");
 
-        let mut program = Command::new(env!("CARGO_BIN_EXE_fixes-server"));
         program
-            .arg("serve")
             .env_clear()
-            .env("DATABASE_URL", &made.server_url)
+            .env("DATABASE_URL", database)
             .env("FIXES_LISTEN", &address)
             .env("FIXES_URL", &url)
             .env("FIXES_WEB_DIR", &folder)

@@ -1,8 +1,9 @@
 -- Says whether a user is, or can become, one that can change the audit record or its protection.
--- $1 is the user of `serve`, for `migrate`, which makes the tables itself. NULL is the user of this connection.
+-- $1 is the user of `serve`, for `migrate`, which makes the tables itself. NULL is the login of this connection.
+-- NOTE: `session_user`, because a login can start with another role, and RESET ROLE brings its own rights back.
 SELECT EXISTS (
     SELECT FROM pg_roles AS strong
-    WHERE pg_has_role(coalesce($1::name, current_user), strong.oid, 'MEMBER') AND (
+    WHERE pg_has_role(coalesce($1::name, session_user), strong.oid, 'MEMBER') AND (
         strong.rolsuper
         -- PostgreSQL warns that a program or a file of its server is a way to become a superuser.
         OR strong.rolname IN ('pg_execute_server_program', 'pg_write_server_files')

@@ -1,5 +1,9 @@
 //! The key goes only to the complete address with which it was saved, and never after a redirect.
 
+use std::io::{BufRead, BufReader};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex};
+
 use super::endpoint::{Behaviour, Endpoint};
 use super::{
     KEY, LATER_KEY, MODEL, assert_no_secret, connection, key_and_bytes, key_needed, outcome,
@@ -214,5 +218,57 @@ async fn container_an_http_address_uses_no_proxy() -> TestResult {
     assert_eq!(outcome(&tested)?.0, passed());
     assert_eq!(endpoint.take_received().len(), 1);
     assert!(proxy.take_received().is_empty(), "the proxy got the key");
+    end(install, &[&ada], &[ADA]).await
+}
+
+/// Notes the first line of each request to a proxy, and ends the connection.
+fn proxy_that_notes() -> TestResult<(String, Arc<Mutex<Vec<String>>>)> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let address = format!("http://{}", listener.local_addr()?);
+    let noted = Arc::new(Mutex::new(Vec::new()));
+    let notes = noted.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut line = String::new();
+            if BufReader::new(stream).read_line(&mut line).is_ok()
+                && let Ok(mut notes) = notes.lock()
+            {
+                notes.push(line.trim().to_owned());
+            }
+        }
+    });
+    Ok((address, noted))
+}
+
+/// The two HTTP clients of Fixes: for the identity provider and for the model endpoint.
+#[tokio::test]
+async fn container_https_requests_go_through_the_proxy_except_to_the_named_hosts() -> TestResult {
+    let mut install = install("https_proxy", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let (proxy, noted) = proxy_that_notes()?;
+    let take = || -> TestResult<Vec<String>> {
+        let mut noted = noted.lock().map_err(|_| "the proxy failed")?;
+        Ok(std::mem::take(&mut *noted))
+    };
+    let settings = [
+        ("HTTPS_PROXY", &*proxy),
+        ("NO_PROXY", "127.0.0.1"),
+        ("FIXES_OIDC_ISSUER", "https://accounts.invalid"),
+    ];
+    install.fixes.start_again_with(&settings).await?;
+    let model = "https://models.invalid/v1";
+    let tested = test(&mut ada, model, MODEL, Some(KEY)).await?;
+    assert!(outcome(&tested)?.0.is_some(), "{tested:?}");
+    assert_eq!(take()?, ["CONNECT models.invalid:443 HTTP/1.1"]);
+    install.fixes.browser().get("/sign-in").await?;
+    assert_eq!(take()?, ["CONNECT accounts.invalid:443 HTTP/1.1"]);
+
+    // Port 1 of this machine refuses each connection, so a request past the proxy ends at once.
+    let past = test(&mut ada, "https://127.0.0.1:1/v1", MODEL, Some(KEY)).await?;
+    assert!(outcome(&past)?.0.is_some(), "{past:?}");
+    let settings = [("FIXES_OIDC_ISSUER", "https://127.0.0.1:1")];
+    install.fixes.start_again_with(&settings).await?;
+    install.fixes.browser().get("/sign-in").await?;
+    assert!(take()?.is_empty(), "a host in NO_PROXY went to the proxy");
     end(install, &[&ada], &[ADA]).await
 }

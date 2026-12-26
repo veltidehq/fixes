@@ -51,6 +51,19 @@ async fn members_of_strong_roles(made: &Database) -> TestResult<Vec<(&'static st
     Ok(members)
 }
 
+/// A login that starts as the server's user. RESET ROLE and SET ROLE make it the owner again.
+async fn owner_behind_another_role(made: &Database) -> TestResult<String> {
+    let user = made.add_user("hidden").await?;
+    let (name, owner, server_user) = (&made.name, made.owner(), made.server_user());
+    for statement in [
+        format!("GRANT {owner}, {server_user} TO {name}_hidden"),
+        format!("ALTER ROLE {name}_hidden SET role = '{server_user}'"),
+    ] {
+        run(&made.superuser, statement).await?;
+    }
+    Ok(user)
+}
+
 /// `serve` says what the user can do and which setting names the user.
 fn assert_names_the_user(cause: &str, case: &str) {
     assert!(cause.contains("audit record"), "{case}: {cause}");
@@ -75,6 +88,10 @@ async fn container_serve_refuses_a_user_that_can_change_the_audit_record() -> Te
         (
             "a member of a superuser",
             member_of_a_superuser(&fixes.made).await?,
+        ),
+        (
+            "a member of the owner that starts with another role",
+            owner_behind_another_role(&fixes.made).await?,
         ),
     ];
     wrong.extend(members_of_strong_roles(&fixes.made).await?);
