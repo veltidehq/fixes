@@ -1,0 +1,7 @@
+# The Helm chart of Fixes. README.md in this folder says how to install, upgrade and go back.
+apiVersion: v2
+name: fixes
+description: Turns production errors, metric alerts and GitHub issues into a diagnosis and a pull request
+type: application
+version: 0.1.0
+appVersion: 0.1.0

@@ -12,9 +12,11 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, Model an Admin connects a model and tests it, but Fixes does not use it for work yet.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, Model an Admin connects a model and tests it, but Fixes does not use it for work yet. You can run Fixes with Compose or, with the Helm chart, on Kubernetes.
 
 ## Start Fixes
+
+To install Fixes on Kubernetes, read [Fixes on Kubernetes](deploy/helm/README.md). This part is for one machine.
 
 You need a container engine with Compose, for example Docker. From a checkout of this repository, first make the [encryption key](#the-encryption-key), one time:
 
@@ -43,9 +45,17 @@ To run the server without a container, build the interface (`npm ci && npm run b
 | `PGPASSWORD` | Database password, when it is not in `DATABASE_URL` | none |
 | `FIXES_LISTEN` | IP address and port of the server | `127.0.0.1:8080` |
 | `FIXES_WEB_DIR` | Folder of the built interface | `web/build` |
+| `FIXES_METRICS_LISTEN` | IP address and port for the [counts for Prometheus](deploy/helm/README.md#read-the-counts-with-prometheus), only at `/metrics`. This port has no sign-in, so do not publish it | none, and then no such port |
 | `FIXES_ENCRYPTION_KEY` or `FIXES_ENCRYPTION_KEY_FILE` | See [The encryption key](#the-encryption-key) | none, one of them is required |
 | `FIXES_URL` and the four sign-in settings | See [Set up sign-in](#set-up-sign-in) | |
 | `RUST_LOG` | Log level. `debug` and `trace` also show the logs of the libraries, which can contain private data | `info` |
+
+The program has two commands, which the Helm chart uses with two database users. Without a command, it does the work of both with one user, as in the Compose file.
+
+| Command | What it does |
+| --- | --- |
+| `fixes-server migrate` | Changes the database to this version, gives the user of the server its rights, and ends. It reads only `DATABASE_URL`, with the owner of the tables, and `FIXES_SERVER_DATABASE_URL`, from which it takes only the name of the user of the server |
+| `fixes-server serve` | Runs the server and never changes the tables. It stops when `migrate` of the same version did not run, or when its user can change the audit record |
 
 ### The encryption key
 
@@ -116,7 +126,7 @@ In Settings, Audit record an Admin sees each change of a role: who made it, whom
 The record has limits:
 
 - A change in the configuration of the install, or directly in the database, has no entry. This is also so for the commands at the end of this section. An Admin from before an upgrade to this version has no entry for that role.
-- The database refuses to change or delete an entry. But the owner of the database, which is also the database user of Fixes, can go around this protection, and the table does not show it afterwards. Keep exported files in another place if you must prove that nobody did.
+- The database refuses to change or delete an entry. But the owner of the tables and a superuser of PostgreSQL can go around this protection, and the table does not show it afterwards. On Kubernetes, the server has a user of its own that cannot do this. In an install with one database user, for example with Compose, the server itself is that owner. In both, keep exported files in another place if you must prove that nobody changed the record.
 - Entries keep names and email addresses, and they have no end date. Fixes cannot delete them, also when a person leaves.
 
 ### Let other people open Fixes
@@ -139,6 +149,8 @@ services:
 
 Compose reads `./certificates.pem` from the folder of the first file, which is `deploy/`. Put the file there, or write its full path. The server does not run as root, so everybody must have read permission for the file. The file in `SSL_CERT_FILE` replaces the usual list of certificate authorities. If you also need public ones, put them in the same file.
 
+On Kubernetes, the chart has [values for both](deploy/helm/README.md#a-company-certificate-or-an-outgoing-proxy).
+
 ### When the only Admin has left, or the provider changes
 
 If another Admin can still sign in, use [Settings, Access](#make-another-person-admin). The rest of this part is for an install in which no Admin can sign in.
@@ -154,3 +166,92 @@ The sessions continue for up to 12 hours. This command ends all of them now, and
 ```sh
 docker compose -f deploy/compose.yaml exec db psql --username=fixes --command="DELETE FROM access.sessions"
 ```
+
+On Kubernetes, run the two SQL statements in `psql` as `fixes_owner`. Then change `signIn.firstAdmin` in your values and run `helm upgrade`.
+
+## Back up and restore
+
+Back up two things, and keep them in two places. A person who has both can read the credentials in the database.
+
+| What | How often | Without it |
+| --- | --- | --- |
+| The database | Each day, and before each upgrade | People, settings and the audit record are lost |
+| The [encryption key](#the-encryption-key) | One time, when you make it, in your password store | The rest works, but Fixes asks for the key of the model again |
+
+Use `pg_dump` and `pg_restore` of the same PostgreSQL version as the server, or a later one. Give each backup a name of its own, as below, so that a backup that fails does not replace the last good one. Try a restore before you need one. After a restore, the changes since the backup are lost, also the entries of the audit record.
+
+### Back up with Compose
+
+```sh
+docker compose -f deploy/compose.yaml exec -T db pg_dump --username=fixes --format=custom fixes > "fixes-$(date +%F).dump"
+```
+
+The encryption key is `FIXES_ENCRYPTION_KEY` in `deploy/.env`. Copy it to your password store, not beside the backup.
+
+### Restore with Compose
+
+Use the version of Fixes that made the backup, or a later one. `FIXES_ENCRYPTION_KEY` must have the key from the time of the backup. On a new machine, start only the database first, with `docker compose -f deploy/compose.yaml up --detach --wait db`. Run one command after the other, and stop at the first one that fails:
+
+```sh
+docker compose -f deploy/compose.yaml stop server
+docker compose -f deploy/compose.yaml exec db psql --username=fixes --dbname=postgres --command="ALTER DATABASE fixes RENAME TO fixes_before_restore"
+docker compose -f deploy/compose.yaml exec db createdb --username=fixes --maintenance-db=postgres fixes
+docker compose -f deploy/compose.yaml exec -T db pg_restore --username=fixes --dbname=fixes --exit-on-error --single-transaction < fixes-2026-12-25.dump
+```
+
+When all of them passed, start Fixes:
+
+```sh
+docker compose -f deploy/compose.yaml up --detach --build
+```
+
+If `pg_restore` failed, do not start Fixes, because it would start as a new install in the empty database. To go back to the old data, remove the empty database and give the old one its name again:
+
+```sh
+docker compose -f deploy/compose.yaml exec db dropdb --username=fixes --maintenance-db=postgres fixes
+docker compose -f deploy/compose.yaml exec db psql --username=fixes --dbname=postgres --command="ALTER DATABASE fixes_before_restore RENAME TO fixes"
+```
+
+The old data stays in the database `fixes_before_restore`. When Fixes works again, remove it:
+
+```sh
+docker compose -f deploy/compose.yaml exec db dropdb --username=fixes --maintenance-db=postgres fixes_before_restore
+```
+
+### Back up on Kubernetes
+
+Run this as the owner, on a machine that can reach PostgreSQL. It asks for the password. `sslrootcert=system` accepts the usual public certificate authorities. For an authority of your company, write the path of its file there. A managed PostgreSQL can also make its own backups.
+
+```sh
+pg_dump --format=custom --file="fixes-$(date +%F).dump" "postgres://fixes_owner@postgres.example.com/fixes?sslmode=verify-full&sslrootcert=system"
+```
+
+The Secrets of the chart are not in this file. Keep the encryption key and the two database addresses in your password store.
+
+### Restore on Kubernetes
+
+Restore into a new database, so that the old one stays until you know that the new one is good. On a new PostgreSQL server, first [make the two users](deploy/helm/README.md#1-make-two-database-users) with the same names.
+
+1. As an administrator of PostgreSQL, make the database:
+
+   ```sql
+   GRANT fixes_owner TO CURRENT_USER;
+   CREATE DATABASE fixes_restored OWNER fixes_owner;
+   ```
+
+2. As the owner, restore the backup:
+
+   ```sh
+   pg_restore --exit-on-error --single-transaction --dbname="postgres://fixes_owner@postgres.example.com/fixes_restored?sslmode=verify-full&sslrootcert=system" fixes-2026-12-25.dump
+   ```
+
+   For a backup from Compose, add `--no-owner --no-privileges`, because its tables belong to the user `fixes`.
+
+3. Make a Secret `fixes-database-restored` with both addresses, [as at the install](deploy/helm/README.md#2-make-the-secrets), with `fixes_restored` as the database. If the Secret of the encryption key is lost too, make it again with the old key.
+4. In your values, change `database.owner.secret` and `database.server.secret` to `fixes-database-restored`. To go back to an earlier version, also change `image`, and use the chart of that version. Then run:
+
+   ```sh
+   helm upgrade fixes deploy/helm --namespace fixes --values values.yaml --wait --timeout 10m
+   ```
+
+5. Change the name of the database in your backup command to `fixes_restored`. When Fixes works again, remove the old database as an administrator, with `DROP DATABASE fixes;`.

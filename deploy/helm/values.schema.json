@@ -1,0 +1,63 @@
+{
+	"$schema": "https://json-schema.org/draft/2020-12/schema",
+	"title": "The values of the Helm chart of Fixes",
+	"type": "object",
+	"additionalProperties": false,
+	"required": ["image", "database", "encryptionKey"],
+	"properties": {
+		"global": { "type": "object", "description": "Helm gives it to each chart that is a part of another chart" },
+		"image": { "type": "string", "minLength": 1 },
+		"imagePullSecrets": {
+			"type": "array",
+			"items": {
+				"type": "object",
+				"additionalProperties": false,
+				"required": ["name"],
+				"properties": { "name": { "type": "string", "minLength": 1 } }
+			}
+		},
+		"database": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["owner", "server"],
+			"properties": {
+				"owner": { "$ref": "#/$defs/keyOfASecret" },
+				"server": { "$ref": "#/$defs/keyOfASecret" }
+			}
+		},
+		"encryptionKey": { "$ref": "#/$defs/keyOfASecret" },
+		"url": { "type": "string" },
+		"signIn": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"issuer": { "type": "string" },
+				"clientId": { "type": "string" },
+				"clientSecret": { "$ref": "#/$defs/keyOfASecret" },
+				"firstAdmin": { "type": "string" }
+			}
+		},
+		"certificateAuthorities": { "type": "string" },
+		"httpsProxy": { "type": "string" },
+		"noProxy": { "type": "string" },
+		"resources": {
+			"type": "object",
+			"additionalProperties": false,
+			"properties": {
+				"requests": { "type": "object" },
+				"limits": { "type": "object" }
+			}
+		}
+	},
+	"$defs": {
+		"keyOfASecret": {
+			"type": "object",
+			"additionalProperties": false,
+			"required": ["secret", "key"],
+			"properties": {
+				"secret": { "type": "string", "minLength": 1 },
+				"key": { "type": "string", "minLength": 1 }
+			}
+		}
+	}
+}

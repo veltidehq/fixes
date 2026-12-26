@@ -1,0 +1,48 @@
+# The values of the chart. values.schema.json refuses each other name. No value takes a credential, only the name
+# of a Kubernetes Secret that you made and the key in it.
+
+# Needed. The whole name of the image that you built and pushed, for example registry.example.com/fixes:0.1.0
+image: ""
+# The Secrets for the registry, for example [{name: registry-sign-in}]
+imagePullSecrets: []
+
+# Needed. Two users of one PostgreSQL database, each with an address like postgres://<user>:<password>@<host>/<database>
+database:
+  # Owns the tables. Only the init container `migrate` gets it.
+  owner:
+    secret: ""
+    key: ""
+  # Runs the server. It cannot change or delete an entry of the audit record.
+  server:
+    secret: ""
+    key: ""
+
+# Needed. 32 random bytes in base64, from `openssl rand -base64 32`
+encryptionKey:
+  secret: ""
+  key: ""
+
+# The address at which people open Fixes, for example https://fixes.example.com
+url: ""
+
+# The sign-in with your identity provider: all four parts or none. The server names a missing one at its start.
+signIn: {}
+#  issuer: https://accounts.example.com
+#  clientId: fixes
+#  clientSecret:
+#    secret: fixes-sign-in
+#    key: client-secret
+#  firstAdmin: ada@example.com
+
+# A ConfigMap with the key ca.pem: the certificate authorities that replace the usual list
+certificateAuthorities: ""
+
+# The outgoing proxy of the server, without a user name or a password
+httpsProxy: ""
+noProxy: ""
+
+# For both containers
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi

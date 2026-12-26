@@ -1,0 +1,21 @@
+# The two ports of the server, only inside the cluster. A proxy with HTTPS goes in front of `http`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app.kubernetes.io/name: fixes
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  selector:
+    app.kubernetes.io/name: fixes
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    # Without a sign-in, so never put it behind the proxy.
+    - name: metrics
+      port: 9464
+      targetPort: metrics

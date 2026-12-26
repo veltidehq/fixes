@@ -1,5 +1,6 @@
 //! The HTTP routes: health, readiness, sign-in, the API and the web interface.
 
+pub mod metrics;
 mod roles;
 
 use std::path::Path;
@@ -23,6 +24,7 @@ use tower_http::set_header::{SetResponseHeader, SetResponseHeaderLayer};
 
 use crate::access::{self, Access};
 use crate::agent::{self, Agent};
+use metrics::Counts;
 use roles::{RULES, check_roles};
 
 // Together well below 3 s, the longest time that a readiness request may take.
@@ -79,7 +81,7 @@ impl IntoResponse for Error {
     }
 }
 
-pub fn router(pool: PgPool, access: Access, agent: Agent, web: &Path) -> Router {
+pub fn router(pool: PgPool, access: Access, agent: Agent, web: &Path, counts: Counts) -> Router {
     let assets = ServeDir::new(web.join("_app")).append_index_html_on_directories(false);
     let page = ServeDir::new(web).fallback(ServeFile::new(web.join("index.html")));
     // The browser asks each time, so that it does not show an old page after an upgrade.
@@ -100,6 +102,10 @@ pub fn router(pool: PgPool, access: Access, agent: Agent, web: &Path) -> Router 
             let value = HeaderValue::from_static(value);
             router.layer(SetResponseHeaderLayer::overriding(name, value))
         })
+        .layer(middleware::from_fn_with_state(
+            counts,
+            metrics::count_answer,
+        ))
 }
 
 /// The operations of all modules. The tests without a database use them too, so that no test misses one.

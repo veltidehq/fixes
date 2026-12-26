@@ -81,6 +81,14 @@ fn the_pod_gets_no_token_of_the_kubernetes_api() -> TestResult {
     Ok(())
 }
 
+/// For a Service with the name `fixes`, Kubernetes would add settings that start with `FIXES_`.
+#[test]
+fn the_pod_gets_no_settings_from_the_services_of_the_namespace() -> TestResult {
+    let rendered = render(&all_values()?)?;
+    assert_eq!(rendered.pod()?["enableServiceLinks"], false);
+    Ok(())
+}
+
 #[test]
 fn migrate_ends_before_the_server_starts() -> TestResult {
     let rendered = render(&all_values()?)?;
@@ -243,7 +251,10 @@ fn pull_secrets_and_resources_arrive_in_the_pod() -> TestResult {
         rendered.pod()?["imagePullSecrets"],
         values["imagePullSecrets"]
     );
-    assert_eq!(rendered.server()?["resources"], values["resources"]);
+    for container in rendered.both()? {
+        let name = &container["name"];
+        assert_eq!(container["resources"], values["resources"], "{name}");
+    }
     let without = render(&needed_values())?;
     let pull_secrets = &without.pod()?["imagePullSecrets"];
     assert!(

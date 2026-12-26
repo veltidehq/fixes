@@ -9,6 +9,7 @@ use tower::ServiceExt;
 
 mod answers;
 mod contract;
+mod metrics;
 mod model;
 mod role_check;
 
@@ -31,6 +32,17 @@ fn access(pool: PgPool, is_set_up: bool) -> Access {
 
 /// A web folder of its own for each test, and a database at `port` of this machine.
 async fn send(test: &str, port: u16, is_set_up: bool, request: Request) -> Response {
+    send_counted(test, port, is_set_up, request, &Counts::default()).await
+}
+
+/// The same as `send`, for a test that reads the counts after it.
+async fn send_counted(
+    test: &str,
+    port: u16,
+    is_set_up: bool,
+    request: Request,
+    counts: &Counts,
+) -> Response {
     let web = std::env::temp_dir().join(format!("fixes-httpapi-{}-{test}", std::process::id()));
     std::fs::create_dir_all(web.join("_app")).unwrap();
     std::fs::write(web.join("index.html"), "<h1>Fixes</h1>").unwrap();
@@ -39,7 +51,8 @@ async fn send(test: &str, port: u16, is_set_up: bool, request: Request) -> Respo
     let url = format!("postgres://fixes:hidden@127.0.0.1:{port}/fixes");
     let pool = PgPool::connect_lazy(&url).unwrap();
     let access = access(pool.clone(), is_set_up);
-    let router = router(pool.clone(), access, Agent::of_a_test(pool), &web);
+    let agent = Agent::of_a_test(pool.clone());
+    let router = router(pool, access, agent, &web, counts.clone());
     let response = router.oneshot(request).await.unwrap();
     std::fs::remove_dir_all(web).unwrap();
     response

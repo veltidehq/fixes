@@ -1,0 +1,218 @@
+# Fixes on Kubernetes
+
+The chart starts one copy of Fixes. It needs a PostgreSQL that you run yourself, and Kubernetes Secrets that you make. It makes no Secret, no database, no Ingress and no monitoring object.
+
+You need:
+
+- **Helm 4.** Helm 3 is not tested.
+- **PostgreSQL 18** that the cluster can reach.
+- **An image.** Fixes publishes none yet, so build it from a checkout of this repository, and push it to a registry that the cluster can read:
+
+  ```sh
+  docker build --file deploy/Dockerfile --tag registry.example.com/fixes:0.1.0 .
+  docker push registry.example.com/fixes:0.1.0
+  ```
+
+  Give each build a tag of its own, never `latest`: after an upgrade, the tag says which version to go back to.
+
+The commands below use the namespace `fixes` and the release name `fixes`.
+
+## Install
+
+### 1. Make two database users
+
+`fixes_owner` owns the tables and runs the migrations. `fixes_server` runs the server: it can add and read entries of the audit record, and it cannot change or delete them. Run this in `psql` as an administrator of PostgreSQL:
+
+```sql
+CREATE ROLE fixes_owner LOGIN;
+CREATE ROLE fixes_server LOGIN;
+\password fixes_owner
+\password fixes_server
+GRANT fixes_owner TO CURRENT_USER;
+CREATE DATABASE fixes OWNER fixes_owner;
+```
+
+An administrator without the superuser right, as in most managed PostgreSQL services, needs the `GRANT` to make a database for another user.
+
+Give `fixes_server` nothing else. Fixes gives it its rights at each install and upgrade. Fixes refuses to start when this user is a superuser or an owner, or can become one through a role. The roles `pg_execute_server_program` and `pg_write_server_files` count as such a way.
+
+### 2. Make the Secrets
+
+Write each address into a file, so that no password goes to the history of your shell. A sign such as `@`, `/` or `%` in a password needs its [percent form](https://developer.mozilla.org/docs/Glossary/Percent-encoding).
+
+| File | Content |
+| --- | --- |
+| `owner-url` | `postgres://fixes_owner:<password>@postgres.example.com/fixes?sslmode=verify-full` |
+| `server-url` | `postgres://fixes_server:<password>@postgres.example.com/fixes?sslmode=verify-full` |
+
+Both addresses must name the same database. Fixes does not compare them.
+
+```sh
+kubectl create namespace fixes
+kubectl create secret generic fixes-database --namespace fixes --from-file=owner-url --from-file=server-url
+openssl rand -base64 32 > encryption-key
+kubectl create secret generic fixes-encryption --namespace fixes --from-file=encryption-key
+```
+
+Put `encryption-key` in your password store, apart from the backups of the database. Then delete the files. The [README of Fixes](../../README.md#the-encryption-key) says what this key does.
+
+For the sign-in, write the client secret of your identity provider into a file `client-secret`, and make its Secret in the same way:
+
+```sh
+kubectl create secret generic fixes-sign-in --namespace fixes --from-file=client-secret
+```
+
+### 3. Write the values
+
+`values.yaml` in your own repository:
+
+```yaml
+image: registry.example.com/fixes:0.1.0
+url: https://fixes.example.com
+database:
+  owner:
+    secret: fixes-database
+    key: owner-url
+  server:
+    secret: fixes-database
+    key: server-url
+encryptionKey:
+  secret: fixes-encryption
+  key: encryption-key
+signIn:
+  issuer: https://accounts.example.com
+  clientId: fixes
+  clientSecret:
+    secret: fixes-sign-in
+    key: client-secret
+  firstAdmin: ada@example.com
+```
+
+| Value | Meaning |
+| --- | --- |
+| `image` | Needed. The whole name of the image |
+| `imagePullSecrets` | The Secrets for the registry, for example `[{name: registry-sign-in}]` |
+| `database.owner`, `database.server` | Needed. The Secret and the key in it, for each of the two addresses |
+| `encryptionKey` | Needed. The Secret and the key in it |
+| `url` | The address at which people open Fixes. Without it, only `http://127.0.0.1:8080` works |
+| `signIn.issuer`, `signIn.clientId`, `signIn.firstAdmin` | See [Set up sign-in](../../README.md#set-up-sign-in) |
+| `signIn.clientSecret` | The Secret and the key in it. Set all four parts of `signIn` or none |
+| `certificateAuthorities` | See [A company certificate](#a-company-certificate-or-an-outgoing-proxy) |
+| `httpsProxy`, `noProxy` | The outgoing proxy of the server, without a user name or a password |
+| `resources` | The requests and limits of both containers |
+
+Helm refuses a value that is missing or that it does not know, and names it.
+
+### 4. Install
+
+```sh
+helm install fixes deploy/helm --namespace fixes --values values.yaml --wait --timeout 10m
+```
+
+Helm 4 waits for the server only with `--wait`. To look at Fixes before it has an address, set `url` to `http://127.0.0.1:8080` or leave it out, run this command, and open <http://127.0.0.1:8080>:
+
+```sh
+kubectl port-forward --namespace fixes service/fixes 8080:http
+```
+
+Then send your Ingress or gateway, with HTTPS, to the port `http` of the Service `fixes`. See [Let other people open Fixes](../../README.md#let-other-people-open-fixes) for what the proxy must do. Never send it to the port `metrics`.
+
+## Upgrade
+
+1. [Back up the database](../../README.md#back-up-and-restore). The way back needs this backup when a migration ran.
+2. Build and push the image of the new version, and change `image` in your values.
+3. Upgrade, with the chart of the same checkout:
+
+   ```sh
+   helm upgrade fixes deploy/helm --namespace fixes --values values.yaml --wait --timeout 10m
+   ```
+
+The old version stops first. Then the init container `migrate` changes the database, and the new version starts. Fixes is away during this time.
+
+**After you change a Secret or the ConfigMap,** the pod keeps the old value until you start it again:
+
+```sh
+kubectl rollout restart deployment/fixes --namespace fixes
+```
+
+### When a migration fails
+
+The new version does not start, and the old one is already stopped. So Fixes is away until you repair the cause or go back. The end of `migrate` names the migration and the cause:
+
+```sh
+kubectl describe pod --namespace fixes --selector app.kubernetes.io/instance=fixes
+```
+
+```text
+  migrate:
+    State:       Waiting
+      Reason:    CrashLoopBackOff
+    Last State:  Terminated
+      Exit Code: 1
+      Message:   {"timestamp":"…","level":"ERROR","message":"Fixes stops","cause":"cannot apply the database migrations: while executing migration 5: …"}
+```
+
+The failed migration changed nothing. An earlier migration of the same upgrade can be there already. Repair the cause. Kubernetes tries again by itself, with up to 5 minutes between two tries. `kubectl rollout restart deployment/fixes --namespace fixes` tries at once.
+
+### Go back to the version before
+
+```sh
+helm rollback fixes --namespace fixes --wait --timeout 10m
+```
+
+This is enough only when no migration of the new version ran. If one ran, the old version stops with "migration 5 was previously applied but is missing in the resolved migrations". There is no way to take a migration back. [Restore the backup](../../README.md#restore-on-kubernetes) from before the upgrade. What people did after the backup is lost.
+
+## Read the counts with Prometheus
+
+The Service has the port `metrics` (9464) with the path `/metrics`:
+
+| Count | Labels |
+| --- | --- |
+| `fixes_http_requests_total` | `method`, `route`, `status`. `route` is the template of the address, for example `/api/v1/people/{person_id}`. A page, a file or an unknown path is `other` |
+| `fixes_jobs_total` | `result`: `completed` or `failed`. Fixes has no jobs yet, so both are 0 |
+| `fixes_errors_total` | `level`: `error` or `warn`. The errors and warnings in the log of Fixes, also when `RUST_LOG` hides them |
+
+The counts have no name, address or ID of a person. They start at 0 when the pod starts. The port has no sign-in, and each pod of the cluster can read it. Use a NetworkPolicy if that is too open.
+
+With the Prometheus Operator:
+
+```yaml
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: fixes
+  namespace: fixes
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: fixes
+  endpoints:
+    - port: metrics
+```
+
+Without it, in the configuration of Prometheus:
+
+```yaml
+scrape_configs:
+  - job_name: fixes
+    static_configs:
+      - targets: [fixes.fixes.svc.cluster.local:9464]
+```
+
+## A company certificate or an outgoing proxy
+
+If your provider or model endpoint has a certificate of your company, put the certificate authorities in a ConfigMap with the key `ca.pem`:
+
+```sh
+kubectl create configmap company-authorities --namespace fixes --from-file=ca.pem
+```
+
+Then set `certificateAuthorities: company-authorities`. The file replaces the usual list, so also put the public authorities in it if you need them.
+
+Both containers have the file at `/etc/fixes/ca.pem`. The connection to PostgreSQL does not use it by itself. If the certificate of PostgreSQL also comes from your company, add `&sslrootcert=/etc/fixes/ca.pem` to both database addresses.
+
+`httpsProxy` and `noProxy` are only for the requests of the server to the provider and the model endpoint, not for the database.
+
+## Remove Fixes
+
+`helm uninstall fixes --namespace fixes` removes the Deployment and the Service. The database and the Secrets stay.

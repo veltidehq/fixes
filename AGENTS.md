@@ -21,7 +21,8 @@ reason and the proof for each check.
   The first run downloads Chromium for Playwright, about 100 MB.
 - **Container tests run only in CI.** Start the name of a Rust test with `container_` when it needs
   PostgreSQL, Docker or Kubernetes. Locally, say that these tests did not run.
-  Exception: `container_sign_in` also runs here, with `FIXES_TEST_DATABASE_URL` set to a PostgreSQL server:
+  Exception: `container_sign_in` also runs here, with `FIXES_TEST_DATABASE_URL` set to a PostgreSQL server.
+  Its user must be a superuser, because each test makes a database and two users:
   `mise x -- cargo nextest run --locked --profile containers -E 'binary(container_sign_in)'`.
 
 ## Dev loop
@@ -42,6 +43,11 @@ reason and the proof for each check.
   `src/app.css` has the design tokens, `src/lib/text.ts` all UI text, `src/lib/shell/` the layout and `src/lib/ui/` the shadcn components.
 - `okteto.yaml` and `deploy/dev/`: the dev loop and the deployment for the end-to-end tests, never for an install.
 - `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
+- `deploy/helm/`: the Helm chart and its `README.md`. `values.schema.json` needs each new value, and `server/tests/chart.rs` checks the result.
+  `helm lint` without values fails on purpose, because the chart names each missing value.
+- `fixes-server migrate` runs as the owner of the tables, and `fixes-server serve` as a second database user (`server/src/main/`).
+  Without a command, one user does both: Compose and the dev loop. `migrate` gives the second user its rights on each schema
+  of a migration, so a new schema or table needs no `GRANT`. The schema `public` gets none.
 - `api/openapi.yaml`: the API contract. Change it first, then run `npm run generate` in `web/`.
   A new operation needs `x-access` there and the same row in `RULES` (`server/src/httpapi/roles.rs`). Without the row, it is closed to everybody.
   If it is not a GET, it also needs `x-audit`: the values of `AuditAction` that it writes, or `none` with a reason in the test in `httpapi/tests/contract.rs`.

@@ -1,6 +1,9 @@
 //! The metrics port with the real program: Prometheus reads the counts there, and no count names a person or a path.
 
 use std::collections::BTreeMap;
+use std::io::Write;
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
 
 use crate::people_access::{GRACE, PEOPLE_LIST, change_role, end, signed_in};
 use crate::running_fixes::{Browser, Fixes, free_address};
@@ -115,6 +118,22 @@ async fn container_prometheus_reads_the_counts_only_on_the_metrics_port() -> Tes
     let page = fixes.browser().get("/metrics").await?;
     assert_eq!((page.status, page.body.as_str()), (200, "<h1>Fixes</h1>"));
     fixes.stop().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn container_a_slow_scrape_does_not_make_the_stop_longer() -> TestResult {
+    let mut fixes = Fixes::start("metrics_stop", None).await?;
+    let address = free_address()?;
+    fixes.start_again_with(&[(SETTING, &address)]).await?;
+    let mut scrape = TcpStream::connect(&address)?;
+    scrape.write_all(b"GET /metrics HTTP/1.1\r\n")?;
+
+    let begin = Instant::now();
+    let log = fixes.stop().await?;
+    let time = begin.elapsed();
+    assert!(time < Duration::from_secs(4), "{time:?}: {log}");
+    assert!(!log.contains("a request did not end in time"), "{log}");
     Ok(())
 }
 

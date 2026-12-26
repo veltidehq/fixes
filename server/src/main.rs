@@ -2,23 +2,30 @@
 
 mod access;
 mod agent;
+#[path = "main/database.rs"]
+mod database;
 mod httpapi;
 mod secrets;
 
 use std::env;
+use std::ffi::OsString;
+use std::future::pending;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, ensure};
-use sqlx::postgres::{PgConnectOptions, PgPool, PgPoolOptions};
-use sqlx::{ConnectOptions, Connection};
+use anyhow::{Context, Result, anyhow, bail, ensure};
+use sqlx::postgres::PgConnectOptions;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::oneshot;
 use tokio::time::timeout;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{EnvFilter, Layer};
+
+use httpapi::metrics::Counts;
 
 // The other crates of the stack: later stories call them, and Cargo warns about an unused dependency.
 use {
@@ -26,36 +33,40 @@ use {
     oi_kit_providers as _, riverqueue as _, wasmtime as _, wasmtime_wasi as _, wit_bindgen as _,
 };
 
-const DATABASE_START_LIMIT: Duration = Duration::from_secs(5);
 // Shorter than the 10 s after which a container engine kills the process.
 const STOP_LIMIT: Duration = Duration::from_secs(5);
+/// Without this setting, Fixes gives no counts.
+const METRICS_LISTEN: &str = "FIXES_METRICS_LISTEN";
 
-/// The parameters that sqlx knows. It drops any other one, so a misspelt `sslmode` would switch TLS off.
-const DATABASE_PARAMETERS: [&str; 18] = [
-    "application_name",
-    "dbname",
-    "host",
-    "hostaddr",
-    "options",
-    "password",
-    "port",
-    "ssl-ca",
-    "ssl-cert",
-    "ssl-key",
-    "ssl-mode",
-    "ssl-root-cert",
-    "sslcert",
-    "sslkey",
-    "sslmode",
-    "sslrootcert",
-    "statement-cache-capacity",
-    "user",
-];
+/// What the one argument of the program asks for.
+enum Command {
+    /// `migrate`: only the migrations and the rights, as the owner of the tables.
+    Migrate,
+    /// `serve`: only the server, as a user that cannot change the audit record.
+    Serve,
+    /// No argument: both with one user, for Compose and the dev loop.
+    MigrateAndServe,
+}
+
+impl Command {
+    /// The message does not repeat the argument, because it can be a credential in the wrong place.
+    fn read(arguments: impl Iterator<Item = OsString>) -> Result<Self> {
+        let arguments: Vec<_> = arguments.collect();
+        let arguments: Vec<_> = arguments.iter().map(|one| one.to_str()).collect();
+        match arguments[..] {
+            [] => Ok(Self::MigrateAndServe),
+            [Some("migrate")] => Ok(Self::Migrate),
+            [Some("serve")] => Ok(Self::Serve),
+            _ => bail!("unknown argument; give the command `migrate` or `serve`, or none"),
+        }
+    }
+}
 
 struct Config {
     access: access::Settings,
     database: PgConnectOptions,
     listen: SocketAddr,
+    metrics: Option<SocketAddr>,
     secrets: secrets::Secrets,
     web: PathBuf,
 }
@@ -63,10 +74,11 @@ struct Config {
 #[tokio::main]
 async fn main() {
     let tls_provider = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    log_as_json();
+    let counts = Counts::default();
+    log_as_json(counts.clone());
 
     let result = match tls_provider {
-        Ok(()) => run().await,
+        Ok(()) => run(counts).await,
         Err(_) => Err(anyhow!("a TLS crypto provider is already installed")),
     };
     let code = match result {
@@ -80,12 +92,32 @@ async fn main() {
     std::process::exit(code);
 }
 
-async fn run() -> Result<()> {
+async fn run(counts: Counts) -> Result<()> {
+    let command = Command::read(env::args_os().skip(1))?;
+    let setting = |name: &str| env::var(name).ok();
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let config = read_config(|name| env::var(name).ok())?;
+    if matches!(command, Command::Migrate) {
+        let owner = database::address(database::ADDRESS, setting)?;
+        let server_user = database::address(database::SERVER_ADDRESS, setting)?;
+        return tokio::select! {
+            migrated = database::migrate(owner, server_user.get_username()) => migrated,
+            // An error, because the exit code 0 says that the server can start.
+            () = stop_signal(&mut terminate, &mut interrupt) => Err(anyhow!("a stop signal ended `migrate`")),
+        };
+    }
+
+    let config = read_config(setting)?;
+    // Before the database, so that a wrong setting shows at once.
+    let metrics = listen_for_prometheus(config.metrics).await?;
+    let open = async {
+        match command {
+            Command::Serve => database::open(config.database).await,
+            _ => database::migrate_and_open(config.database).await,
+        }
+    };
     let pool = tokio::select! {
-        pool = open_database(config.database) => pool?,
+        pool = open => pool?,
         () = stop_signal(&mut terminate, &mut interrupt) => return Ok(()),
     };
 
@@ -96,14 +128,22 @@ async fn run() -> Result<()> {
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     tracing::info!(address = %listener.local_addr()?, "Fixes listens");
     let (begin_stop, stop_begins) = oneshot::channel::<()>();
-    let router = httpapi::router(pool.clone(), access, agent, &config.web);
+    let router = httpapi::router(pool.clone(), access, agent, &config.web, counts.clone());
     let mut server = pin!(
         axum::serve(listener, router)
             .with_graceful_shutdown(async { stop_begins.await.unwrap_or_default() })
             .into_future()
     );
+    let metrics = async {
+        match metrics {
+            Some(listener) => axum::serve(listener, counts.routes()).await,
+            None => pending().await,
+        }
+    };
     tokio::select! {
         ended = &mut server => return Ok(ended?),
+        // Nothing waits for this port at the stop, so a slow scrape does not make the stop longer.
+        ended = metrics => return Ok(ended?),
         () = stop_signal(&mut terminate, &mut interrupt) => {}
     }
     drop(begin_stop);
@@ -120,40 +160,36 @@ async fn run() -> Result<()> {
     Ok(())
 }
 
-fn log_as_json() {
+async fn listen_for_prometheus(address: Option<SocketAddr>) -> Result<Option<TcpListener>> {
+    let Some(address) = address else {
+        return Ok(None);
+    };
+    let listener = TcpListener::bind(address)
+        .await
+        .with_context(|| format!("cannot listen on the address in {METRICS_LISTEN}"))?;
+    Ok(Some(listener))
+}
+
+fn log_as_json(counts: Counts) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .json()
-        .flatten_event(true)
-        .with_env_filter(filter)
+    let lines = tracing_subscriber::fmt::layer().json().flatten_event(true);
+    tracing_subscriber::registry()
+        .with(lines.with_filter(filter))
+        .with(counts)
         .init();
 }
 
 /// The messages name a setting and never its value, because a value can hold a password.
 fn read_config(setting: impl Fn(&str) -> Option<String>) -> Result<Config> {
-    let database = setting("DATABASE_URL")
-        .filter(|url| !url.is_empty())
-        .context("DATABASE_URL is missing")?;
-    ensure!(
-        database.starts_with("postgres://") || database.starts_with("postgresql://"),
-        "DATABASE_URL does not start with postgres:// or postgresql://"
-    );
-    let parameters = database.split_once('?').map_or("", |(_, query)| query);
-    ensure!(
-        parameters
-            .split('&')
-            .filter_map(|parameter| parameter.split('=').next())
-            .all(|name| name.is_empty() || DATABASE_PARAMETERS.contains(&name)),
-        "DATABASE_URL has an unknown parameter"
-    );
-    let database = database
-        .parse()
-        .map_err(|_| anyhow!("DATABASE_URL is not a valid PostgreSQL address"))?;
-
+    let database = database::address(database::ADDRESS, &setting)?;
     let listen = setting("FIXES_LISTEN")
         .unwrap_or_else(|| "127.0.0.1:8080".to_owned())
         .parse()
         .map_err(|_| anyhow!("FIXES_LISTEN is not an IP address with a port"))?;
+    let metrics = setting(METRICS_LISTEN).map(|address| {
+        let address = address.parse();
+        address.map_err(|_| anyhow!("{METRICS_LISTEN} is not an IP address with a port"))
+    });
 
     let web = PathBuf::from(setting("FIXES_WEB_DIR").unwrap_or_else(|| "web/build".to_owned()));
     ensure!(
@@ -164,28 +200,11 @@ fn read_config(setting: impl Fn(&str) -> Option<String>) -> Result<Config> {
         access: access::Settings::read(&setting)?,
         database,
         listen,
+        metrics: metrics.transpose()?,
         // Last, so that the message about each other setting comes first.
         secrets: secrets::Secrets::read(setting)?,
         web,
     })
-}
-
-/// Opens one direct connection first: a pool reports a refused connection or a wrong password only as a timeout.
-async fn open_database(options: PgConnectOptions) -> Result<PgPool> {
-    let mut connection = timeout(DATABASE_START_LIMIT, options.connect())
-        .await
-        .map_err(|_| anyhow!("no answer in {} s", DATABASE_START_LIMIT.as_secs()))
-        .and_then(|connected| connected.map_err(|error| anyhow!("{error}")))
-        .context("cannot connect to the database")?;
-    // Without a time limit, because a migration of much data can take long.
-    tracing::info!("database migrations start");
-    sqlx::migrate!()
-        .run(&mut connection)
-        .await
-        .context("cannot apply the database migrations")?;
-    connection.close().await?;
-    tracing::info!("database migrations are applied");
-    Ok(PgPoolOptions::new().connect_lazy_with(options))
 }
 
 async fn stop_signal(terminate: &mut Signal, interrupt: &mut Signal) {

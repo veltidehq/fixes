@@ -1,7 +1,8 @@
 //! The two commands of an install on Kubernetes, `migrate` and `serve`. No test here needs a database.
 
+use std::net::TcpListener;
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use super::{KEY, PASSWORD, TestResult, assert_stops, program, web_folder};
 
@@ -98,4 +99,27 @@ fn serve_needs_the_settings_of_a_start_without_a_command() -> TestResult {
     )?;
     assert_stops(&output, "FIXES_URL")?;
     assert_stops(&run("serve-settings", &["serve"], &[])?, DATABASE)
+}
+
+/// The exit code 0 of the init container starts the server, so an interrupted `migrate` must not give it.
+#[test]
+fn a_stop_signal_ends_migrate_with_an_error() -> TestResult {
+    let silent = TcpListener::bind("127.0.0.1:0")?;
+    let owner = format!("postgres://fixes_owner@{}/fixes", silent.local_addr()?);
+    let migrate = program(Some(&owner), &web_folder("migrate-stop")?)
+        .arg("migrate")
+        .env(SERVER_USER, SERVER_ADDRESS)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let _connection = silent.accept()?;
+    let sent = Command::new("kill")
+        .arg(migrate.id().to_string())
+        .status()?;
+    assert!(sent.success());
+    let output = migrate.wait_with_output()?;
+    let log = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(1), "{log}");
+    assert!(log.contains("a stop signal ended `migrate`"), "{log}");
+    Ok(())
 }

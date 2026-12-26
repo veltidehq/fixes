@@ -127,6 +127,16 @@ fn a_credential_as_text_is_refused_and_not_repeated() -> TestResult {
     Ok(())
 }
 
+/// The address of the proxy is a plain text in the Deployment, so it must not have a password.
+#[test]
+fn a_proxy_with_a_password_is_refused_and_not_repeated() -> TestResult {
+    let set = "httpsProxy=http://fixes:do-not-log-me@proxy.example:3128";
+    let message = refusal(&needed_values(), &[set])?;
+    assert_names(&message, "httpsProxy");
+    assert!(!message.contains("do-not-log-me"), "{message}");
+    Ok(())
+}
+
 /// With such a list, a value could replace a credential, a right or the command of a container.
 #[test]
 fn the_chart_has_no_free_list_of_settings_or_parts_of_the_pod() -> TestResult {

@@ -1,0 +1,172 @@
+{{- if contains "@" (.Values.httpsProxy | default "") }}
+{{- fail "httpsProxy has a user name or a password; the chart takes no credential as a value" }}
+{{- end }}
+# One pod: the init container `migrate` with the owner of the tables, then the server with its own database user.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    app.kubernetes.io/name: fixes
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  replicas: 1
+  # The old version stops first, because two versions must not use one database at the same time.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: fixes
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: fixes
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      automountServiceAccountToken: false
+      # Kubernetes would add settings such as FIXES_PORT for a Service with the name `fixes`.
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: migrate
+          image: {{ .Values.image | quote }}
+          args: [migrate]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.owner.secret | quote }}
+                  key: {{ .Values.database.owner.key | quote }}
+            # `migrate` reads only the name of the user, to give it its rights.
+            - name: FIXES_SERVER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.server.secret | quote }}
+                  key: {{ .Values.database.server.key | quote }}
+            {{- if .Values.certificateAuthorities }}
+            - name: SSL_CERT_FILE
+              value: /etc/fixes/ca.pem
+            {{- end }}
+          # The last log line, which names a failed migration, goes to `kubectl describe pod`.
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.certificateAuthorities }}
+          volumeMounts:
+            - name: certificate-authorities
+              mountPath: /etc/fixes
+              readOnly: true
+          {{- end }}
+      containers:
+        - name: server
+          image: {{ .Values.image | quote }}
+          args: [serve]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.server.secret | quote }}
+                  key: {{ .Values.database.server.key | quote }}
+            - name: FIXES_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.encryptionKey.secret | quote }}
+                  key: {{ .Values.encryptionKey.key | quote }}
+            - name: FIXES_METRICS_LISTEN
+              value: 0.0.0.0:9464
+            {{- with .Values.url }}
+            - name: FIXES_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.signIn }}
+            {{- with .issuer }}
+            - name: FIXES_OIDC_ISSUER
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .clientId }}
+            - name: FIXES_OIDC_CLIENT_ID
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .clientSecret }}
+            - name: FIXES_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .secret | quote }}
+                  key: {{ .key | quote }}
+            {{- end }}
+            {{- with .firstAdmin }}
+            - name: FIXES_FIRST_ADMIN
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.httpsProxy }}
+            - name: HTTPS_PROXY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.noProxy }}
+            - name: NO_PROXY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.certificateAuthorities }}
+            - name: SSL_CERT_FILE
+              value: /etc/fixes/ca.pem
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: metrics
+              containerPort: 9464
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          # Not /readyz, which would restart the server each time the database is away.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          terminationMessagePolicy: FallbackToLogsOnError
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if .Values.certificateAuthorities }}
+          volumeMounts:
+            - name: certificate-authorities
+              mountPath: /etc/fixes
+              readOnly: true
+          {{- end }}
+      {{- with .Values.certificateAuthorities }}
+      volumes:
+        - name: certificate-authorities
+          configMap:
+            name: {{ . | quote }}
+            items:
+              - key: ca.pem
+                path: ca.pem
+      {{- end }}

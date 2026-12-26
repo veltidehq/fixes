@@ -22,6 +22,35 @@ async fn run(database: &PgPool, statement: String) -> TestResult {
     Ok(())
 }
 
+/// A user that is no superuser itself, but can become one with SET ROLE.
+async fn member_of_a_superuser(made: &Database) -> TestResult<String> {
+    made.add_user("strong").await?;
+    let user = made.add_user("becomes_strong").await?;
+    let name = &made.name;
+    run(
+        &made.superuser,
+        format!("ALTER ROLE {name}_strong SUPERUSER"),
+    )
+    .await?;
+    let grant = format!("GRANT {name}_strong TO {name}_becomes_strong");
+    run(&made.superuser, grant).await?;
+    Ok(user)
+}
+
+/// PostgreSQL names these two roles as ways to become a superuser.
+async fn members_of_strong_roles(made: &Database) -> TestResult<Vec<(&'static str, String)>> {
+    let mut members = Vec::new();
+    for (kind, role) in [
+        ("runs_programs", "pg_execute_server_program"),
+        ("writes_files", "pg_write_server_files"),
+    ] {
+        members.push((role, made.add_user(kind).await?));
+        let grant = format!("GRANT {role} TO {}_{kind}", made.name);
+        run(&made.superuser, grant).await?;
+    }
+    Ok(members)
+}
+
 /// `serve` says what the user can do and which setting names the user.
 fn assert_names_the_user(cause: &str, case: &str) {
     assert!(cause.contains("audit record"), "{case}: {cause}");
@@ -39,11 +68,16 @@ async fn container_serve_refuses_a_user_that_can_change_the_audit_record() -> Te
         format!("GRANT {owner} TO {}_member", fixes.made.name),
     )
     .await?;
-    let wrong = [
+    let mut wrong = vec![
         ("the owner", fixes.made.owner_url.clone()),
         ("a member of the role of the owner", member),
         ("a superuser", fixes.made.superuser_url.clone()),
+        (
+            "a member of a superuser",
+            member_of_a_superuser(&fixes.made).await?,
+        ),
     ];
+    wrong.extend(members_of_strong_roles(&fixes.made).await?);
     for (case, user) in &wrong {
         let cause = fixes.start_again_refused(&[("DATABASE_URL", user)]).await?;
         assert_names_the_user(&cause, case);
@@ -96,12 +130,17 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
     let member = made.add_user("member").await?;
     let member_of_the_owner = format!("GRANT {} TO {}_member", made.owner(), made.name);
     run(&made.superuser, member_of_the_owner).await?;
-    let wrong = [
+    let mut wrong = vec![
         ("the owner", made.owner_url.clone()),
         ("a member of the role of the owner", member),
         ("a superuser", made.superuser_url.clone()),
+        (
+            "a member of a superuser",
+            member_of_a_superuser(&made).await?,
+        ),
         ("a user that does not exist", made.address_of_nobody()),
     ];
+    wrong.extend(members_of_strong_roles(&made).await?);
     // Only the schema `public` of a new database, because the check comes before the first migration.
     let empty = all_rights(&made.superuser).await?;
     assert_eq!(empty.len(), 1, "{empty:?}");
@@ -112,6 +151,25 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
         assert_eq!(all_rights(&made.superuser).await?, empty, "{case}");
     }
 
+    // An administrator can own the database, so that only the name of the user of `migrate` tells the mistake.
+    let (name, owner) = (&made.name, made.owner());
+    for statement in [
+        format!("ALTER DATABASE {name} OWNER TO CURRENT_USER"),
+        format!("GRANT CREATE ON DATABASE {name} TO {owner}"),
+        format!("GRANT CREATE ON SCHEMA public TO {owner}"),
+    ] {
+        run(&made.superuser, statement).await?;
+    }
+    let empty = all_rights(&made.superuser).await?;
+    for (case, server_user) in &wrong[..2] {
+        let stopped = made.migrate_as(&made.owner_url, server_user).await?;
+        let cause = refusal_of(&stopped)?;
+        assert!(cause.contains(SERVER_SETTING), "{case}: {cause}");
+        assert_eq!(all_rights(&made.superuser).await?, empty, "{case}");
+    }
+    let back = format!("ALTER DATABASE {name} OWNER TO {owner}");
+    run(&made.superuser, back).await?;
+
     // The same mistake in the Secret at an upgrade: no right changes.
     ended_well(&made.migrate().await?)?;
     let installed = all_rights(&made.superuser).await?;
@@ -121,6 +179,17 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
         let cause = refusal_of(&stopped)?;
         assert!(cause.contains(SERVER_SETTING), "{case}: {cause}");
         assert_eq!(all_rights(&made.superuser).await?, installed, "{case}");
+    }
+
+    // `serve` refuses the user of each object below too, so `migrate` must stop before the server is away for nothing.
+    for object in OBJECTS {
+        let object = object.replace("{database}", &made.name);
+        let (owner, server_user) = (made.owner(), made.server_user());
+        let to_the_server = format!("ALTER {object} OWNER TO {server_user}");
+        run(&made.superuser, to_the_server).await?;
+        let cause = refusal_of(&made.migrate().await?)?;
+        assert!(cause.contains(SERVER_SETTING), "{object}: {cause}");
+        run(&made.superuser, format!("ALTER {object} OWNER TO {owner}")).await?;
     }
     made.remove().await
 }

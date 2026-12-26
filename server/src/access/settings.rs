@@ -50,7 +50,8 @@ impl Settings {
             ] => Some(SignIn {
                 issuer: read_issuer(issuer)?,
                 client_id: ClientId::new(client_id),
-                client_secret: ClientSecret::new(client_secret),
+                // A file for a Kubernetes Secret often ends with a line break, and the provider then refuses each sign-in.
+                client_secret: ClientSecret::new(client_secret.trim().to_owned()),
                 first_admin,
             }),
             some => {
@@ -84,5 +85,16 @@ mod tests {
         let settings = Settings::read(|_| Some(String::new())).ok().unwrap();
         assert!(settings.sign_in.is_none());
         assert_eq!(settings.url.as_str(), "http://127.0.0.1:8080/");
+    }
+
+    #[test]
+    fn a_line_break_at_the_end_is_not_a_part_of_the_client_secret() {
+        let settings = Settings::read(|name| match name {
+            "FIXES_URL" => None,
+            "FIXES_OIDC_ISSUER" => Some("https://accounts.example".to_owned()),
+            _ => Some("a-value\n".to_owned()),
+        });
+        let sign_in = settings.ok().unwrap().sign_in.unwrap();
+        assert_eq!(sign_in.client_secret.secret(), "a-value");
     }
 }
