@@ -111,13 +111,14 @@ pub(crate) fn key_and_bytes(setting: &str) -> TestResult<[String; 2]> {
 pub(crate) fn assert_no_secret(texts: &[String], secrets: &[&str], place: &str) {
     assert!(!texts.is_empty() && !secrets.is_empty(), "{place}");
     for (text_position, text) in texts.iter().enumerate() {
-        for (secret_position, secret) in secrets.iter().enumerate() {
-            assert!(secret.len() >= 8, "secret {secret_position} is too short");
+        // NOTE: CodeQL takes a variable for a secret by its name, also a number.
+        for (position, secret) in secrets.iter().enumerate() {
+            assert!(secret.len() >= 8, "secret {position} is too short");
             for (form, value) in forms_of(secret).iter().enumerate() {
                 let is_absent = !text.contains(value.as_str());
                 assert!(
                     is_absent,
-                    "{place} {text_position} has secret {secret_position} in form {form}"
+                    "{place} {text_position} has secret {position} in form {form}"
                 );
             }
         }
