@@ -180,6 +180,8 @@ Back up two things, and keep them in two places. A person who has both can read 
 
 Use `pg_dump` and `pg_restore` of the same PostgreSQL version as the server, or a later one. Give each backup a name of its own, as below, so that a backup that fails does not replace the last good one. Try a restore before you need one. After a restore, the changes since the backup are lost, also the entries of the audit record.
 
+A restore also brings back the Admins and the sessions of that time, for example of a person who is no longer Admin. So the steps below delete the sessions. When Fixes works again, look at the Admins in Settings, Access.
+
 ### Back up with Compose
 
 ```sh
@@ -197,6 +199,7 @@ docker compose -f deploy/compose.yaml stop server
 docker compose -f deploy/compose.yaml exec db psql --username=fixes --dbname=postgres --command="ALTER DATABASE fixes RENAME TO fixes_before_restore"
 docker compose -f deploy/compose.yaml exec db createdb --username=fixes --maintenance-db=postgres fixes
 docker compose -f deploy/compose.yaml exec -T db pg_restore --username=fixes --dbname=fixes --exit-on-error --single-transaction < fixes-2026-12-25-083000.dump
+docker compose -f deploy/compose.yaml exec db psql --username=fixes --dbname=fixes --command="DELETE FROM access.sessions"
 ```
 
 When all of them passed, start Fixes:
@@ -205,7 +208,7 @@ When all of them passed, start Fixes:
 docker compose -f deploy/compose.yaml up --detach --build
 ```
 
-If `pg_restore` failed, do not start Fixes, because it would start as a new install in the empty database. To go back to the old data, remove the empty database and give the old one its name again:
+If `pg_restore` or the command after it failed, do not start Fixes. After a failed `pg_restore`, it would start as a new install in the empty database. To go back to the old data, remove the new database and give the old one its name again:
 
 ```sh
 docker compose -f deploy/compose.yaml exec db dropdb --username=fixes --maintenance-db=postgres fixes
@@ -246,6 +249,12 @@ Restore into a new database, so that the old one stays until you know that the n
    ```
 
    For a backup from Compose, add `--no-owner --no-privileges`, because its tables belong to the user `fixes`.
+
+   Then delete the sessions of that time:
+
+   ```sh
+   psql --command="DELETE FROM access.sessions" "postgres://fixes_owner@postgres.example.com/fixes_restored?sslmode=verify-full&sslrootcert=system"
+   ```
 
 3. Make a Secret `fixes-database-restored` with both addresses, [as at the install](deploy/helm/README.md#2-make-the-secrets), with `fixes_restored` as the database. If the Secret of the encryption key is lost too, make it again with the old key.
 4. In your values, change `database.owner.secret` and `database.server.secret` to `fixes-database-restored`. To go back to an earlier version, also change `image`, and use the chart of that version. Then run:

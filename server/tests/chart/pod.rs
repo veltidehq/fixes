@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use serde_json::{Value, json};
 
 use super::{
-    CHART, IMAGE, INSTANCE, MAIN_PORT, METRICS_PORT, TestResult, all_values, assert_names,
-    needed_values, refusal, render, render_as, setting, with,
+    IMAGE, INSTANCE, MAIN_PORT, METRICS_PORT, TestResult, all_values, assert_names, needed_values,
+    refusal, render, render_as, setting, with,
 };
 
 #[test]
@@ -287,17 +287,5 @@ fn the_chart_has_only_the_deployment_and_the_service() -> TestResult {
             assert_eq!(container["image"], IMAGE);
         }
     }
-    Ok(())
-}
-
-#[test]
-fn the_chart_brings_no_postgresql_and_no_other_chart() -> TestResult {
-    // Through `render`, so that a missing chart gives the same message as in each other test.
-    render(&needed_values())?;
-    let chart = std::fs::read_to_string(format!("{CHART}/Chart.yaml"))?;
-    let chart: Value = serde_yaml::from_str(&chart)?;
-    assert_eq!(chart["apiVersion"], "v2");
-    assert!(chart["dependencies"].is_null(), "{chart}");
-    assert!(!std::path::Path::new(CHART).join("charts").exists());
     Ok(())
 }

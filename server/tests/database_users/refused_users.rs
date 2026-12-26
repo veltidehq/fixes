@@ -7,6 +7,7 @@ use crate::TestResult;
 use crate::running_fixes::{Database, Fixes, ended_well, refusal_of};
 
 const SERVER_SETTING: &str = "FIXES_SERVER_DATABASE_URL";
+const NOBODY: &str = "a user that does not exist";
 /// Each object whose owner can change the audit record. `{database}` is the database of the test.
 const OBJECTS: [&str; 4] = [
     "TABLE access.audit_entries",
@@ -25,14 +26,14 @@ async fn run(database: &PgPool, statement: String) -> TestResult {
 /// A user that is no superuser itself, but can become one with SET ROLE.
 async fn member_of_a_superuser(made: &Database) -> TestResult<String> {
     made.add_user("strong").await?;
-    let user = made.add_user("becomes_strong").await?;
+    let user = made.add_user("climbs").await?;
     let name = &made.name;
     run(
         &made.superuser,
         format!("ALTER ROLE {name}_strong SUPERUSER"),
     )
     .await?;
-    let grant = format!("GRANT {name}_strong TO {name}_becomes_strong");
+    let grant = format!("GRANT {name}_strong TO {name}_climbs");
     run(&made.superuser, grant).await?;
     Ok(user)
 }
@@ -82,10 +83,16 @@ fn assert_serve_names_the_setting(cause: &str, case: &str, made: &Database) {
     assert!(!cause.contains(&made.name), "{case}: {cause}");
 }
 
-/// Runs `migrate`, which must stop. Its cause names the setting of the server's user and no value.
+/// Runs `migrate`, which must stop. Its cause names the problem and the setting of the server's user, and no value.
 async fn assert_migrate_refuses(made: &Database, server_user: &str, case: &str) -> TestResult {
     let stopped = made.migrate_as(&made.owner_url, server_user).await?;
     let cause = refusal_of(&stopped)?;
+    let problem = if case == NOBODY {
+        "does not exist"
+    } else {
+        "can change the audit record"
+    };
+    assert!(cause.contains(problem), "{case}: {cause}");
     assert!(cause.contains(SERVER_SETTING), "{case}: {cause}");
     assert!(!cause.contains(&made.name), "{case}: {cause}");
     Ok(())
@@ -183,7 +190,7 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
             "a member of a superuser",
             member_of_a_superuser(&made).await?,
         ),
-        ("a user that does not exist", made.address_of_nobody()),
+        (NOBODY, made.address_of_nobody()),
     ];
     wrong.extend(members_of_strong_roles(&made).await?);
     // Only the schema `public` of a new database, because the check comes before the first migration.

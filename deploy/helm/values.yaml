@@ -6,7 +6,8 @@ image: ""
 # The Secrets for the registry, for example [{name: registry-sign-in}]
 imagePullSecrets: []
 
-# Needed. Two users of one PostgreSQL database, each with an address like postgres://<user>:<password>@<host>/<database>
+# Needed. Two users of one PostgreSQL database, each with an address like
+# postgres://<user>:<password>@<host>/<database>?sslmode=verify-full
 database:
   # Owns the tables. Only the init container `migrate` gets it.
   owner:

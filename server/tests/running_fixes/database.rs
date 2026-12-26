@@ -166,10 +166,6 @@ impl Database {
         };
         let moment = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let name = format!("fixes_test_{test}_{moment:x}");
-        assert!(
-            name.len() + "_server".len() <= NAME_LIMIT,
-            "{name} is too long"
-        );
         let mut superuser_url = Url::parse(&first_database)?;
         superuser_url.set_path(&name);
         let mut made = Self {
@@ -204,6 +200,7 @@ impl Database {
         password: &str,
     ) -> TestResult<String> {
         let user = format!("{}_{kind}", self.name);
+        assert!(user.len() <= NAME_LIMIT, "{user} is too long");
         let role = format!(r#"CREATE ROLE "{user}" LOGIN PASSWORD '{password}'"#);
         sqlx::query(AssertSqlSafe(role)).execute(connection).await?;
         let mut url = Url::parse(&self.superuser_url)?;

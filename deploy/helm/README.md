@@ -14,6 +14,8 @@ You need:
   docker push registry.example.com/fixes:0.1.0
   ```
 
+  The image is for the processor type of the machine that builds it. If your nodes have another type, add for example `--platform linux/amd64` to `docker build`.
+
   Give each build a tag of its own, never `latest`: after an upgrade, the tag says which version to go back to.
 
 The commands below use the namespace `fixes` and the release name `fixes`.
@@ -134,7 +136,7 @@ Then send your Ingress or gateway, with HTTPS, to the port `http` of the Service
 
 The old version stops first. Then the init container `migrate` changes the database, and the new version starts. Fixes is away during this time.
 
-A migration of much data can take longer than `--timeout`. Helm then reports a failure, but the migration goes on. Look at the pod before you do anything else: while `migrate` is `Running`, wait, and do not go back or restart. When Fixes is ready, run the same `helm upgrade` again, so that Helm records a good upgrade.
+A migration of much data can take longer than `--timeout`. Helm then reports a failure, but the migration goes on. The same happens after 10 minutes with a longer `--timeout`, because Kubernetes then marks the Deployment as failed. Look at the pod before you do anything else: while `migrate` is `Running`, wait, and do not go back or restart. When Fixes is ready, run the same `helm upgrade` again, so that Helm records a good upgrade.
 
 **After you change a Secret or the ConfigMap,** the pod keeps the old value until you start it again:
 
