@@ -43,7 +43,7 @@ There is one exception. If you took the rights on the schema `public` away from 
 
 ### 2. Make the Secrets
 
-Write each address into a file, so that no password goes to the history of your shell. A sign such as `@`, `/` or `%` in a password needs its [percent form](https://developer.mozilla.org/docs/Glossary/Percent-encoding).
+Write each address into a file, so that no password goes to the history of your shell. A sign such as `@`, `/` or `%` in a password needs its [percent form](https://developer.mozilla.org/docs/Glossary/Percent-encoding). If other people use the same machine, run `umask 077` first, so that only you can read the files.
 
 | File | Content |
 | --- | --- |
@@ -223,7 +223,7 @@ kubectl create configmap company-authorities --namespace fixes --from-file=ca.pe
 
 Then set `certificateAuthorities: company-authorities`. The file replaces the usual list, so also put the public authorities in it if you need them.
 
-Both containers have the file at `/etc/fixes/ca.pem`. The connection to PostgreSQL does not use it by itself. If the certificate of PostgreSQL also comes from your company, add `&sslrootcert=/etc/fixes/ca.pem` to both database addresses.
+Both containers have the file at `/etc/fixes/ca.pem`. The connection to PostgreSQL does not use it by itself. If the certificate of PostgreSQL comes from your company, or from an authority of its own as in some managed services, put that authority in the same file, and add `&sslrootcert=/etc/fixes/ca.pem` to both database addresses.
 
 `httpsProxy` and `noProxy` are only for the requests of the server to the provider and the model endpoint, not for the database.
 

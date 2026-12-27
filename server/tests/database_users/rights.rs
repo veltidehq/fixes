@@ -45,6 +45,18 @@ async fn assert_rights(fixes: &Fixes, tables: &[&str], schemas: &[&str]) -> Test
     let expected = format!("{{{owner}=arwdDxtm/{owner},{user}=ar/{owner}}}");
     assert_eq!(of_entries, [expected]);
 
+    // With one of these, the server's user could give its right to another user.
+    let can_give_on = "SELECT oid::regclass::text FROM pg_class
+         WHERE relkind = 'r' AND relnamespace::regnamespace::text = ANY($2)
+             AND has_table_privilege($1, oid, 'SELECT WITH GRANT OPTION, INSERT WITH GRANT OPTION,
+                 UPDATE WITH GRANT OPTION, DELETE WITH GRANT OPTION')";
+    let can_give_on: Vec<String> = sqlx::query_scalar(can_give_on)
+        .bind(&user)
+        .bind(schemas)
+        .fetch_all(&fixes.database)
+        .await?;
+    assert_eq!(can_give_on, [""; 0]);
+
     let of_schemas = "SELECT format('%s: %s %s', nspname, has_schema_privilege($1, oid, 'USAGE'),
              has_schema_privilege($1, oid, 'CREATE'))
          FROM pg_namespace WHERE nspname = ANY($2) ORDER BY 1";

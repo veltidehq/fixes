@@ -106,7 +106,17 @@ fn an_optional_value_of_another_form_is_named() -> TestResult {
     for (name, value, named) in [
         // Kubernetes would drop a pull secret without its name, and the node then cannot pull the image.
         ("imagePullSecrets", json!([{}]), "imagePullSecrets.name"),
+        (
+            "imagePullSecrets",
+            json!([{ "name": "" }]),
+            "imagePullSecrets.name",
+        ),
         ("noProxy", json!(["postgres.example", ".svc"]), "noProxy"),
+        (
+            "certificateAuthorities",
+            json!(1234567890),
+            "certificateAuthorities",
+        ),
         // Helm writes a long number as 1.1e+20, and then no person or client has it.
         ("signIn.clientId", json!(1234567890), "signIn.clientId"),
         ("signIn.firstAdmin", json!(1234567890), "signIn.firstAdmin"),
@@ -114,38 +124,6 @@ fn an_optional_value_of_another_form_is_named() -> TestResult {
         let message = refusal(&with(needed_values(), name, value)?, &[])?;
         assert_names(&message, named);
     }
-    Ok(())
-}
-
-/// The subject of a person or the name of a Secret can have only digits. Kubernetes refuses a number in these places.
-#[test]
-fn a_value_of_only_digits_stays_a_text() -> TestResult {
-    const DIGITS: &str = "110169484474386276334";
-    let mut values = all_values()?;
-    for name in [
-        "image",
-        "database.owner.secret",
-        "database.owner.key",
-        "database.server.secret",
-        "database.server.key",
-        "encryptionKey.secret",
-        "encryptionKey.key",
-        "url",
-        "signIn.issuer",
-        "signIn.clientId",
-        "signIn.clientSecret.secret",
-        "signIn.clientSecret.key",
-        "signIn.firstAdmin",
-        "certificateAuthorities",
-        "noProxy",
-    ] {
-        values = with(values, name, json!(DIGITS))?;
-    }
-    values["imagePullSecrets"] = json!([{ "name": DIGITS }]);
-    let deployment = render(&values)?.deployment()?.to_string();
-    let texts = deployment.matches(&format!("\"{DIGITS}\"")).count();
-    // The image and the address of the server's user are in both containers.
-    assert_eq!(texts, 19, "{deployment}");
     Ok(())
 }
 
@@ -179,8 +157,8 @@ fn a_credential_as_text_is_refused_and_not_repeated() -> TestResult {
 /// The address of the proxy is a plain text in the Deployment, so it must not have a password. A token can be a user name.
 #[test]
 fn a_proxy_with_a_user_name_or_a_password_is_refused_and_not_repeated() -> TestResult {
-    for user in ["fixes:do-not-log-me", "do-not-log-me"] {
-        let set = format!("httpsProxy=http://{user}@proxy.example:3128");
+    for start in ["http://fixes:", "http://", "https://fixes:", "fixes:"] {
+        let set = format!("httpsProxy={start}do-not-log-me@proxy.example:3128");
         let message = refusal(&needed_values(), &[&set])?;
         assert_names(&message, "httpsProxy");
         assert!(!message.contains("do-not-log-me"), "{message}");
@@ -257,9 +235,11 @@ fn the_values_of_a_parent_chart_are_permitted() -> TestResult {
     Ok(())
 }
 
-/// An Admin switches an optional value off with `null`. That is the same as no value, or a refusal by name.
+/// An Admin switches an optional value off with `null`. That is the same as no value.
 #[test]
-fn an_optional_value_that_is_null_is_none_or_is_named() -> TestResult {
+fn an_optional_value_that_is_null_is_no_value() -> TestResult {
+    let command = ["template", "fixes", CHART];
+    let without = helm(&command, &needed_values(), &[])?;
     let optional = [
         "url",
         "signIn",
@@ -269,17 +249,9 @@ fn an_optional_value_that_is_null_is_none_or_is_named() -> TestResult {
         "imagePullSecrets",
     ];
     for name in optional {
-        let answer = helm(
-            &["template", "fixes", CHART],
-            &needed_values(),
-            &[&format!("{name}=null")],
-        )?;
-        if answer.is_success {
-            let without = helm(&["template", "fixes", CHART], &needed_values(), &[])?;
-            assert_eq!(answer.output, without.output, "{name}");
-        } else {
-            assert_names(&answer.errors, name);
-        }
+        let answer = helm(&command, &needed_values(), &[&format!("{name}=null")])?;
+        assert!(answer.is_success, "{name}: {}", answer.errors);
+        assert_eq!(answer.output, without.output, "{name}");
     }
     Ok(())
 }

@@ -2,7 +2,10 @@
 
 use serde_json::{Value, json};
 
-use super::{CHART, IMAGE, TestResult, all_values, needed_values, render, setting};
+use super::credentials::assert_has_the_certificates;
+use super::{
+    CHART, IMAGE, Rendered, TestResult, all_values, needed_values, render, render_as, setting, with,
+};
 
 /// The rights of both containers. The other ones are for the whole pod.
 fn security() -> Value {
@@ -51,7 +54,7 @@ fn expected_pod() -> Value {
             "args": ["serve"],
             "env": [
                 from_secret("DATABASE_URL", "server-secret", "server-url"),
-                from_secret("FIXES_ENCRYPTION_KEY", "key-secret", "encryption-key"),
+                from_secret("FIXES_ENCRYPTION_KEY", "key-secret", "Encryption-Key"),
                 { "name": "FIXES_METRICS_LISTEN", "value": "0.0.0.0:9464" },
             ],
             "ports": [
@@ -109,6 +112,82 @@ fn the_smallest_install_has_these_fields_and_no_other() -> TestResult {
         },
     });
     assert_eq!(rendered.deployment()?, &deployment);
+    Ok(())
+}
+
+/// The optional values add settings and one volume. Everything else is as in the smallest install, also at an upgrade.
+#[test]
+fn the_optional_values_and_an_upgrade_change_no_other_field() -> TestResult {
+    let (smallest, full) = (render(&needed_values())?, render(&all_values()?)?);
+    assert_eq!(full.only("Service")?, smallest.only("Service")?);
+    let without_the_values = |rendered: &Rendered| -> TestResult<Value> {
+        let mut deployment = rendered.deployment()?.clone();
+        let pod = &mut deployment["spec"]["template"]["spec"];
+        for name in ["imagePullSecrets", "volumes"] {
+            pod.as_object_mut().ok_or("no pod")?.remove(name);
+        }
+        for list in ["initContainers", "containers"] {
+            let container = pod[list][0].as_object_mut().ok_or("no container")?;
+            for name in ["env", "resources", "volumeMounts"] {
+                container.remove(name);
+            }
+        }
+        Ok(deployment)
+    };
+    assert_eq!(without_the_values(&full)?, without_the_values(&smallest)?);
+    let upgrade = render_as("fixes", &all_values()?, &["--is-upgrade"])?;
+    assert_eq!(upgrade.objects, full.objects);
+    Ok(())
+}
+
+/// An Admin can need only one of them, so each optional value works without the others.
+#[test]
+fn an_optional_value_needs_no_other_one() -> TestResult {
+    let only = |name| with(needed_values(), name, all_values()?[name].clone());
+    let rendered = render(&only("certificateAuthorities")?)?;
+    let volume = &rendered.pod()?["volumes"][0];
+    for container in rendered.both()? {
+        assert_has_the_certificates(container, volume)?;
+    }
+    for (value, name) in [
+        ("httpsProxy", "HTTPS_PROXY"),
+        ("noProxy", "NO_PROXY"),
+        ("url", "FIXES_URL"),
+    ] {
+        setting(render(&only(value)?)?.server()?, name)?;
+    }
+    Ok(())
+}
+
+/// The subject of a person or the name of a Secret can have only digits. Kubernetes refuses a number in these places.
+#[test]
+fn a_value_of_only_digits_stays_a_text() -> TestResult {
+    const DIGITS: &str = "110169484474386276334";
+    let mut values = all_values()?;
+    for name in [
+        "image",
+        "database.owner.secret",
+        "database.owner.key",
+        "database.server.secret",
+        "database.server.key",
+        "encryptionKey.secret",
+        "encryptionKey.key",
+        "url",
+        "signIn.issuer",
+        "signIn.clientId",
+        "signIn.clientSecret.secret",
+        "signIn.clientSecret.key",
+        "signIn.firstAdmin",
+        "certificateAuthorities",
+        "noProxy",
+    ] {
+        values = with(values, name, json!(DIGITS))?;
+    }
+    values["imagePullSecrets"] = json!([{ "name": DIGITS }]);
+    let deployment = render(&values)?.deployment()?.to_string();
+    let texts = deployment.matches(&format!("\"{DIGITS}\"")).count();
+    // The image and the address of the server's user are in both containers.
+    assert_eq!(texts, 19, "{deployment}");
     Ok(())
 }
 

@@ -24,6 +24,8 @@ fn a_metrics_setting_that_is_not_an_address_stops_the_start_without_its_value() 
             let log = String::from_utf8_lossy(&output.stdout);
             assert!(!log.contains(value), "{arguments:?}: the log has the value");
         }
+        // An empty value is a mistake too, and not the same as no setting.
+        assert_stops(&start_with("metrics-address", arguments, "")?, SETTING)?;
     }
     Ok(())
 }

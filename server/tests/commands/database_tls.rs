@@ -18,8 +18,12 @@ use company_authority::certificates;
 /// A client asks for TLS with these 8 bytes. PostgreSQL answers `S`, and TLS begins.
 const ASKS_FOR_TLS: [u8; 8] = [0, 0, 0, 8, 4, 210, 22, 47];
 
-/// Runs `migrate` against a PostgreSQL that has TLS and ends after the first message. Gives the message and the cause.
-fn first_message(host: &str, authority: Option<&str>) -> TestResult<(Option<String>, String)> {
+/// Runs `command` against a PostgreSQL that has TLS and ends after the first message. Gives the message and the cause.
+fn first_message(
+    command: &str,
+    host: &str,
+    authority: Option<&str>,
+) -> TestResult<(Option<String>, String)> {
     let (certificate, tls) = certificates()?;
     let file = Path::new(env!("CARGO_TARGET_TMPDIR")).join("database-authority.pem");
     std::fs::write(&file, certificate)?;
@@ -43,7 +47,7 @@ fn first_message(host: &str, authority: Option<&str>) -> TestResult<(Option<Stri
         authority.unwrap_or_default()
     );
     let settings = [("DATABASE_URL", &*owner), (SERVER_USER, SERVER_ADDRESS)];
-    let stopped = run("database-tls", &["migrate"], &settings)?;
+    let stopped = run("database-tls", &[command], &settings)?;
     // Ends the wait of the stand-in when the program stopped before it connected.
     drop(TcpStream::connect(("127.0.0.1", port)));
     let received = postgres.join().map_err(|_| "the stand-in failed")?.ok();
@@ -52,21 +56,23 @@ fn first_message(host: &str, authority: Option<&str>) -> TestResult<(Option<Stri
 
 #[test]
 fn a_company_certificate_of_the_database_needs_its_file_and_the_right_host() -> TestResult {
-    let (received, cause) = first_message("localhost", Some("sslrootcert"))?;
-    let received = received.ok_or(format!("no message after TLS: {cause}"))?;
-    assert!(received.contains("fixes_owner"), "{received:?}");
+    for command in ["migrate", "serve"] {
+        let (received, cause) = first_message(command, "localhost", Some("sslrootcert"))?;
+        let received = received.ok_or(format!("{command}: no message after TLS: {cause}"))?;
+        assert!(received.contains("fixes_owner"), "{command}: {received:?}");
 
-    for (case, host, authority) in [
-        ("without the file", "localhost", None),
-        ("another host", "127.0.0.1", Some("sslrootcert")),
-    ] {
-        let (received, cause) = first_message(host, authority)?;
-        assert_eq!(
-            received, None,
-            "{case}: PostgreSQL got the name of the user"
-        );
-        assert!(cause.contains(DATABASE), "{case}: {cause}");
-        assert!(cause.contains("certificate"), "{case}: {cause}");
+        for (case, host, authority) in [
+            ("without the file", "localhost", None),
+            ("another host", "127.0.0.1", Some("sslrootcert")),
+        ] {
+            let (received, cause) = first_message(command, host, authority)?;
+            assert_eq!(
+                received, None,
+                "{command}, {case}: PostgreSQL got the name of the user"
+            );
+            assert!(cause.contains(DATABASE), "{command}, {case}: {cause}");
+            assert!(cause.contains("certificate"), "{command}, {case}: {cause}");
+        }
     }
     Ok(())
 }

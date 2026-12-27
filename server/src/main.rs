@@ -244,6 +244,14 @@ mod tests {
         assert_eq!(config(None).unwrap().metrics, None);
     }
 
+    #[tokio::test]
+    async fn the_metrics_port_is_only_at_the_address_of_its_setting() {
+        assert!(listen_for_prometheus(None).await.unwrap().is_none());
+        let asked = "127.0.0.1:0".parse().ok();
+        let listener = listen_for_prometheus(asked).await.unwrap().unwrap();
+        assert!(listener.local_addr().unwrap().ip().is_loopback());
+    }
+
     #[test]
     fn a_bad_listen_address_is_named() {
         let error = config(Some("localhost")).err().unwrap();

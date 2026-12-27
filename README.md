@@ -223,7 +223,7 @@ docker compose -f deploy/compose.yaml exec db dropdb --username=fixes --maintena
 
 ### Back up on Kubernetes
 
-Run this as the owner, on a machine that can reach PostgreSQL. It asks for the password. `sslrootcert=system` accepts the usual public certificate authorities. For an authority of your company, write the path of its file there. A managed PostgreSQL can also make its own backups.
+Run this as the owner, on a machine that can reach PostgreSQL. It asks for the password. `sslrootcert=system` accepts the usual public certificate authorities. For an authority of your company, write the path of its file there. Never copy `sslrootcert=system` into a Secret of the chart: Fixes does not know this value, and cannot connect with it. A managed PostgreSQL can also make its own backups.
 
 ```sh
 pg_dump --format=custom --file="fixes-$(date +%F-%H%M%S).dump" "postgres://fixes_owner@postgres.example.com/fixes?sslmode=verify-full&sslrootcert=system"

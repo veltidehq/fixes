@@ -36,7 +36,7 @@ fn needed_values() -> Value {
             "owner": { "secret": "owner-secret", "key": "owner-url" },
             "server": { "secret": "server-secret", "key": "server-url" },
         },
-        "encryptionKey": { "secret": "key-secret", "key": "encryption-key" },
+        "encryptionKey": { "secret": "key-secret", "key": "Encryption-Key" },
     })
 }
 
@@ -45,10 +45,10 @@ fn all_values() -> TestResult<Value> {
     let mut values = needed_values();
     for (name, value) in [
         ("url", json!("https://fixes.example")),
-        ("signIn.issuer", json!("https://accounts.example")),
+        ("signIn.issuer", json!("https://accounts.example/Company/")),
         // Only digits, which YAML without quotes makes a number.
         ("signIn.clientId", json!("1234567890")),
-        ("signIn.firstAdmin", json!("ada@example.com")),
+        ("signIn.firstAdmin", json!("Ada@example.com")),
         (
             "signIn.clientSecret",
             json!({ "secret": "client-secret", "key": "client-secret-key" }),

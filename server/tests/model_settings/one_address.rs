@@ -258,16 +258,17 @@ async fn container_https_requests_go_through_the_proxy_except_to_the_named_hosts
         ("FIXES_OIDC_ISSUER", "https://accounts.invalid"),
     ];
     install.fixes.start_again_with(&settings).await?;
+    let no_connection = (Some("no_connection".to_owned()), None);
     let model = "https://models.invalid/v1";
     let tested = test(&mut ada, model, MODEL, Some(KEY)).await?;
-    assert!(outcome(&tested)?.0.is_some(), "{tested:?}");
+    assert_eq!(outcome(&tested)?, no_connection);
     assert_eq!(take()?, ["CONNECT models.invalid:443 HTTP/1.1"]);
     install.fixes.browser().get("/sign-in").await?;
     assert_eq!(take()?, ["CONNECT accounts.invalid:443 HTTP/1.1"]);
 
     // Port 1 of this machine refuses each connection, so a request past the proxy ends at once.
     let past = test(&mut ada, "https://127.0.0.1:1/v1", MODEL, Some(KEY)).await?;
-    assert!(outcome(&past)?.0.is_some(), "{past:?}");
+    assert_eq!(outcome(&past)?, no_connection);
     let settings = [("FIXES_OIDC_ISSUER", "https://127.0.0.1:1")];
     install.fixes.start_again_with(&settings).await?;
     install.fixes.browser().get("/sign-in").await?;

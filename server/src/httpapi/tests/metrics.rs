@@ -65,6 +65,28 @@ async fn each_answer_is_counted_once_and_only_with_fixed_labels() {
 }
 
 #[tokio::test]
+async fn each_known_method_has_a_count_of_its_own() {
+    let methods = [
+        "CONNECT", "DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT", "TRACE",
+    ];
+    let counts = Counts::default();
+    for method in methods {
+        let method = Method::from_bytes(method.as_bytes()).unwrap();
+        let request = api_request(method, "/api/v1/a-private-path", &[FIXES], None);
+        send_counted("methods", 1, true, request, &counts).await;
+    }
+    let text = text(&counts).await;
+    for method in methods {
+        assert!(
+            text.contains(&format!(r#"{{method="{method}","#)),
+            "{method}: {text}"
+        );
+    }
+    // The format asks for a line feed after each line, also the last one.
+    assert!(text.ends_with('\n'), "{text}");
+}
+
+#[tokio::test]
 async fn the_jobs_and_the_errors_are_there_before_the_first_one() {
     let text = text(&Counts::default()).await;
     assert_eq!(

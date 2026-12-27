@@ -13,17 +13,25 @@ async fn container_serve_stops_when_the_migrations_are_not_its_own() -> TestResu
     let last = own_migrations().into_iter().max().ok_or("no migration")?;
     let later = last + 1;
     sqlx::raw_sql(KEEP).execute(&fixes.database).await?;
-    // What happened, the statement that makes it so, and what the cause must name.
+    // What happened, the statement that makes it so, what the cause must name, and if `migrate` must stop with it too.
     let cases = [
         (
             "`serve` of a new version before its `migrate`",
             format!("DELETE FROM _sqlx_migrations WHERE version = {last}"),
             format!("migration {last}"),
+            false,
         ),
         (
-            "a migration that somebody changed",
+            "the first migration, which somebody changed",
+            "UPDATE _sqlx_migrations SET checksum = '\\x00' WHERE version = 1".to_owned(),
+            "migration 1 ".to_owned(),
+            true,
+        ),
+        (
+            "a later migration, which somebody changed",
             "UPDATE _sqlx_migrations SET checksum = '\\x00' WHERE version = 2".to_owned(),
-            "migration 2".to_owned(),
+            "migration 2 ".to_owned(),
+            true,
         ),
         (
             "an older version after an upgrade",
@@ -31,21 +39,23 @@ async fn container_serve_stops_when_the_migrations_are_not_its_own() -> TestResu
                 "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
                  VALUES ({later}, 'of a later version', true, '\\x00', 0)"
             ),
+            // The documentation says: restore the backup.
             format!("migration {later} was previously applied but is missing"),
+            true,
         ),
         (
             "no table of migrations",
             "ALTER TABLE _sqlx_migrations RENAME TO put_away".to_owned(),
             "_sqlx_migrations".to_owned(),
+            false,
         ),
     ];
-    for (case, change, names) in &cases {
+    for (case, change, names, stops_migrate) in &cases {
         let changed = sqlx::raw_sql(sqlx::AssertSqlSafe(change.clone()));
         changed.execute(&fixes.database).await?;
         let cause = fixes.start_again_refused(&[]).await?;
         assert!(cause.contains(names.as_str()), "{case}: {cause}");
-        if *case == "an older version after an upgrade" {
-            // `migrate` of the older version stops too, and the documentation says: restore the backup.
+        if *stops_migrate {
             let cause = refusal_of(&fixes.made.migrate().await?)?;
             assert!(cause.contains(names.as_str()), "migrate, {case}: {cause}");
         }

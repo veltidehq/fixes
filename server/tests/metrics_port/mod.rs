@@ -3,6 +3,10 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::TcpStream;
+use std::time::Duration;
+
+use jiff::Timestamp;
+use serde_json::Value;
 
 use crate::people_access::{GRACE, PEOPLE_LIST, change_role, end, signed_in};
 use crate::running_fixes::{Browser, Fixes, free_address};
@@ -120,6 +124,13 @@ async fn container_prometheus_reads_the_counts_only_on_the_metrics_port() -> Tes
     Ok(())
 }
 
+/// The time of the last log line with this message.
+fn time_of(log: &str, message: &str) -> TestResult<Timestamp> {
+    let line = log.lines().rfind(|line| line.contains(message));
+    let line: Value = serde_json::from_str(line.ok_or(format!("no line: {message}"))?)?;
+    Ok(line["timestamp"].as_str().ok_or("no time")?.parse()?)
+}
+
 #[tokio::test]
 async fn container_a_slow_scrape_does_not_make_the_stop_longer() -> TestResult {
     let mut fixes = Fixes::start("metrics_stop", None).await?;
@@ -128,9 +139,12 @@ async fn container_a_slow_scrape_does_not_make_the_stop_longer() -> TestResult {
     let mut scrape = TcpStream::connect(&address)?;
     scrape.write_all(b"GET /metrics HTTP/1.1\r\n")?;
 
-    // NOTE: no clock here, because `stop` also removes the database, which can take long on a busy machine.
     let log = fixes.stop().await?;
     assert!(!log.contains("a request did not end in time"), "{log}");
+    // NOTE: only the times in the log, because `stop` also removes the database, which can take long on a busy machine.
+    let begin = time_of(&log, "Fixes got a stop signal")?;
+    let took = time_of(&log, "Fixes stopped")?.duration_since(begin);
+    assert!(took.unsigned_abs() < Duration::from_secs(5), "{took:?}");
     Ok(())
 }
 

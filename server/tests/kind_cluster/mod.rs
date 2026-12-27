@@ -209,7 +209,14 @@ impl Cluster {
 impl Drop for Cluster {
     fn drop(&mut self) {
         let of_the_release = "--selector=app.kubernetes.io/instance=fixes";
-        let logs = ["logs", of_the_release, "--all-containers", "--prefix"];
+        // Without `--tail`, a selector gives only the last 10 lines of each container.
+        let logs = [
+            "logs",
+            of_the_release,
+            "--all-containers",
+            "--prefix",
+            "--tail=-1",
+        ];
         // nextest shows this output only when the test fails.
         for shown in [
             self.kubectl(&["describe", "pods"]),

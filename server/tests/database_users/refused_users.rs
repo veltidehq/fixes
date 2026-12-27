@@ -7,7 +7,7 @@ use crate::TestResult;
 use crate::running_fixes::{Database, Fixes, ended_well, refusal_of};
 
 const SERVER_SETTING: &str = "FIXES_SERVER_DATABASE_URL";
-const NOBODY: &str = "a user that does not exist";
+const CAN_CHANGE: &str = "can change the audit record";
 /// Each object whose owner can change the audit record. `{database}` is the database of the test.
 const OBJECTS: [&str; 4] = [
     "TABLE access.audit_entries",
@@ -43,6 +43,15 @@ async fn only_becomes_the_owner(made: &Database) -> TestResult<String> {
     let user = made.add_user("becomes_owner").await?;
     let (name, owner) = (&made.name, made.owner());
     let grant = format!("GRANT {owner} TO {name}_becomes_owner WITH INHERIT FALSE");
+    run(&made.superuser, grant).await?;
+    Ok(user)
+}
+
+/// A user that has the rights of the owner at once, but cannot use SET ROLE.
+async fn only_has_the_rights_of_the_owner(made: &Database) -> TestResult<String> {
+    let user = made.add_user("has_rights").await?;
+    let (name, owner) = (&made.name, made.owner());
+    let grant = format!("GRANT {owner} TO {name}_has_rights WITH INHERIT TRUE, SET FALSE");
     run(&made.superuser, grant).await?;
     Ok(user)
 }
@@ -84,14 +93,14 @@ fn assert_serve_names_the_setting(cause: &str, case: &str, made: &Database) {
 }
 
 /// Runs `migrate`, which must stop. Its cause names the problem and the setting of the server's user, and no value.
-async fn assert_migrate_refuses(made: &Database, server_user: &str, case: &str) -> TestResult {
+async fn assert_migrate_refuses(
+    made: &Database,
+    server_user: &str,
+    case: &str,
+    problem: &str,
+) -> TestResult {
     let stopped = made.migrate_as(&made.owner_url, server_user).await?;
     let cause = refusal_of(&stopped)?;
-    let problem = if case == NOBODY {
-        "does not exist"
-    } else {
-        "can change the audit record"
-    };
     assert!(cause.contains(problem), "{case}: {cause}");
     assert!(cause.contains(SERVER_SETTING), "{case}: {cause}");
     assert!(!cause.contains(&made.name), "{case}: {cause}");
@@ -114,6 +123,10 @@ async fn container_serve_refuses_a_user_that_can_change_the_audit_record() -> Te
         (
             "a user that can only become the owner",
             only_becomes_the_owner(&fixes.made).await?,
+        ),
+        (
+            "a user that only has the rights of the owner",
+            only_has_the_rights_of_the_owner(&fixes.made).await?,
         ),
         ("a superuser", fixes.made.superuser_url.clone()),
         (
@@ -179,25 +192,41 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
     let member_of_the_owner = format!("GRANT {} TO {}_member", made.owner(), made.name);
     run(&made.superuser, member_of_the_owner).await?;
     let mut wrong = vec![
-        ("the owner", made.owner_url.clone()),
-        ("a member of the role of the owner", member),
+        ("the owner", made.owner_url.clone(), CAN_CHANGE),
+        ("a member of the role of the owner", member, CAN_CHANGE),
         (
             "a user that can only become the owner",
             only_becomes_the_owner(&made).await?,
+            CAN_CHANGE,
         ),
-        ("a superuser", made.superuser_url.clone()),
+        (
+            "a user that only has the rights of the owner",
+            only_has_the_rights_of_the_owner(&made).await?,
+            CAN_CHANGE,
+        ),
+        ("a superuser", made.superuser_url.clone(), CAN_CHANGE),
         (
             "a member of a superuser",
             member_of_a_superuser(&made).await?,
+            CAN_CHANGE,
         ),
-        (NOBODY, made.address_of_nobody()),
+        (
+            "a user that does not exist",
+            made.address_of_nobody(),
+            "does not exist",
+        ),
     ];
-    wrong.extend(members_of_strong_roles(&made).await?);
+    let members = members_of_strong_roles(&made).await?;
+    wrong.extend(
+        members
+            .into_iter()
+            .map(|(role, user)| (role, user, CAN_CHANGE)),
+    );
     // Only the schema `public` of a new database, because the check comes before the first migration.
     let empty = all_rights(&made.superuser).await?;
     assert_eq!(empty.len(), 1, "{empty:?}");
-    for (case, server_user) in &wrong {
-        assert_migrate_refuses(&made, server_user, case).await?;
+    for (case, server_user, problem) in &wrong {
+        assert_migrate_refuses(&made, server_user, case, problem).await?;
         assert_eq!(all_rights(&made.superuser).await?, empty, "{case}");
     }
 
@@ -211,8 +240,8 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
         run(&made.superuser, statement).await?;
     }
     let empty = all_rights(&made.superuser).await?;
-    for (case, server_user) in &wrong[..3] {
-        assert_migrate_refuses(&made, server_user, case).await?;
+    for (case, server_user, problem) in &wrong[..4] {
+        assert_migrate_refuses(&made, server_user, case, problem).await?;
         assert_eq!(all_rights(&made.superuser).await?, empty, "{case}");
     }
     let back = format!("ALTER DATABASE {name} OWNER TO {owner}");
@@ -222,8 +251,8 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
     ended_well(&made.migrate().await?)?;
     let installed = all_rights(&made.superuser).await?;
     assert!(installed.len() > empty.len(), "{installed:?}");
-    for (case, server_user) in &wrong {
-        assert_migrate_refuses(&made, server_user, case).await?;
+    for (case, server_user, problem) in &wrong {
+        assert_migrate_refuses(&made, server_user, case, problem).await?;
         assert_eq!(all_rights(&made.superuser).await?, installed, "{case}");
     }
 
@@ -233,7 +262,7 @@ async fn container_migrate_refuses_a_wrong_server_user_and_changes_nothing() -> 
         let (owner, server_user) = (made.owner(), made.server_user());
         let to_the_server = format!("ALTER {object} OWNER TO {server_user}");
         run(&made.superuser, to_the_server).await?;
-        assert_migrate_refuses(&made, &made.server_url, &object).await?;
+        assert_migrate_refuses(&made, &made.server_url, &object, CAN_CHANGE).await?;
         run(&made.superuser, format!("ALTER {object} OWNER TO {owner}")).await?;
     }
     made.remove().await

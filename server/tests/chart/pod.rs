@@ -105,7 +105,7 @@ fn migrate_ends_before_the_server_starts() -> TestResult {
 #[test]
 fn both_containers_use_the_image_of_the_value() -> TestResult {
     let by_digest = format!("registry.example/fixes@sha256:{}", "ab".repeat(32));
-    for image in [IMAGE, by_digest.as_str()] {
+    for image in [IMAGE, "localhost:5000/fixes:1.7.0", by_digest.as_str()] {
         let rendered = render(&with(needed_values(), "image", json!(image))?)?;
         for container in rendered.both()? {
             assert_eq!(container["image"], image, "{}", container["name"]);

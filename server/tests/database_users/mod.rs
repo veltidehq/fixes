@@ -51,8 +51,9 @@ async fn rows_of_each_table(database: &PgPool) -> TestResult<BTreeMap<String, Ve
         .await?;
     let mut all = BTreeMap::new();
     for table in tables {
-        let rows =
-            format!("SELECT coalesce(json_agg(row_to_json(one))::text, '[]') FROM {table} AS one");
+        let rows = format!(
+            "SELECT coalesce(json_agg(row_to_json(one) ORDER BY one::text)::text, '[]') FROM {table} AS one"
+        );
         let rows: String = sqlx::query_scalar(AssertSqlSafe(rows))
             .fetch_one(database)
             .await?;

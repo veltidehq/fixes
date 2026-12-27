@@ -108,7 +108,7 @@ fn the_owner_reaches_only_migrate_and_the_keys_reach_only_the_server() -> TestRe
         );
         assert!(!server.contains(of_migrate), "the server has {of_migrate}");
     }
-    for of_server in ["key-secret", "encryption-key", "client-secret"] {
+    for of_server in ["key-secret", "Encryption-Key", "client-secret"] {
         assert!(
             server.contains(of_server),
             "the test follows no {of_server}"
@@ -186,7 +186,7 @@ fn some_sign_in_values_go_to_the_server_as_they_are() -> TestResult {
 }
 
 /// The file is at `CERTIFICATES` when the key `ca.pem` is mounted there, or the whole ConfigMap in its folder.
-fn assert_has_the_certificates(container: &Value, volume: &Value) -> TestResult {
+pub(super) fn assert_has_the_certificates(container: &Value, volume: &Value) -> TestResult {
     let place = &container["name"];
     let mounts = container["volumeMounts"].as_array().ok_or("no mounts")?;
     let mut of_volume = mounts

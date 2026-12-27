@@ -9,6 +9,7 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -53,10 +54,17 @@ pub struct SignIn<'a> {
     pub first_admin: &'a str,
 }
 
-/// An address of this machine that nothing uses now.
+/// An address of this machine that nothing uses now. nextest runs each test in a process, which gets its own 4 ports.
+/// NOTE: never port 0: Linux can give such a port (32768 or higher) to another connection before Fixes takes it.
 pub fn free_address() -> TestResult<String> {
-    let port = TcpListener::bind("127.0.0.1:0")?.local_addr()?.port();
-    Ok(format!("127.0.0.1:{port}"))
+    static TAKEN: AtomicU16 = AtomicU16::new(0);
+    let first = 10_000 + u16::try_from(std::process::id() % 5_000)? * 4;
+    loop {
+        let port = first + TAKEN.fetch_add(1, Ordering::Relaxed);
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return Ok(format!("127.0.0.1:{port}"));
+        }
+    }
 }
 
 /// The real program, the database that only this test uses, and the log of the program.
