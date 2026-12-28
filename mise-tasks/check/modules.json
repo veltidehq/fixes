@@ -2,12 +2,12 @@
 	"calls": {
 		"access": ["secrets"],
 		"agent": ["secrets"],
-		"approvals": ["projects"],
+		"approvals": [],
 		"blobs": [],
 		"decision": [],
 		"egress": ["github", "secrets"],
 		"github": ["secrets"],
-		"httpapi": ["access", "agent", "approvals", "decision", "outcomes", "plugins", "problems", "projects", "runs"],
+		"httpapi": ["access", "agent", "approvals", "decision", "github", "intake", "outcomes", "plugins", "problems", "projects", "runs", "runtime"],
 		"intake": ["github", "plugins", "problems", "projects", "secrets"],
 		"outcomes": ["github", "plugins", "problems"],
 		"plugins": ["egress"],
@@ -20,6 +20,6 @@
 		"secrets": [],
 		"verification": ["runtime"]
 	},
-	"everyModule": ["blobs", "redaction", "access::audit"],
+	"everyModule": ["blobs", "redaction", "access::actor", "access::audit"],
 	"crates": {"oi_kit_": "agent", "octocrab": "github", "bollard": "runtime", "kube": "runtime", "k8s_openapi": "runtime", "wasmtime": "plugins", "openidconnect": "access"}
 }
