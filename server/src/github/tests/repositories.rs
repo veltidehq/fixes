@@ -38,7 +38,7 @@ async fn github(counts: &'static [Option<usize>]) -> GitHub {
         let number = path.split('/').nth(3).unwrap();
         let mut token = json!({"token": format!("list-{number}"), "permissions": {"metadata": "read"}});
         if let Some(ids) = request.body["repository_ids"].as_array() {
-            token["repositories"] = json!([{"id": ids[0]}]);
+            token["repositories"] = json!([{"id": ids[0], "full_name": "a/r"}]);
             token["repository_selection"] = json!("selected");
             token["permissions"]["contents"] = json!("read");
         }

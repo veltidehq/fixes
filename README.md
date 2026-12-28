@@ -12,7 +12,7 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, GitHub an Admin registers a GitHub App and tests it. In Settings, Model an Admin connects a model and tests it. Fixes does not use the two for work yet. You can run Fixes with Compose or, with the Helm chart, on Kubernetes.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, GitHub an Admin registers a GitHub App and tests it. In Settings, Model an Admin connects a model and tests it. In Projects an Admin adds a repository as a Project, tests its connection and sets its limits. Home shows which of these steps are still open. Fixes does not use them for work yet. You can run Fixes with Compose or, with the Helm chart, on Kubernetes.
 
 ## Start Fixes
 
@@ -145,13 +145,26 @@ In Settings, Model an Admin enters the address, the model name and the key of a 
 
 Nobody can read a saved key again. The panel says who saved it and when. The key belongs to the complete address with which it was saved: when you change the address, also only its path, enter the key again. Fixes follows no redirect. To connect through a proxy of your company or with its certificate, see [the part about them](#a-company-certificate-or-an-outgoing-proxy).
 
+### Add a Project
+
+A Project is a repository that Fixes works for. [Connect GitHub](#connect-github) first, and let the App reach the repository. Then an Admin opens Projects, Add Project and enters a name and the repository as `owner/name`. In this version, only an Admin sees the Projects.
+
+- **Fixes looks for the repository first.** If the App does not reach it, or if GitHub fails, the form shows the reason and Fixes saves nothing.
+- **One repository has one Project.** Two Projects can have the same name.
+- **A new name or a move at GitHub** changes nothing for the Project. Fixes finds the repository again by its ID at GitHub, and the next connection test shows the new name. After a move, the App must reach the repository at its new owner. A Project belongs to its GitHub server: after you connect an App of another server, it says that the App does not reach the repository.
+- **The connection test** runs when the Overview of the Project opens, and with Test again. The list of the Projects says when GitHub worked or failed the last time.
+- **The limits** are the number of Runs at one time (1 to 100) and the minutes for each Run (1 to 1,440). Fixes has no default for them, and no Run starts until somebody saves both. New limits apply to Runs that start later. This version of Fixes starts no Runs yet.
+
+This version cannot rename or remove a Project, or give it another repository.
+
 ### See who changed what
 
-In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. A change of the model settings, a new GitHub App and each new credential have an entry too, without a changed person and without the values. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
+In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. A change of the model settings, a new GitHub App and each new credential have an entry too, without a changed person and without the values. A new Project and each change of its limits have an entry with the name that the Project had then. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
 
-- **The filter** has the person who made the change, the action, and the first and the last day. Days and times are in the time zone of your browser.
+- **The filter** has the person who made the change, the Project, the action, and the first and the last day. Days and times are in the time zone of your browser.
 - **Export** saves the entries that match as `fixes-audit-record.csv`, with times in UTC. A file has at most 50,000 entries. If more match, there is no file: choose a shorter time.
-- **In the file,** the cells are in quotes, with commas between them. A name or an address that starts with `=`, `+`, `-`, `@`, their full-width forms, a tab or a line break has a `'` before it, so that a spreadsheet does not run it as a formula. This is also so when spaces or quotes come first. A `'` is also after each `;`, tab or line break inside a name when such a sign follows. `person_id` and `subject_id` are values of `id` in `access.people`, which also has the subject of each person at the provider. For a change that is not about a person, the three `subject` cells are empty.
+- **In the file,** the cells are in quotes, with commas between them. A name or an address that starts with `=`, `+`, `-`, `@`, their full-width forms, a tab or a line break has a `'` before it, so that a spreadsheet does not run it as a formula. This is also so when spaces or quotes come first. A `'` is also after each `;`, tab or line break inside a name when such a sign follows. `person_id` and `subject_id` are values of `id` in `access.people`, which also has the subject of each person at the provider. For a change of a Project, the subject is the Project. For a change of the install, the `subject` cells are empty.
+- **The last four columns** are new in this version, after the nine that the file had before: `run_id`, `subject_kind` (`person` or `project`), `project_id` and `project_name`. A later version of Fixes also writes entries for what a Run does. Such an entry has a `run_id`, and its `person` cells are empty.
 - **Where Excel uses `;` between cells,** do not open the file directly. Excel does not split the rows at the commas there, and it can split a name at a `;`. The `'` after a `;` is for this case, but nobody tested it in Excel. Import the file with Data, From Text/CSV.
 
 The record has limits:
@@ -162,7 +175,7 @@ The record has limits:
 
 ### Let other people open Fixes
 
-The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. It must wait at least 50 seconds for an answer, because a test of the model can take that long. If it keeps connections to Fixes open without a request, it must close them in less than 75 seconds, because Fixes closes them then. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
+The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. It must wait at least 50 seconds for an answer, because a test of the model can take that long. An add or a test of a Project can take 40 seconds. If it keeps connections to Fixes open without a request, it must close them in less than 75 seconds, because Fixes closes them then. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
 
 ### A company certificate or an outgoing proxy
 

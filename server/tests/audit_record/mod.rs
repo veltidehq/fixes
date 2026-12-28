@@ -1,7 +1,9 @@
 //! The audit record with the real program: each role change has one entry, with the persons of that moment.
 
 mod export;
+mod forms;
 mod list_and_file;
+mod project_and_run;
 pub(crate) mod protected;
 mod refused_filter;
 pub(crate) mod saved_together;
@@ -20,7 +22,7 @@ use crate::people_access::role_changes::until_waiting;
 use crate::people_access::{
     GRACE, PEOPLE_LIST, add_person, admins, change_role, contract, end, refusal, signed_in,
 };
-use crate::{ADA, CURRENT_SESSION, Install, TestResult, install};
+use crate::{ADA, CURRENT_SESSION, Install, TestResult, install, projects};
 
 pub(crate) const ENTRIES: &str = "/api/v1/audit-entries";
 pub(crate) const EXPORT: &str = "/api/v1/audit-entries/export";
@@ -36,34 +38,42 @@ pub(crate) const ADA_KING: Person = Person {
 /// A person as an entry keeps it: the ID, and the name and address of that moment.
 type Party<'a> = (&'a str, &'a str, Option<&'a str>);
 
-/// An entry as the database has it, without its ID and its time.
+/// An entry of a person as the database has it, without its ID and its time.
 #[derive(Debug, PartialEq, FromRow)]
 struct Entry {
     action: String,
     person_id: String,
     person_name: String,
     person_email: Option<String>,
+    subject_kind: Option<String>,
     subject_id: Option<String>,
     subject_name: Option<String>,
     subject_email: Option<String>,
+    project_id: Option<String>,
+    project_name: Option<String>,
 }
 
+/// An entry about a person, which belongs to no Project.
 fn entry(action: &str, by: Party, of: Party) -> Entry {
     Entry {
         action: action.to_owned(),
         person_id: by.0.to_owned(),
         person_name: by.1.to_owned(),
         person_email: by.2.map(str::to_owned),
+        subject_kind: Some("person".to_owned()),
         subject_id: Some(of.0.to_owned()),
         subject_name: Some(of.1.to_owned()),
         subject_email: of.2.map(str::to_owned),
+        project_id: None,
+        project_name: None,
     }
 }
 
 /// Each entry, the oldest first.
 async fn entries(install: &Install) -> TestResult<Vec<Entry>> {
     let all = "SELECT action, person_id::text AS person_id, person_name, person_email,
-                subject_id::text AS subject_id, subject_name, subject_email
+                subject_kind, subject_id::text AS subject_id, subject_name, subject_email,
+                project_id::text AS project_id, project_name
          FROM access.audit_entries ORDER BY created_at, id";
     Ok(sqlx::query_as(all)
         .fetch_all(&install.fixes.database)
@@ -230,6 +240,12 @@ async fn container_two_changes_at_the_same_time_have_one_entry_for_each_that_is_
 const GIVE: Option<(&str, &str)> = Some(("application/json", r#"{"is_admin": true}"#));
 const TAKE: Option<(&str, &str)> = Some(("application/json", r#"{"is_admin": false}"#));
 
+const NEW_PROJECT: &str = r#"{"name": "X", "repository": "REPOSITORY"}"#;
+const LIMITS: Option<(&str, &str)> = Some((
+    "application/json",
+    r#"{"runs_at_one_time": 3, "run_time_seconds": 1800}"#,
+));
+
 /// Each operation that changes something writes exactly the entries that the contract declares for it.
 #[tokio::test]
 async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult {
@@ -244,15 +260,29 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
     let model = Some(("application/json", model.as_str()));
     // GitHub already sent the browser of Ada back, so the return connects an App, which the test after it can use.
     let github = GitHub::start().await?;
+    github.install(
+        "acme",
+        false,
+        &["acme/billing".to_owned(), "acme/x".to_owned()],
+    );
     let registration = json!({"address": github.address()}).to_string();
     let registration = Some(("application/json", registration.as_str()));
     let returned = returned(&mut ada, &github).await?;
     let returned = json!({"code": returned.code, "state": returned.state}).to_string();
     let returned = Some(("application/json", returned.as_str()));
 
+    let new_project = NEW_PROJECT.replace("REPOSITORY", "acme/x");
+    let new_project = Some(("application/json", new_project.as_str()));
+    // The operations of one Project come after the App in the contract, so this one gets its ID there.
+    let mut of_project = [String::new(), String::new()];
+
     let mut checked = 0;
     for operation in operations.iter().filter(|one| one.method != "GET") {
         let method = &*operation.method;
+        if operation.path.contains("{project_id}") && of_project[0].is_empty() {
+            let project = projects::added(&mut ada, "Billing", "acme/billing").await?;
+            of_project = ["limits", "tests"].map(|last| projects::address(&project, last));
+        }
         // Each direction of the operation, and whether Grace asks. A new operation needs its calls here.
         let calls = match (method, &*operation.path) {
             ("PATCH", "/api/v1/people/{person_id}") => {
@@ -266,6 +296,13 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
             }
             ("POST", "/api/v1/github-apps") => vec![(false, "/api/v1/github-apps", returned)],
             ("POST", "/api/v1/github-tests") => vec![(false, "/api/v1/github-tests", None)],
+            ("POST", "/api/v1/projects") => vec![(false, projects::PROJECTS, new_project)],
+            ("PUT", "/api/v1/projects/{project_id}/limits") => {
+                vec![(false, &*of_project[0], LIMITS)]
+            }
+            ("POST", "/api/v1/projects/{project_id}/tests") => {
+                vec![(false, &*of_project[1], None)]
+            }
             other => return Err(format!("this test has no calls for {other:?}").into()),
         };
         let before = entries(&install).await?.len();
@@ -282,8 +319,8 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
         checked += 1;
     }
     assert!(
-        checked >= 7,
-        "the contract has the role change, the sign-out, the model and GitHub"
+        checked >= 10,
+        "the contract has the role change, the sign-out, the model, GitHub and the Projects"
     );
 
     // With the sign-in of the first Admin, no action of the contract is without an entry.

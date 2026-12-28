@@ -107,6 +107,11 @@ async fn an_exchange_writes_no_credential_and_no_text_of_github_to_the_log() {
         let path = format!("POST /api/v3/app-manifests/{CODE}/conversions");
         assert_eq!(received[0].operation, path);
     }
+    // The library gives an error with the whole address, and that has the code.
+    let (address, _) = hangs_up().await;
+    let code = Code::read(CODE.to_owned()).unwrap();
+    let without_answer = Api::at(&address).unwrap().exchange(&code).await;
+    assert!(without_answer.is_err());
     let text = |field: &str| app[field].as_str().unwrap();
     let mut secrets = vec![CODE, TEXT, text("webhook_secret"), text("client_secret")];
     secrets.extend(lines_of(text("pem")));

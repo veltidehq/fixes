@@ -11,7 +11,7 @@
 		summary: string;
 		detailTitle: string;
 		/** Only on the address of a detail: a narrow window then shows the detail in place of the list. */
-		back?: { path: Path; label: string };
+		back?: { path: Path; query?: string; label: string };
 		hasWideList?: boolean;
 		list?: Snippet;
 		children: Snippet;
@@ -35,7 +35,7 @@
 		]}
 	>
 		<header class="px-list-gutter pt-9 pb-6">
-			<h1 id="list-title" class="text-page-title">{title}</h1>
+			<h1 id="list-title" tabindex="-1" class="rounded-sm text-page-title">{title}</h1>
 			<p class="mt-2 text-text-2">{summary}</p>
 		</header>
 		{@render list?.()}
@@ -46,14 +46,16 @@
 	>
 		{#if back}
 			<a
-				href={resolve(back.path)}
+				href="{resolve(back.path)}{back.query ?? ''}"
 				class="mx-detail-cell-x mt-6 inline-flex items-center gap-1.5 rounded-sm text-second-line text-forest-ink underline-offset-3 hover:underline lg:hidden"
 			>
 				<Icon name="back" class="size-4" />{back.label}
 			</a>
 		{/if}
 		<div class="px-detail-cell-x py-detail-cell-y">
-			<h2 id="detail-title" tabindex="-1" class="rounded-sm text-detail-title">{detailTitle}</h2>
+			<h2 id="detail-title" tabindex="-1" class="rounded-sm text-detail-title wrap-anywhere">
+				{detailTitle}
+			</h2>
 			{@render children()}
 		</div>
 	</section>

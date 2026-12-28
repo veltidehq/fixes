@@ -5,6 +5,7 @@ mod limits;
 mod log;
 mod reasons;
 mod repositories;
+mod repository;
 mod return_from_github;
 mod stand_in;
 mod tokens;
@@ -32,7 +33,8 @@ const OF_BOTH: [Reason; 11] = {
         match reason {
             NoAnswerInTime | CertificateOrTls | NoConnection | Redirect | KeyRefused | NotFound
             | TooManyRequests | RequestRefused | GithubFailed | AnswerNotReadable
-            | PermissionsMissing | NotSaved | TokenTooWide => {}
+            | PermissionsMissing | NotSaved | TokenTooWide | AppSuspended
+            | RepositoryNotReached => {}
         }
     }
     is_listed(PermissionsMissing);

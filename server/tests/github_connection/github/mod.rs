@@ -62,6 +62,8 @@ struct Installation {
     id: u64,
     account: String,
     is_suspended: bool,
+    /// The account did not accept the newest right of the App.
+    lacks_a_right: bool,
     /// The ID and the full name of each repository.
     repositories: Vec<(u64, String)>,
 }
@@ -88,6 +90,8 @@ struct State {
     app: Option<App>,
     apps_made: u64,
     installations: Vec<Installation>,
+    /// Also the ones that are gone, so that no ID comes back.
+    installations_made: u64,
     tokens: HashMap<String, Token>,
     planted: HashMap<&'static str, Planted>,
     new_app_change: Option<Change>,
@@ -100,7 +104,7 @@ struct Shared {
     /// Where the web pages of this GitHub are.
     address: String,
     state: Mutex<State>,
-    /// While it is `true`, an exchange of a code gets no answer.
+    /// While it is `true`, an exchange of a code and a question for a token get no answer.
     is_held: watch::Sender<bool>,
 }
 
@@ -151,15 +155,44 @@ impl GitHub {
     /// The account installs the App for repositories with these full names. Gives the ID of the first one.
     pub fn install(&self, account: &str, is_suspended: bool, names: &[String]) -> u64 {
         let mut state = self.shared.state();
-        let number = state.installations.len() as u64 + 1;
+        state.installations_made += 1;
+        let number = state.installations_made;
         let first = number * 10_000;
         state.installations.push(Installation {
             id: 700 + number,
             account: account.to_owned(),
             is_suspended,
+            lacks_a_right: false,
             repositories: (first..).zip(names.iter().cloned()).collect(),
         });
         first
+    }
+
+    /// The account takes a right away, or gives it back.
+    pub fn let_a_right_miss(&self, account: &str, lacks_a_right: bool) {
+        let mut state = self.shared.state();
+        let of_account = |one: &&mut Installation| one.account == account;
+        for one in state.installations.iter_mut().filter(of_account) {
+            one.lacks_a_right = lacks_a_right;
+        }
+    }
+
+    /// Gives a repository another name, or moves it to the account of the new name when the App is installed there.
+    /// An ID that GitHub does not have is a new repository.
+    pub fn rename(&self, id: u64, full_name: &str) {
+        let owner = full_name.split('/').next();
+        let mut state = self.shared.state();
+        for one in &mut state.installations {
+            one.repositories.retain(|(existing, _)| *existing != id);
+            if Some(&*one.account) == owner {
+                one.repositories.push((id, full_name.to_owned()));
+            }
+        }
+    }
+
+    /// Nobody has the App installed any more.
+    pub fn uninstall(&self) {
+        self.shared.state().installations.clear();
     }
 
     pub fn plant(&self, operation: &'static str, answer: Planted) {
@@ -188,7 +221,7 @@ impl GitHub {
         Ok(())
     }
 
-    /// Holds each exchange of a code back until `release`.
+    /// Holds each exchange of a code and each question for a token back until `release`.
     pub fn hold(&self) {
         self.shared.is_held.send_replace(true);
     }

@@ -51,7 +51,7 @@ test('the filter has the three actions of the GitHub connection, and Show asks f
 	await page.goto(PATH);
 	await expect(entryRows(page)).toHaveCount(6);
 	const actions = panel(page).getByRole('group', { name: 'Action' }).getByRole('checkbox');
-	await expect(actions).toHaveCount(8);
+	await expect(actions).toHaveCount(10);
 	const chosen: string[] = [];
 	for (const [name, value] of [
 		[connected, 'github_app_connected'],
@@ -76,7 +76,7 @@ test('an entry with an action that the page does not know says so, and the list 
 	page,
 	server
 }) => {
-	const newer = { ...githubEntries.connected, action: 'project_added' };
+	const newer = { ...githubEntries.connected, action: 'fix_pr_opened' };
 	server.audit.entries = [auditEntries.taken, newer];
 	await page.goto(PATH);
 	await expect(entryRows(page)).toHaveCount(2);
@@ -85,7 +85,7 @@ test('an entry with an action that the page does not know says so, and the list 
 	await expectSeen(lines.first());
 	await expect(rows(page, TAKEN)).toHaveCount(1);
 	await expect(alert(page)).toHaveCount(0);
-	await expect(panel(page)).not.toContainText(/project_added|undefined/);
+	await expect(panel(page)).not.toContainText(/fix_pr_opened|undefined/);
 });
 
 test('an unknown action with the name of a built-in field of JavaScript is unknown too', async ({

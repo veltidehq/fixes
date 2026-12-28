@@ -2,10 +2,11 @@
 
 use serde::Serialize;
 
-/// Why GitHub gave no App or no pass. `GithubAppResult` and `GithubTest` in `api/openapi.yaml` have the same names,
-/// and a test compares them.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+/// Why GitHub gave no App or no pass. The results in `api/openapi.yaml` have the same names, and a test compares them.
+/// `projects` also saves the name in PostgreSQL.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum Reason {
     NoAnswerInTime,
     CertificateOrTls,
@@ -20,8 +21,12 @@ pub enum Reason {
     PermissionsMissing,
     /// Only for a new App.
     NotSaved,
-    /// Only for a test.
+    /// Not for a new App.
     TokenTooWide,
+    /// Only for one repository: GitHub suspended the App for its owner.
+    AppSuspended,
+    /// Only for one repository: no installation of the App has it.
+    RepositoryNotReached,
 }
 
 /// A failure without any text of GitHub, because it can repeat a credential.

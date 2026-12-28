@@ -36,10 +36,11 @@ const SENDS: [&str; 7] = [
     "::instance(",
 ];
 /// No file has one of these: they can change something at GitHub, or hide which method goes out.
-const METHODS: [&str; 11] = [
+const METHODS: [&str; 12] = [
     "Method::PUT",
     "Method::PATCH",
     "Method::DELETE",
+    ".post(",
     ".put(",
     ".patch(",
     ".delete(",
@@ -82,6 +83,11 @@ fn problems(files: &[(String, String)]) -> Vec<String> {
             let texts = code.split('"').skip(1).step_by(2);
             let texts = texts.filter(|text| text.contains('/')).map(template);
             addresses.extend(texts.filter(|text| !OTHER_TEXTS.contains(&&**text)));
+            // A second way to send could go around the list.
+            let sends = code.matches(".send()").count();
+            if sends != 1 {
+                problems.push(format!("{file} has .send() {sends} times"));
+            }
         } else {
             let found = SENDS.iter().filter(|sender| code.contains(*sender));
             problems.extend(found.map(|sender| format!("{file} has {sender}")));
@@ -150,6 +156,16 @@ fn another_call_fails_the_same_check() {
             more("fn push() { \"repos/x/git/refs\" }"),
             form,
             "repos/x/git/refs is not in the list of the test",
+        ),
+        (
+            more("fn change() { http.post(path, body) }"),
+            form,
+            "calls.rs has .post(",
+        ),
+        (
+            more("fn again() { client.send() }"),
+            form,
+            "calls.rs has .send() 2 times",
         ),
         (
             more("fn change() { Method::PATCH }"),

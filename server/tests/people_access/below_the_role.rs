@@ -29,6 +29,11 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         ("GET", "/api/v1/github-registrations/{registration_id}/form"),
         ("POST", "/api/v1/github-apps"),
         ("POST", "/api/v1/github-tests"),
+        ("GET", "/api/v1/projects"),
+        ("POST", "/api/v1/projects"),
+        ("GET", "/api/v1/projects/{project_id}"),
+        ("PUT", "/api/v1/projects/{project_id}/limits"),
+        ("POST", "/api/v1/projects/{project_id}/tests"),
     ] {
         let is_closed = |(operation, _): &(&contract::Operation, _)| {
             (&*operation.method, &*operation.path) == expected
@@ -44,6 +49,13 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
     let (mut grace, _) = signed_in(&install, GRACE).await?;
     let third = add_person(&install, install.provider.issuer(), 1, false).await?;
     let nobody = Uuid::now_v7().to_string();
+    // There is no App, with which an Admin could add one.
+    let project: String = sqlx::query_scalar(
+        "INSERT INTO projects.projects (id, name, github_address, repository_id, repository)
+         VALUES (gen_random_uuid(), 'Billing', 'https://github.com', 7, 'acme/billing') RETURNING id::text",
+    )
+    .fetch_one(&install.fixes.database)
+    .await?;
     let own = install.fixes.url.clone();
     let before = people_rows(&install).await?;
     // Nothing listens at the address, so a test of the model ends at once.
@@ -53,17 +65,21 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
     let mut calls = Vec::new();
     for (operation, (status, code)) in &with_a_role {
         let method = operation.method.as_str();
-        // Ada has no registration, no App and no code, so the last three operations of GitHub refuse also her.
+        // Ada has no registration, no App and no code, so each operation that needs one refuses also her.
         let refused = match (method, &*operation.path) {
             ("GET", "/api/v1/github-registrations/{registration_id}/form") => {
                 Some((404, "not_found"))
             }
             ("POST", "/api/v1/github-apps") => Some((400, "registration_unknown")),
-            ("POST", "/api/v1/github-tests") => Some((400, "not_connected")),
+            (
+                "POST",
+                "/api/v1/github-tests" | "/api/v1/projects" | "/api/v1/projects/{project_id}/tests",
+            ) => Some((400, "not_connected")),
             _ => None,
         };
         let path = operation.path.replace("{person_id}", &third);
         let path = path.replace("{registration_id}", &nobody);
+        let path = path.replace("{project_id}", &project);
         assert!(!path.contains('{'), "this test has no value for {path}");
         let earlier = calls.len();
         if method == "GET" {
@@ -73,18 +89,27 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         } else {
             // A person below the role learns nothing about the input or the people.
             let of_nobody = operation.path.replace("{person_id}", &nobody);
+            let of_nobody = of_nobody.replace("{project_id}", &nobody);
             let body = match operation.path.as_str() {
                 SETTINGS | TESTS => model.as_str(),
                 "/api/v1/github-registrations" => r#"{"address": "https://github.com"}"#,
                 "/api/v1/github-apps" => r#"{"code": "a-code", "state": "a-state"}"#,
+                "/api/v1/projects" => r#"{"name": "Ledger", "repository": "acme/ledger"}"#,
+                "/api/v1/projects/{project_id}/limits" => {
+                    r#"{"runs_at_one_time": 3, "run_time_seconds": 1800}"#
+                }
                 _ => r#"{"is_admin": true}"#,
             };
             let good = Some(("application/json", body));
             if of_nobody != path {
                 calls.push((operation, of_nobody, good, Some((404, "not_found"))));
             }
-            // The test of GitHub reads no body.
-            if operation.path != "/api/v1/github-tests" {
+            // The tests of GitHub and of a Project read no body.
+            let reads_no_body = [
+                "/api/v1/github-tests",
+                "/api/v1/projects/{project_id}/tests",
+            ];
+            if !reads_no_body.contains(&&*operation.path) {
                 let refused = Some((400, "invalid_request"));
                 calls.push((operation, path.clone(), BROKEN, refused));
             }

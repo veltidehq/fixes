@@ -31,7 +31,7 @@ async fn github(changes_the_list: bool, change: fn(&mut Value)) -> GitHub {
                         "token": WORK_TOKEN,
                         "permissions": {"contents": "read", "metadata": "read"},
                         "repository_selection": "selected",
-                        "repositories": [{"id": 70}],
+                        "repositories": [{"id": 70, "full_name": "acme/billing"}],
                     })
                 };
                 if is_to_list == changes_the_list {
@@ -77,10 +77,13 @@ async fn a_token_with_more_than_its_task_is_refused() {
     let too_wide = failed(Reason::TokenTooWide, Some(201));
     let of_work: [Case; 9] = [
         ("another repository", |token| {
-            token["repositories"] = json!([{"id": 71}])
+            token["repositories"] = json!([{"id": 71, "full_name": "acme/x"}])
         }),
         ("one more repository", |token| {
-            token["repositories"] = json!([{"id": 70}, {"id": 71}])
+            token["repositories"] = json!([
+                {"id": 70, "full_name": "acme/billing"},
+                {"id": 71, "full_name": "acme/x"},
+            ])
         }),
         ("no repository", |token| token["repositories"] = json!([])),
         ("no word about repositories", |token| {

@@ -12,6 +12,7 @@ mod contract;
 mod github;
 mod metrics;
 mod model;
+mod projects;
 mod role_check;
 
 const FIXES: &str = "https://fixes.example";
@@ -33,10 +34,9 @@ fn access(pool: PgPool, is_set_up: bool) -> Access {
 
 /// The operations of all modules with an encryption key that only tests have.
 fn all_operations(pool: &PgPool) -> Router<Access> {
-    operations(
-        Agent::of_a_test(pool.clone()),
-        Github::of_a_test(pool.clone()),
-    )
+    let github = Github::of_a_test(pool.clone());
+    let projects = Projects::new(pool.clone(), github.clone());
+    operations(Agent::of_a_test(pool.clone()), github, projects)
 }
 
 /// A web folder of its own for each test, and a database at `port` of this machine.
@@ -287,6 +287,14 @@ async fn sign_in_without_its_settings_goes_home() {
         assert_eq!(answer.status(), StatusCode::SEE_OTHER);
         assert_eq!(answer.headers()["location"], "/");
     }
+}
+
+/// This version of Fixes has no receiver for the events of GitHub.
+#[tokio::test]
+async fn the_address_for_webhooks_takes_no_event() {
+    let event = Request::post("/webhooks/github").body(Body::from("{}"));
+    let answer = send("webhook", 1, true, event.unwrap()).await;
+    assert_eq!(answer.status(), StatusCode::METHOD_NOT_ALLOWED);
 }
 
 #[tokio::test]

@@ -23,6 +23,7 @@ import {
 	organisation,
 	panel,
 	personalLink,
+	read,
 	registrationOf,
 	repositories,
 	returnPath,
@@ -170,9 +171,29 @@ test('no answer from Fixes in 20 s shows an alert, and Try again finds the App t
 	await tryAgain(page).click();
 	await expect(page).toHaveURL(PATH);
 	await expectSeen(appLink(page));
+	await expect(title(page)).toBeFocused();
 	await expect(alert(page)).toHaveCount(0);
 	await expectNoCode(page);
 	await expect.poll(() => sent(server)).toEqual([returned, returned, tested]);
+});
+
+test('a person who leaves while the page looks for the App of an earlier return stays away', async ({
+	page,
+	server
+}) => {
+	// The registration is over, so the page reads the settings after the refusal.
+	server.github.connection = connectedByMarta;
+	const settings = held(server.github.sendSettings);
+	server.github.settingsAnswer = settings.answer;
+	await page.goto(returnPath());
+	await expect.poll(() => server.github.asked).toEqual([returned, read]);
+	await personalLink(page).click();
+	await expect(page).toHaveURL('/settings/personal');
+	const answered = page.waitForResponse(`**${read.path}`);
+	settings.release();
+	await (await answered).finished();
+	await oneTurn(page);
+	await expect(page).toHaveURL('/settings/personal');
 });
 
 for (const { name, query } of [

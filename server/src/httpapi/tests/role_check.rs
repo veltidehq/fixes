@@ -7,6 +7,7 @@ use super::super::roles::{LowestRole, Rule};
 use super::contract::{PERSON, openapi, operations as declared, path_of};
 use super::github;
 use super::model::{self, CODE, KEY, SETTINGS, TESTS, good_body, model_change};
+use super::projects;
 use super::*;
 use crate::access::{Log, Session, log_everything};
 
@@ -63,6 +64,8 @@ fn good_cursor(path: &str) -> String {
     match path {
         "/api/v1/people" => format!("AQ{}", "A".repeat(21)),
         "/api/v1/audit-entries" => "A".repeat(32),
+        // 16 bytes of an ID, and the name "Billing".
+        "/api/v1/projects" => format!("{}EJpbGxpbmc", "A".repeat(21)),
         _ => panic!("no cursor for {path}"),
     }
 }
@@ -208,6 +211,7 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         requests.push(api_request(Method::GET, &export, &[], None));
         requests.extend(model::unreadable());
         requests.extend(github::unreadable());
+        requests.extend(projects::unreadable_of_the_install());
         requests
     };
     for (number, request) in requests().into_iter().enumerate() {
@@ -307,7 +311,11 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
     let save = model_change(SETTINGS, good_body(SETTINGS));
     let test = model_change(TESTS, without_key);
     let of_others = [list, change(good), nobody, settings, save, test];
-    for request in of_others.into_iter().chain(github::readable()) {
+    for request in of_others
+        .into_iter()
+        .chain(github::readable())
+        .chain(projects::readable())
+    {
         let start = tokio::time::Instant::now();
         assert_not_ready(read(call(as_admin, port, request).await).await);
         // The session check can need the same time before, and the page waits 5 s.
@@ -353,6 +361,9 @@ async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
             call(sessions, 1, request).await;
         }
     }
+    // GitHub sends the browser to this page with the code in its address.
+    let page = format!("/settings/github/registered?code={CODE}&state=a-state");
+    assert_eq!(respond("return-page", 1, &page).await.status(), 200);
     let text = log.text();
     // The changes of the Admin came to the database, which is away.
     assert!(text.contains("a request to the API failed"), "{text}");

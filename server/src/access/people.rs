@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::Error;
 use super::audit::limits::{begin, in_time};
-use super::audit::{self, Action, Actor};
+use super::audit::{self, Action, Actor, Subject};
 use super::provider::Identity;
 
 /// A person as the API shows it.
@@ -131,7 +131,7 @@ async fn save(
                 &mut transaction,
                 Action::FirstAdminNamed,
                 person,
-                Some(person),
+                Subject::Person(person),
             )
             .await?;
         }

@@ -174,7 +174,7 @@ async fn container_each_change_of_the_model_settings_has_its_entries() -> TestRe
     assert_eq!(expected_total.len(), 9);
     assert_eq!(actions, expected_total);
 
-    // In the file, the three cells of the changed person are empty.
+    // In the file, each cell of the object, the Run and the Project is empty.
     let file = ada.get(&format!("{EXPORT}?action={KEY_SAVED}")).await?;
     assert_eq!(file.status, 200, "{file:?}");
     let of_the_key: Vec<_> = file
@@ -184,7 +184,10 @@ async fn container_each_change_of_the_model_settings_has_its_entries() -> TestRe
         .collect();
     assert_eq!(of_the_key.len(), 5, "{}", file.body);
     for row in of_the_key {
-        assert!(row.ends_with(r#""ada@example.com","","","""#), "{row}");
+        assert!(
+            row.ends_with(r#""ada@example.com","","","","","","","""#),
+            "{row}"
+        );
     }
     end(install, &[&ada], &[ADA]).await
 }
@@ -205,7 +208,7 @@ async fn container_the_database_refuses_to_change_an_entry_without_a_subject() -
     };
 
     for statement in [
-        "UPDATE access.audit_entries SET subject_id = person_id, subject_name = 'Mallory'
+        "UPDATE access.audit_entries SET subject_kind = 'person', subject_id = person_id, subject_name = 'Mallory'
          WHERE subject_id IS NULL",
         "UPDATE access.audit_entries SET action = 'role_given' WHERE action LIKE 'model_%'",
         "DELETE FROM access.audit_entries WHERE subject_id IS NULL",

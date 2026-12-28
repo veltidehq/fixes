@@ -53,7 +53,7 @@ pub fn read(contract: &str) -> Result<Vec<Operation>, String> {
             let in_operation = |problem| format!("{method} {path}: {problem}");
             operations.push(Operation {
                 // NOTE: first, because a test expects exactly "no x-access" for an operation that declares nothing.
-                below: below(&operation["x-access"]).map_err(in_operation)?,
+                below: below(path, &operation["x-access"]).map_err(in_operation)?,
                 audit: audit(&method, &operation["x-audit"], &actions).map_err(in_operation)?,
                 answers: answers(&contract, operation).map_err(in_operation)?,
                 path: path.clone(),
@@ -68,16 +68,21 @@ pub fn read(contract: &str) -> Result<Vec<Operation>, String> {
 }
 
 /// Only the values that the server can enforce pass. A later story adds a value here and in the server together.
-fn below(declared: &Value) -> Result<Option<(u16, &'static str)>, String> {
+fn below(path: &str, declared: &Value) -> Result<Option<(u16, &'static str)>, String> {
     let declared = declared.as_object().ok_or("no x-access")?;
     let known = ["lowest_role", "project_scope", "below"];
     if let Some(unknown) = declared.keys().find(|key| !known.contains(&key.as_str())) {
         return Err(format!("x-access has the unknown field {unknown}"));
     }
     let project_scope = word(declared, "project_scope")?.ok_or("x-access has no project_scope")?;
-    if project_scope != "none" {
+    let own_scope = if path.contains("{project_id}") {
+        "project"
+    } else {
+        "none"
+    };
+    if project_scope != own_scope {
         return Err(format!(
-            "the server cannot enforce project_scope {project_scope}"
+            "the server cannot enforce project_scope {project_scope} at this address"
         ));
     }
     let lowest_role = word(declared, "lowest_role")?.ok_or("x-access has no lowest_role")?;

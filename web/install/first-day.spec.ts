@@ -1,4 +1,4 @@
-// The first day of an install in a real browser: sign in, connect GitHub, a second Admin, the model, the audit record.
+// The first day of an install in a real browser: the three first steps, a second Admin, the limits, the audit record.
 import { type Browser, type Download, type Page, expect } from '@playwright/test';
 import {
 	expectNoFailure,
@@ -64,10 +64,16 @@ async function rightsOfForm(page: Page): Promise<string[]> {
 		.toSorted();
 }
 
+/** Opens Home and the first open step, which leads to its panel. */
+async function openStep(page: Page, name: string) {
+	await open(page, /^Home/);
+	await expect(panel(page).getByRole('listitem')).toHaveCount(3);
+	await panel(page).getByRole('link', { name, exact: true }).click();
+}
+
 async function connectGithub(page: Page, github: string) {
 	const githubHost = new URL(github).host;
-	await open(page, /^Settings/);
-	await open(page, /^GitHub/);
+	await openStep(page, 'Connect GitHub');
 	await panel(page).getByLabel('Address', { exact: true }).fill(github);
 	await panel(page).getByLabel('Organisation', { exact: true }).fill('acme');
 	const promised = await panel(page).getByRole('term').allTextContents();
@@ -103,7 +109,7 @@ async function changeRole(page: Page, button: string, news: string) {
 }
 
 async function connectModel(page: Page, { model, modelKey }: Omit<StandIns, 'github'>) {
-	await open(page, /^Model/);
+	await openStep(page, 'Connect a model');
 	await panel(page).getByLabel('Address', { exact: true }).fill(model);
 	await panel(page).getByLabel('Model name', { exact: true }).fill('team-model-high');
 	await panel(page).getByLabel('Key', { exact: true }).fill(modelKey);
@@ -111,6 +117,52 @@ async function connectModel(page: Page, { model, modelKey }: Omit<StandIns, 'git
 	await expect(panel(page).getByText('The connection works.')).toBeVisible();
 	await panel(page).getByRole('button', { name: 'Save' }).click();
 	await expect(panel(page).getByText('Saved.', { exact: true })).toBeVisible();
+}
+
+async function addProject(page: Page) {
+	await openStep(page, 'Add a Project');
+	await panel(page).getByLabel('Name', { exact: true }).fill('Billing');
+	// GitHub answers here, so the field suggests what the App reaches.
+	await expect(page.locator('datalist option')).toHaveCount(1);
+	const repository = panel(page).getByLabel('Repository', { exact: true });
+	const button = panel(page).getByRole('button', { name: 'Add Project' });
+	await repository.fill('acme/unknown');
+	await button.click();
+	await expect(panel(page).getByRole('alert')).toContainText('does not reach this repository');
+	await repository.fill('ACME/billing');
+	await button.click();
+	await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/overview$/);
+	await expect(page.getByRole('heading', { level: 2, name: 'Billing' })).toBeFocused();
+	await expect(panel(page).getByRole('link', { name: 'acme/billing' })).toBeVisible();
+	await expect(panel(page).getByText('The connection works.')).toBeVisible();
+
+	const notice = panel(page).getByText('Set the limits before the first Run.');
+	await expect(notice).toBeVisible();
+	const [runs, minutes] = ['Runs at one time', 'Minutes for each Run'].map((name) =>
+		panel(page).getByLabel(name, { exact: true })
+	);
+	await runs?.fill('3');
+	await minutes?.fill('30');
+	await panel(page).getByRole('button', { name: 'Save' }).click();
+	await expect(panel(page).getByText('Saved.', { exact: true })).toBeVisible();
+	await expect(notice).toHaveCount(0);
+	await page.reload();
+	await expect(panel(page).getByText('The connection works.')).toBeVisible();
+	expect(await minutes?.inputValue()).toBe('30');
+	await expect(notice).toHaveCount(0);
+
+	// No step is open any more.
+	await open(page, /^Home/);
+	await expect(page.getByRole('heading', { level: 2, name: 'Nothing to show yet' })).toBeVisible();
+	await open(page, /^Settings/);
+	await open(page, /^Audit record/);
+	await panel(page).getByRole('combobox', { name: 'Project' }).selectOption('Billing');
+	await panel(page).getByRole('button', { name: 'Show', exact: true }).click();
+	const entries = panel(page).getByRole('listitem');
+	await expect(entries).toHaveCount(2);
+	await expect(entries.first()).toContainText('Project limits changed');
+	await expect(entries.last()).toContainText('Project added');
+	await expect(entries.last()).toContainText('Changed by Ada Lovelace');
 }
 
 async function textOf(file: Download): Promise<string> {
@@ -151,7 +203,7 @@ test('the first Admin sets Fixes up, and a second Admin comes and goes', async (
 
 	const grace = await signIn(browser, 'Grace Hopper');
 	await grace.page.goto('/settings/github');
-	const notFound = grace.page.getByRole('heading', { name: 'This page does not exist.' });
+	const notFound = grace.page.getByRole('heading', { name: /^This page does not exist, or/ });
 	await expect(notFound).toBeVisible();
 	await changeRole(ada.page, 'Make Admin', 'Grace Hopper is now an Admin.');
 	await grace.page.reload();
@@ -159,6 +211,7 @@ test('the first Admin sets Fixes up, and a second Admin comes and goes', async (
 
 	await connectModel(ada.page, { model, modelKey });
 	await exportAuditRecord(ada.page, modelKey);
+	await addProject(ada.page);
 	await changeRole(ada.page, 'Remove Admin', 'Grace Hopper is no longer an Admin.');
 	await grace.page.reload();
 	await expect(notFound).toBeVisible();

@@ -1,10 +1,10 @@
 <!-- The GitHub panel: the connected App, or the fields to register one. -->
 <script lang="ts">
 	import { getGithubSettings } from '#lib/api/github.js';
+	import LoadedPart from '#lib/panel/LoadedPart.svelte';
 	import { text } from '#lib/text.js';
 	import GithubApp from './GithubApp.svelte';
 	import GithubForm from './GithubForm.svelte';
-	import LoadedPart from './LoadedPart.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
 
 	const { detail, loading, connection: words } = text.github;

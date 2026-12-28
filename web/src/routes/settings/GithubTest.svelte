@@ -3,11 +3,11 @@
 	import { onMount, tick } from 'svelte';
 	import { type GithubTest, testGithub } from '#lib/api/github.js';
 	import { cn } from '#lib/cn.js';
+	import RunningBand from '#lib/panel/RunningBand.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import { githubReasonInWords, text } from '#lib/text.js';
 	import { Button, buttonVariants } from '#lib/ui/button/index.js';
 	import GithubForm from './GithubForm.svelte';
-	import RunningBand from './RunningBand.svelte';
 
 	/** How many repositories show without the button. */
 	const FIRST = 25;

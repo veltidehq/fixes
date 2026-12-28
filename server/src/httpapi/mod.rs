@@ -26,6 +26,7 @@ use tower_http::set_header::{SetResponseHeader, SetResponseHeaderLayer};
 use crate::access::{self, Access};
 use crate::agent::{self, Agent};
 use crate::github::{self, Github};
+use crate::projects::{self, Projects};
 use metrics::Counts;
 use roles::{RULES, check_roles};
 
@@ -132,10 +133,11 @@ pub fn router(
 }
 
 /// The operations of all modules. The tests without a database use them too, so that no test misses one.
-pub fn operations(agent: Agent, github: Github) -> Router<Access> {
+pub fn operations(agent: Agent, github: Github, projects: Projects) -> Router<Access> {
     access::api_routes()
         .merge(agent::api_routes().with_state(agent))
         .merge(github::api_routes().with_state(github))
+        .merge(projects::api_routes().with_state(projects))
 }
 
 /// Puts the session of a request before the operations.

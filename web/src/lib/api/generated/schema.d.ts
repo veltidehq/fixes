@@ -285,6 +285,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Projects
+         * @description At most 25 on each page, in the order of the names. Small and capital letters are the same there.
+         */
+        get: operations["listProjects"];
+        put?: never;
+        /**
+         * Add a Project
+         * @description Looks for the repository at GitHub and saves the Project only when the App reaches it. The answer can take 40 seconds. After a 503 or without an answer, the Project is perhaps there. Then the same request again gives `repository_taken`.
+         */
+        post: operations["addProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One Project */
+        get: operations["getProject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the limits of a Project
+         * @description They apply to Runs that start later. After a 503, the change is perhaps done. The same request again is safe.
+         */
+        put: operations["saveProjectLimits"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test the connection of a Project to GitHub
+         * @description Finds the repository again by its ID at GitHub, also after a new name or a move. Saves the result with its time, and the name that the repository has now. The answer can take 40 seconds.
+         */
+        post: operations["testProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -315,7 +396,7 @@ export interface components {
             first_admin: string;
         };
         /** @enum {string} */
-        AuditAction: "first_admin_named" | "role_given" | "role_taken" | "model_changed" | "model_key_saved" | "github_app_connected" | "github_private_key_saved" | "github_webhook_secret_saved";
+        AuditAction: "first_admin_named" | "role_given" | "role_taken" | "model_changed" | "model_key_saved" | "github_app_connected" | "github_private_key_saved" | "github_webhook_secret_saved" | "project_added" | "project_limits_changed";
         /** @description A person as an audit entry keeps it. A later change of the name or the address does not change it. */
         Party: {
             /** Format: uuid */
@@ -323,6 +404,28 @@ export interface components {
             name: string;
             email: string | null;
         };
+        /** @description A Run as an audit entry keeps it. */
+        AuditRun: {
+            /** Format: uuid */
+            id: string;
+        };
+        /** @description What a change is about, with its name at that time. */
+        AuditSubject: {
+            /** @enum {string} */
+            kind: "person" | "project";
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Only a person can have one. */
+            email: string | null;
+        };
+        /** @description A Project as an audit entry keeps it. A later change of the name does not change it. */
+        AuditProject: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description The doer is a person or a Run, never both and never nobody. */
         AuditEntry: {
             /** Format: uuid */
             id: string;
@@ -332,15 +435,21 @@ export interface components {
              */
             created_at: string;
             action: components["schemas"]["AuditAction"];
-            /** @description Who did it. */
-            person: components["schemas"]["Party"];
-            /** @description Whom it changed. `null` for a change that is not about a person. */
-            subject: components["schemas"]["Party"] | null;
+            /** @description The person who did it. `null` when a Run did it. */
+            person: components["schemas"]["Party"] | null;
+            /** @description The Run that did it. `null` when a person did it. */
+            run: components["schemas"]["AuditRun"] | null;
+            /** @description What it changed. `null` for a change of the install, for example of the model. */
+            subject: components["schemas"]["AuditSubject"] | null;
+            /** @description The Project to which the change belongs. An entry of a Run always has one. */
+            project: components["schemas"]["AuditProject"] | null;
         };
         AuditPage: {
             audit_entries: components["schemas"]["AuditEntry"][];
             /** @description Each person who made a change, with the name and the address of the newest entry, in the order of the names. They do not depend on the filter. */
             people: components["schemas"]["Party"][];
+            /** @description Each Project that has an entry, with the name of the newest entry, in the order of the names. They do not depend on the filter. */
+            projects: components["schemas"]["AuditProject"][];
             /** @description The `cursor` of the next page. `null` on the last page. */
             next_cursor: string | null;
         };
@@ -441,6 +550,64 @@ export interface components {
             repository_count: number;
             /** @description The accounts for which GitHub suspended the App. */
             suspended_accounts: string[];
+        };
+        NewProject: {
+            /** @description Any name without a control sign. Fixes removes spaces around it. Two Projects can have the same name. */
+            name: string;
+            /** @description The owner and the name at GitHub, for example `acme/billing`. The server also takes spaces around it, and removes them. It refuses `.` and `..` as an owner or a name. Capital letters do not matter. */
+            repository: string;
+        };
+        /** @description Fixes has no default for them. */
+        ProjectLimits: {
+            runs_at_one_time: number;
+            /** @description The longest time for each Run, in whole minutes. */
+            run_time_seconds: number;
+        };
+        /** @description The result of the last connection test. */
+        ProjectConnection: {
+            /**
+             * Format: date-time
+             * @description In UTC, with 6 digits after the second.
+             */
+            tested_at: string;
+            /**
+             * @description Why the test failed. `null` is a pass. `repository_not_reached`: the App is not installed for this owner, does not have this repository, or is an App of another GitHub server. No text of GitHub is in the answer.
+             * @enum {string|null}
+             */
+            reason: "no_answer_in_time" | "certificate_or_tls" | "no_connection" | "redirect" | "key_refused" | "not_found" | "too_many_requests" | "request_refused" | "github_failed" | "answer_not_readable" | "permissions_missing" | "token_too_wide" | "app_suspended" | "repository_not_reached" | null;
+            /** @description The HTTP status of GitHub, when it belongs to the reason. `null` for a pass, and when there was no complete answer. */
+            status: number | null;
+        };
+        Project: {
+            /**
+             * Format: uuid
+             * @description It comes from nothing at GitHub, so a new name of the repository does not change it.
+             */
+            id: string;
+            name: string;
+            /** @description Only for display, for example `acme/billing`. It is the name of the last test that passed. */
+            repository: string;
+            /** @description The page of the repository. It is always at the GitHub server of the Project. */
+            repository_url: string;
+            connection: components["schemas"]["ProjectConnection"];
+            /** @description `null` before the first save. No Run starts until then. */
+            limits: components["schemas"]["ProjectLimits"] | null;
+        };
+        ProjectPage: {
+            projects: components["schemas"]["Project"][];
+            /** @description The `cursor` of the next page. `null` on the last page. */
+            next_cursor: string | null;
+        };
+        ProjectResult: {
+            /** @description The new Project. `null` when there is a reason. */
+            project: components["schemas"]["Project"] | null;
+            /**
+             * @description Why Fixes saved nothing, with the same values as in `ProjectConnection`. `null` is a pass.
+             * @enum {string|null}
+             */
+            reason: "no_answer_in_time" | "certificate_or_tls" | "no_connection" | "redirect" | "key_refused" | "not_found" | "too_many_requests" | "request_refused" | "github_failed" | "answer_not_readable" | "permissions_missing" | "token_too_wide" | "app_suspended" | "repository_not_reached" | null;
+            /** @description The HTTP status of GitHub, when it belongs to the reason. `null` for a pass, and when there was no complete answer. */
+            status: number | null;
         };
         Error: {
             error: {
@@ -562,6 +729,24 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description `not_found`: there is no such Project, or this person has no access to it. Both give the same answer. */
+        NoProject: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `repository_taken`: this repository has a Project already. */
+        RepositoryTaken: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description `last_admin`: afterwards no Admin could sign in with the identity provider of this install. */
         LastAdmin: {
             headers: {
@@ -582,10 +767,13 @@ export interface components {
         };
     };
     parameters: {
+        ProjectId: string;
         /** @description Only the entries of changes that this person made. */
         AuditPerson: string;
         /** @description Only the entries with one of these actions, with commas between them. */
         AuditActions: components["schemas"]["AuditAction"][];
+        /** @description Only the entries of this Project. */
+        AuditProject: string;
         /** @description Only the entries from this time on. RFC 3339 with an offset. */
         AuditFrom: string;
         /** @description Only the entries before this time. RFC 3339 with an offset. */
@@ -736,6 +924,8 @@ export interface operations {
                 person_id?: components["parameters"]["AuditPerson"];
                 /** @description Only the entries with one of these actions, with commas between them. */
                 action?: components["parameters"]["AuditActions"];
+                /** @description Only the entries of this Project. */
+                project_id?: components["parameters"]["AuditProject"];
                 /** @description Only the entries from this time on. RFC 3339 with an offset. */
                 from?: components["parameters"]["AuditFrom"];
                 /** @description Only the entries before this time. RFC 3339 with an offset. */
@@ -772,6 +962,8 @@ export interface operations {
                 person_id?: components["parameters"]["AuditPerson"];
                 /** @description Only the entries with one of these actions, with commas between them. */
                 action?: components["parameters"]["AuditActions"];
+                /** @description Only the entries of this Project. */
+                project_id?: components["parameters"]["AuditProject"];
                 /** @description Only the entries from this time on. RFC 3339 with an offset. */
                 from?: components["parameters"]["AuditFrom"];
                 /** @description Only the entries before this time. RFC 3339 with an offset. */
@@ -783,7 +975,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. Each row ends with CRLF. The first row has the names of the columns: `id`, `created_at`, `action`, `person_id`, `person_name`, `person_email`, `subject_id`, `subject_name`, `subject_email`. The times are in UTC. Without an address, the cell is empty. An entry without a changed person has three empty cells. */
+            /** @description The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. Each row ends with CRLF. The first row has the names of the columns: `id`, `created_at`, `action`, `person_id`, `person_name`, `person_email`, `subject_id`, `subject_name`, `subject_email`, `run_id`, `subject_kind`, `project_id`, `project_name`. The times are in UTC. A cell without a value is empty: for example, an entry of a Run has no person, and a change of the model has no object and no Project. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];
@@ -1016,6 +1208,150 @@ export interface operations {
             400: components["responses"]["GithubNotConnected"];
             401: components["responses"]["SignedOut"];
             403: components["responses"]["ForbiddenOrWrongOrigin"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before. Without it, the answer is the first page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of Projects. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    addProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewProject"];
+            };
+        };
+        responses: {
+            /** @description The new Project, or the reason for which Fixes saved nothing. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectResult"];
+                };
+            };
+            400: components["responses"]["GithubNotConnected"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["ForbiddenOrWrongOrigin"];
+            409: components["responses"]["RepositoryTaken"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Project, with the result of its last connection test. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NoProject"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    saveProjectLimits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectLimits"];
+            };
+        };
+        responses: {
+            /** @description The Project after the change, also when it already had these limits. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["WrongOrigin"];
+            404: components["responses"]["NoProject"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    testProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Project with the new result, also when the test failed. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            400: components["responses"]["GithubNotConnected"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["WrongOrigin"];
+            404: components["responses"]["NoProject"];
             503: components["responses"]["Unavailable"];
         };
     };

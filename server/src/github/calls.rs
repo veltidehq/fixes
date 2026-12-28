@@ -116,18 +116,13 @@ pub struct RepositoryPage {
     pub repositories: Vec<Repository>,
 }
 
-#[derive(Deserialize)]
-pub struct RepositoryId {
-    pub id: u64,
-}
-
 /// NOTE: without `Debug`, because it has the token.
 #[derive(Deserialize)]
 pub struct NewToken {
     pub token: String,
     pub permissions: Rights,
     pub repository_selection: Option<String>,
-    pub repositories: Option<Vec<RepositoryId>>,
+    pub repositories: Option<Vec<Repository>>,
 }
 
 /// A readable answer with its HTTP status.

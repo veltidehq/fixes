@@ -19,6 +19,7 @@ import {
 	inWords,
 	installLink,
 	limeActions,
+	moreButton,
 	news,
 	oneTurn,
 	openConnected,
@@ -108,8 +109,8 @@ const failures: { reason: TestReason; status: number | null }[] = [
 
 test('each reason has a sentence of its own', () => {
 	const sentences = Object.values(REASONS);
-	expect(sentences).toHaveLength(13);
-	expect(new Set(sentences).size).toBe(13);
+	expect(sentences).toHaveLength(15);
+	expect(new Set(sentences).size).toBe(15);
 	expect(new Set(failures.map(({ reason }) => reason)).size).toBe(12);
 });
 
@@ -133,6 +134,7 @@ for (const { reason, status } of failures) {
 		// Only with these two, the App or its key is gone at GitHub, and a new App helps.
 		const isGone = ['key_refused', 'not_found'].includes(reason);
 		await expect(panel(page).getByText(GONE)).toHaveCount(isGone ? 1 : 0);
+		if (isGone) await expectSeen(panel(page).getByText(GONE));
 		await expect(address(page)).toHaveCount(isGone ? 1 : 0);
 		expect(await limeActions(page)).toEqual(isGone ? ['Continue'] : []);
 		await oneTurn(page);
@@ -194,6 +196,24 @@ test('Test again keeps the entered values of a new App when GitHub still refuses
 	await expect(alert(page)).toHaveText(inWords('key_refused', 401));
 	await expect(address(page)).toHaveValue('https://git.example');
 	await expect(organisation(page)).toHaveValue('acme');
+	// After a pass, a lime Continue beside the working App would replace it.
+	server.github.testResult = reachable(1);
+	await testButton(page).click();
+	await expectSeen(news(page, PASSED));
+	await expect(address(page)).toHaveCount(0);
+	await expect(panel(page).getByText(GONE)).toHaveCount(0);
+	expect(await limeActions(page)).toEqual([]);
+});
+
+test('Test again shows only the first 25 repositories again', async ({ page, server }) => {
+	server.github.testResult = reachable(30);
+	await openConnected(page, server);
+	await moreButton(page).click();
+	await expect(repositories(page)).toHaveCount(30);
+	await testButton(page).click();
+	await expectSeen(news(page, PASSED));
+	await expect(repositories(page)).toHaveCount(25);
+	await expect(moreButton(page)).toBeVisible();
 });
 
 /** A good answer that has another value in one field. */

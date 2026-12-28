@@ -1,8 +1,8 @@
 //! The file of the export: CSV that a spreadsheet opens without running a formula.
 
-use super::entries::AuditEntry;
+use super::entry::AuditEntry;
 
-const COLUMNS: [&str; 9] = [
+const COLUMNS: [&str; 13] = [
     "id",
     "created_at",
     "action",
@@ -12,6 +12,11 @@ const COLUMNS: [&str; 9] = [
     "subject_id",
     "subject_name",
     "subject_email",
+    // NOTE: the nine names before keep their order, because the scripts of an Admin can read them.
+    "run_id",
+    "subject_kind",
+    "project_id",
+    "project_name",
 ];
 /// Without it, Excel reads the file in another character set and shows "Zoë" wrongly.
 const BYTE_ORDER_MARK: char = '\u{feff}';
@@ -25,20 +30,30 @@ pub fn of(entries: &[AuditEntry]) -> String {
     let mut file = String::from(BYTE_ORDER_MARK);
     add_row(&mut file, COLUMNS);
     for entry in entries {
-        let (person, subject) = (&entry.person, entry.subject.as_ref());
+        let (person, subject) = (entry.person.as_ref(), entry.subject.as_ref());
+        let project = entry.project.as_ref();
+        let person_id = person.map(|person| person.id.to_string());
         let subject_id = subject.map(|subject| subject.id.to_string());
+        let run_id = entry.run.as_ref().map(|run| run.id.to_string());
+        let project_id = project.map(|project| project.id.to_string());
         let row: [&str; COLUMNS.len()] = [
             &entry.id.to_string(),
             &entry.created_at,
             &entry.action,
-            &person.id.to_string(),
-            &person.name,
-            person.email.as_deref().unwrap_or_default(),
+            person_id.as_deref().unwrap_or_default(),
+            person.map_or("", |person| person.name.as_str()),
+            person
+                .and_then(|person| person.email.as_deref())
+                .unwrap_or_default(),
             subject_id.as_deref().unwrap_or_default(),
             subject.map_or("", |subject| subject.name.as_str()),
             subject
                 .and_then(|subject| subject.email.as_deref())
                 .unwrap_or_default(),
+            run_id.as_deref().unwrap_or_default(),
+            subject.map_or("", |subject| subject.kind.as_str()),
+            project_id.as_deref().unwrap_or_default(),
+            project.map_or("", |project| project.name.as_str()),
         ];
         add_row(&mut file, row);
     }
@@ -85,16 +100,41 @@ fn starts_a_formula(cell: &str) -> bool {
 mod tests {
     use uuid::Uuid;
 
-    use super::super::entries::Party;
+    use super::super::entry::{AuditProject, AuditRun, AuditSubject, Party};
     use super::*;
 
-    const HEADER: &str = "\u{feff}\"id\",\"created_at\",\"action\",\"person_id\",\"person_name\",\"person_email\",\"subject_id\",\"subject_name\",\"subject_email\"\r\n";
+    const HEADER: &str = "\u{feff}\"id\",\"created_at\",\"action\",\"person_id\",\"person_name\",\"person_email\",\"subject_id\",\"subject_name\",\"subject_email\",\"run_id\",\"subject_kind\",\"project_id\",\"project_name\"\r\n";
 
     fn party(name: &str, email: Option<&str>) -> Party {
         Party {
             id: Uuid::nil(),
             name: name.to_owned(),
             email: email.map(str::to_owned),
+        }
+    }
+
+    fn changed(id: u128, name: &str, email: Option<&str>) -> AuditSubject {
+        AuditSubject {
+            kind: "person".to_owned(),
+            id: Uuid::from_u128(id),
+            name: name.to_owned(),
+            email: email.map(str::to_owned),
+        }
+    }
+
+    /// An entry of Ada about the install.
+    fn entry(action: &str) -> AuditEntry {
+        AuditEntry {
+            id: Uuid::from_u128(1),
+            created_at: "2020-03-10T12:00:00.000000Z".to_owned(),
+            action: action.to_owned(),
+            person: Some(Party {
+                id: Uuid::from_u128(2),
+                ..party("Ada Lovelace", Some("ada@example.com"))
+            }),
+            run: None,
+            subject: None,
+            project: None,
         }
     }
 
@@ -105,42 +145,62 @@ mod tests {
 
     #[test]
     fn each_cell_is_in_its_own_column() {
-        let entry = AuditEntry {
-            id: Uuid::from_u128(1),
-            created_at: "2020-03-10T12:00:00.000000Z".to_owned(),
-            action: "role_taken".to_owned(),
-            person: Party {
-                id: Uuid::from_u128(2),
-                ..party("Ada Lovelace", Some("ada@example.com"))
-            },
-            subject: Some(Party {
-                id: Uuid::from_u128(3),
-                ..party("Grace Hopper", Some("grace@example.com"))
+        const START: &str =
+            r#""00000000-0000-0000-0000-000000000001","2020-03-10T12:00:00.000000Z""#;
+        const ADA: &str =
+            r#""00000000-0000-0000-0000-000000000002","Ada Lovelace","ada@example.com""#;
+        const PROJECT: &str = r#""00000000-0000-0000-0000-000000000004","Billing""#;
+        let project = || {
+            Some(AuditProject {
+                id: Uuid::from_u128(4),
+                name: "Billing".to_owned(),
+            })
+        };
+        let of_a_person = AuditEntry {
+            subject: Some(changed(3, "Grace Hopper", Some("grace@example.com"))),
+            ..entry("role_taken")
+        };
+        let of_a_project = AuditEntry {
+            subject: Some(AuditSubject {
+                kind: "project".to_owned(),
+                ..changed(4, "Billing", None)
             }),
+            project: project(),
+            ..entry("project_added")
         };
-        let row = concat!(
-            r#""00000000-0000-0000-0000-000000000001","2020-03-10T12:00:00.000000Z","role_taken","#,
-            r#""00000000-0000-0000-0000-000000000002","Ada Lovelace","ada@example.com","#,
-            r#""00000000-0000-0000-0000-000000000003","Grace Hopper","grace@example.com""#,
-            "\r\n"
-        );
-        assert_eq!(of(&[entry]), format!("{HEADER}{row}"));
-    }
-
-    #[test]
-    fn an_entry_without_a_changed_person_has_three_empty_cells() {
-        let entry = AuditEntry {
-            id: Uuid::from_u128(1),
-            created_at: "2020-03-10T12:00:00.000000Z".to_owned(),
-            action: "model_changed".to_owned(),
-            person: party("Ada Lovelace", None),
-            subject: None,
+        // Its person has empty cells, and so has an object that is not there.
+        let of_a_run = AuditEntry {
+            person: None,
+            run: Some(AuditRun {
+                id: Uuid::from_u128(5),
+            }),
+            project: project(),
+            ..entry("project_limits_changed")
         };
-        let file = of(&[entry]);
-        assert!(
-            file.ends_with("\"Ada Lovelace\",\"\",\"\",\"\",\"\"\r\n"),
-            "{file}"
-        );
+        for (entry, cells) in [
+            (
+                of_a_person,
+                format!(
+                    r#""role_taken",{ADA},"00000000-0000-0000-0000-000000000003","Grace Hopper","grace@example.com","","person","","""#
+                ),
+            ),
+            (
+                of_a_project,
+                format!(r#""project_added",{ADA},{PROJECT},"","","project",{PROJECT}"#),
+            ),
+            (
+                entry("model_changed"),
+                format!(r#""model_changed",{ADA},"","","","","","","""#),
+            ),
+            (
+                of_a_run,
+                format!(
+                    r#""project_limits_changed","","","","","","","00000000-0000-0000-0000-000000000005","",{PROJECT}"#
+                ),
+            ),
+        ] {
+            assert_eq!(of(&[entry]), format!("{HEADER}{START},{cells}\r\n"));
+        }
     }
 
     #[test]
@@ -184,11 +244,18 @@ mod tests {
                 id: Uuid::nil(),
                 created_at: "2020-03-10T12:00:00.000000Z".to_owned(),
                 action: "role_given".to_owned(),
-                person: party(name, email),
-                subject: Some(party(name, email)),
+                person: Some(party(name, email)),
+                run: None,
+                subject: Some(changed(0, name, email)),
+                project: Some(AuditProject {
+                    id: Uuid::nil(),
+                    name: name.to_owned(),
+                }),
             };
+            // The name of the Project is the same text, without the cell of the address.
+            let (project, _) = cells.rsplit_once(",\"").unwrap();
             let row = format!(
-                "\"{ID}\",\"2020-03-10T12:00:00.000000Z\",\"role_given\",\"{ID}\",{cells},\"{ID}\",{cells}\r\n"
+                "\"{ID}\",\"2020-03-10T12:00:00.000000Z\",\"role_given\",\"{ID}\",{cells},\"{ID}\",{cells},\"\",\"person\",\"{ID}\",{project}\r\n"
             );
             let two = format!("{HEADER}{row}{row}");
             assert_eq!(of(&[entry(), entry()]), two, "{name}");

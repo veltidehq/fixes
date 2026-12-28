@@ -11,7 +11,7 @@ use super::settings::{Connection, read_in};
 use super::token::Signature;
 use super::{Error, Fields, Github};
 use crate::access::audit::limits::{begin, in_time};
-use crate::access::audit::{self, Action, Actor};
+use crate::access::audit::{self, Action, Actor, Subject};
 use crate::secrets::{Credential, has_only_a_path};
 
 const CODE_LIMIT: usize = 200;
@@ -175,7 +175,13 @@ async fn save(
         .bind(&actor.name)
         .execute(&mut *transaction)
         .await?;
-        audit::record(&mut transaction, Action::GithubAppConnected, actor.id, None).await?;
+        audit::record(
+            &mut transaction,
+            Action::GithubAppConnected,
+            actor.id,
+            Subject::Install,
+        )
+        .await?;
         for (credential, value) in [
             (Credential::GithubPrivateKey, pem),
             (Credential::GithubWebhookSecret, webhook_secret),

@@ -1,6 +1,7 @@
 // All text of the interface.
 import type { AuditAction, ModelTestReason } from '#lib/api/client.js';
 import type { GithubReason } from '#lib/api/github.js';
+import type { ProjectConnection } from '#lib/api/projects.js';
 
 const number = new Intl.NumberFormat('en-GB');
 
@@ -17,7 +18,30 @@ export const text = {
 		summary: 'Nothing is ready to review.',
 		detailTitle: 'Nothing to show yet',
 		detail:
-			'An Admin can connect GitHub and a model in Settings. This version of Fixes cannot connect to a Source yet. So it finds no Problems and opens no Fix PRs.'
+			'An Admin can connect GitHub and a model in Settings, and add a Project. This version of Fixes cannot connect to a Source yet. So it finds no Problems and opens no Fix PRs.',
+		steps: {
+			title: 'First steps',
+			detail: 'Fixes needs these three before it can work for a repository.',
+			loading: 'Loading',
+			failed: 'Fixes did not get the state of the first steps.',
+			github: {
+				link: 'Connect GitHub',
+				open: 'Not connected yet.',
+				keyNotUsable: 'Fixes cannot open the private key of its App. Connect a new App.',
+				done: 'Connected.'
+			},
+			model: {
+				link: 'Connect a model',
+				open: 'Not connected yet.',
+				keyNotUsable: 'Fixes cannot open the saved key. Enter it again.',
+				done: 'Connected.'
+			},
+			project: {
+				link: 'Add a Project',
+				open: 'No Project yet.',
+				done: 'Added.'
+			}
+		}
 	},
 	problems: {
 		title: 'Problems',
@@ -29,9 +53,68 @@ export const text = {
 	projects: {
 		title: 'Projects',
 		summary: 'There are no Projects yet.',
+		allSummary: 'Each repository that Fixes works for.',
 		detailTitle: 'No Project to show',
 		detail:
-			'A Project links a repository to its Sources, its settings and its people. This version of Fixes cannot add one yet.'
+			'A Project links a repository to its settings. In this version of Fixes, it has a connection test and limits. It has no Sources and no people yet.',
+		choose: 'Choose a Project from the list to see its connection and its limits.',
+		loading: 'Loading',
+		failed: 'Fixes did not get the Projects.',
+		noSuchPage: 'This address is not a page of the list.',
+		pages: 'Pages of Projects',
+		firstPage: 'First page',
+		nextPage: 'Next page',
+		/** The state of a connection in the list and in the Overview. */
+		worked: (moment: string) => `GitHub worked on ${moment}`,
+		didNotWork: (moment: string) => `GitHub failed on ${moment}`,
+		openGithub: 'Open the GitHub settings',
+		notConnected: 'Fixes has no GitHub App that it can use.',
+		add: {
+			title: 'Add Project',
+			detail:
+				'Fixes looks for the repository at GitHub first. It saves the Project only when its App reaches the repository.',
+			name: 'Name',
+			repository: 'Repository',
+			repositoryHint: 'The owner and the name, for example acme/billing.',
+			submit: 'Add Project',
+			adding: 'Adding…',
+			running: 'Fixes looks for the repository at GitHub. It can take up to 40 seconds.',
+			failed: 'Fixes did not confirm the new Project. Try again.',
+			refusals: {
+				invalid_request:
+					'Fixes cannot use these values. A name has at most 100 signs. Write the repository as owner/name, for example acme/billing.',
+				repository_taken: 'This repository has a Project already. Look for it in the list.'
+			} as Record<string, string>
+		},
+		overview: {
+			/** The title until Fixes knows the name. */
+			title: 'Project',
+			loading: 'Loading',
+			failed: 'Fixes did not get this Project.',
+			noLimits: 'Set the limits before the first Run. No Run starts until you save them.'
+		},
+		connection: {
+			title: 'Connection',
+			detail: 'Fixes finds the repository again after a new name or a move.',
+			again: 'Test again',
+			testing: 'Testing…',
+			running: 'Fixes tests the connection. It can take up to 40 seconds.',
+			passed: 'The connection works.',
+			failed: 'Fixes did not test the connection. Try again.'
+		},
+		limits: {
+			title: 'Limits',
+			detail: 'They apply to Runs that start after you save.',
+			runs: 'Runs at one time',
+			runsHint: 'From 1 to 100.',
+			minutes: 'Minutes for each Run',
+			minutesHint: 'From 1 to 1,440, which is one day.',
+			save: 'Save',
+			saving: 'Saving…',
+			saved: 'Saved.',
+			notSaved: 'Fixes did not confirm this change. Try again.',
+			invalid: 'Fixes cannot use these values. Check each field.'
+		}
 	},
 	outcomes: {
 		title: 'Outcomes',
@@ -138,8 +221,12 @@ export const text = {
 			permissions_missing: 'The App does not have each right that Fixes needs.',
 			not_saved: 'Fixes could not save the App.',
 			token_too_wide:
-				'GitHub gave a token with more access than Fixes asked for. Fixes did not use it.'
-		} satisfies Record<GithubReason, string>
+				'GitHub gave a token with more access than Fixes asked for. Fixes did not use it.',
+			app_suspended: 'GitHub suspended the App for the owner of this repository.',
+			repository_not_reached:
+				'The App does not reach this repository. Install it for the owner and select the repository at GitHub.'
+		} satisfies Record<GithubReason, string>,
+		unknownReason: 'GitHub failed with a reason that this page does not know. Reload the page.'
 	},
 	model: {
 		title: 'Model',
@@ -256,13 +343,18 @@ export const text = {
 		title: 'Audit record',
 		summary: 'Who changed what',
 		detail:
-			'Each change of a role, of the model settings or of the GitHub connection, with the person who made it. Nobody can change or delete an entry in Fixes.',
+			'Each change of a role, of a Project, of the model settings or of the GitHub connection, with who made it. Nobody can change or delete an entry in Fixes.',
 		loading: 'Loading',
 		changedBy: 'Changed by',
 		everybody: 'Everybody',
 		unknownPerson: 'The person in this address',
 		person: (name: string, email: string) => `${name} (${email})`,
 		noEmail: 'No email address',
+		project: 'Project',
+		allProjects: 'All Projects',
+		unknownProject: 'The Project in this address',
+		/** Two Projects can have the same name. */
+		sameName: (name: string, id: string) => `${name} (${id})`,
 		action: 'Action',
 		actions: {
 			first_admin_named: 'First Admin named',
@@ -272,7 +364,9 @@ export const text = {
 			model_key_saved: 'Model key saved',
 			github_app_connected: 'GitHub App connected',
 			github_private_key_saved: 'GitHub private key saved',
-			github_webhook_secret_saved: 'GitHub webhook secret saved'
+			github_webhook_secret_saved: 'GitHub webhook secret saved',
+			project_added: 'Project added',
+			project_limits_changed: 'Project limits changed'
 		} satisfies Record<AuditAction, string>,
 		unknownAction: 'A change that this page does not know. Reload the page.',
 		from: 'From',
@@ -293,6 +387,8 @@ export const text = {
 			none: 'There are no entries yet.',
 			noMatch: 'No entry matches this filter.',
 			by: (person: string) => `Changed by ${person}`,
+			byRun: (run: string) => `Changed by Run ${run}`,
+			ofProject: (project: string) => `Project ${project}`,
 			pages: 'Pages of entries',
 			firstPage: 'First page',
 			nextPage: 'Next page'
@@ -340,7 +436,11 @@ export const text = {
 		tryAgain: 'Try again'
 	},
 
-	notFound: { title: 'This page does not exist.', link: 'Go to Home' },
+	/** The same words for a page that nobody has and for a Project without access, so that they tell nobody which one it is. */
+	notFound: {
+		title: 'This page does not exist, or you have no access to its Project. Ask a Maintainer.',
+		link: 'Go to Home'
+	},
 	pageFailed: { title: 'Fixes cannot show this page.', link: 'Go to Home' },
 
 	server: {
@@ -358,8 +458,16 @@ const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' })
 
 /** The sentence for a reason of GitHub, with the HTTP status when there is one. */
 export function githubReasonInWords(reason: GithubReason, status: number | null): string {
-	const sentence = text.github.reasons[reason];
+	const { reasons, unknownReason } = text.github;
+	// An old tab can get a reason of a newer server.
+	const sentence = Object.hasOwn(reasons, reason) ? reasons[reason] : unknownReason;
 	return status === null ? sentence : `${sentence} ${text.github.httpStatus(status)}`;
+}
+
+/** When GitHub worked or failed for a Project. */
+export function connectionInWords({ reason, tested_at }: ProjectConnection): string {
+	const { worked, didNotWork } = text.projects;
+	return (reason === null ? worked : didNotWork)(momentInWords(tested_at));
 }
 
 /** "24 Dec 2026, 09:12" for a time in RFC 3339, in the time zone of the browser. */

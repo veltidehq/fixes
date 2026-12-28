@@ -8,6 +8,7 @@ mod github;
 mod httpapi;
 #[path = "main/ports.rs"]
 mod ports;
+mod projects;
 mod secrets;
 
 use std::env;
@@ -127,12 +128,13 @@ async fn run(counts: Counts) -> Result<()> {
     let access = access::Access::new(pool.clone(), config.access)?;
     let github = github::Github::new(pool.clone(), config.secrets.clone(), access.origin());
     let agent = agent::Agent::new(pool.clone(), config.secrets);
+    let projects = projects::Projects::new(pool.clone(), github.clone());
     let listener = TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     tracing::info!(address = %listener.local_addr()?, "Fixes listens");
     let (begin_stop, stop_begins) = oneshot::channel::<()>();
-    let operations = httpapi::operations(agent, github.clone());
+    let operations = httpapi::operations(agent, github.clone(), projects);
     let router = httpapi::router(
         pool.clone(),
         access,

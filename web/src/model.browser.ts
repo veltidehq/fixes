@@ -28,7 +28,8 @@ import {
 	testButton
 } from './model-panel';
 
-const NOT_FOUND = 'This page does not exist.';
+const NOT_FOUND =
+	'This page does not exist, or you have no access to its Project. Ask a Maintainer.';
 
 const shell = (page: Page) => page.getByRole('navigation', { name: 'Main' });
 const panels = (page: Page) =>

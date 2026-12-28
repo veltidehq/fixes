@@ -5,20 +5,21 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import {
+		type AuditProject,
 		type Party,
 		auditActions,
 		exportAuditEntries,
 		listAuditEntries
 	} from '#lib/api/client.js';
+	import { FIELD } from '#lib/panel/field.js';
+	import LoadedPart from '#lib/panel/LoadedPart.svelte';
+	import PartLink from '#lib/panel/PartLink.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import { text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
 	import { filterOf, queryOf, questionOf } from './audit-filter.js';
 	import EntryList from './EntryList.svelte';
-	import LoadedPart from './LoadedPart.svelte';
-	import PartLink from './PartLink.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
-	import { FIELD } from './field.js';
 
 	const FILE_NAME = 'fixes-audit-record.csv';
 	const ENTRIES = 'entries';
@@ -37,9 +38,14 @@
 		return fields;
 	});
 	let people = $state.raw<Party[]>([]);
+	let projects = $state.raw<AuditProject[]>([]);
 	const isUnknown = $derived(
 		fields.person !== '' && !people.some((person) => person.id === fields.person)
 	);
+	const isUnknownProject = $derived(
+		fields.project !== '' && !projects.some((project) => project.id === fields.project)
+	);
+	const hasSameName = (name: string) => projects.filter((one) => one.name === name).length > 1;
 	let reloads = $state(0);
 	let isLoading = $state(true);
 	let isExporting = $state(false);
@@ -54,7 +60,7 @@
 
 	async function askForEntries() {
 		const answer = await listAuditEntries(questionOf(applied), cursor);
-		if (answer && 'data' in answer) people = answer.data.people;
+		if (answer && 'data' in answer) ({ people, projects } = answer.data);
 		return answer;
 	}
 
@@ -127,6 +133,18 @@
 				{/if}
 				{#each people as { id, name, email } (id)}
 					<option value={id}>{words.person(name, email ?? words.noEmail)}</option>
+				{/each}
+			</select>
+		</label>
+		<label class="min-w-0">
+			<span class="text-label">{words.project}</span>
+			<select bind:value={fields.project} class={[FIELD, 'w-md']}>
+				<option value="">{words.allProjects}</option>
+				{#if isUnknownProject}
+					<option value={fields.project}>{words.unknownProject}</option>
+				{/if}
+				{#each projects as { id, name } (id)}
+					<option value={id}>{hasSameName(name) ? words.sameName(name, id) : name}</option>
 				{/each}
 			</select>
 		</label>

@@ -105,7 +105,11 @@ export const REASONS: Record<Reason, string> = {
 	answer_not_readable: 'Fixes cannot read the answer of GitHub.',
 	permissions_missing: 'The App does not have each right that Fixes needs.',
 	not_saved: 'Fixes could not save the App.',
-	token_too_wide: 'GitHub gave a token with more access than Fixes asked for. Fixes did not use it.'
+	token_too_wide:
+		'GitHub gave a token with more access than Fixes asked for. Fixes did not use it.',
+	app_suspended: 'GitHub suspended the App for the owner of this repository.',
+	repository_not_reached:
+		'The App does not reach this repository. Install it for the owner and select the repository at GitHub.'
 };
 /** The words of a reason, with the HTTP status when GitHub answered. */
 export const inWords = (reason: Reason, status: number | null) =>

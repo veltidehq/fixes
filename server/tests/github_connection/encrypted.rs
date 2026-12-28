@@ -9,7 +9,7 @@ use super::github::{CONVERSION, GitHub};
 use super::{APP_ROWS, CREDENTIAL_ROWS, ORGANISATION, REGISTRATION_ROWS, SETTINGS};
 use super::{
     assert_no_secret_of, confirm, connect, connection, end, fields, form_address, result, returned,
-    send_return, start, test, tested,
+    send_return, start, started, test, tested,
 };
 use crate::model_settings::all_rows;
 use crate::people_access::{GRACE, change_role, refusal, signed_in};
@@ -219,6 +219,8 @@ async fn container_a_new_app_replaces_each_fact_of_the_old_one() -> TestResult {
     let first = connect(&mut ada, &old).await?;
     let before = old.received().len();
 
+    // Ada waits for GitHub in the meantime. The return of Grace does not end that.
+    let of_ada = started(&mut ada, &old.address()).await?;
     let started = start(&mut grace, &new.address(), Some("other-corp")).await?;
     let returned = confirm(&mut grace, &new, &form_address(&started)?).await?;
     let (reason, second) = result(&send_return(&mut grace, &returned).await?)?;
@@ -238,6 +240,7 @@ async fn container_a_new_app_replaces_each_fact_of_the_old_one() -> TestResult {
     });
     assert_eq!(second, expected);
     assert_eq!(connection(&mut ada).await?, expected);
+    assert_eq!(ada.get(&of_ada).await?.status, 200);
 
     let test = test(&mut ada).await?;
     assert_eq!(tested(&test)?["reason"], Value::Null, "{test:?}");

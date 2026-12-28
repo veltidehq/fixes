@@ -16,10 +16,11 @@ async fn container_too_many_entries_give_no_file() -> TestResult {
     let (mut ada, ada_id) = signed_in(&install, ADA).await?;
     // With the entry of the sign-in: 50,000 times `role_given`, and one entry of each other action.
     let added = sqlx::query(
-        "INSERT INTO access.audit_entries (id, created_at, action, person_id, person_name, subject_id, subject_name)
+        "INSERT INTO access.audit_entries (id, created_at, action, person_id, person_name,
+             subject_kind, subject_id, subject_name)
          SELECT gen_random_uuid(), timestamptz '2020-01-01T00:00:00Z' + number * interval '1 minute',
                 CASE WHEN number = 0 THEN 'role_taken' ELSE 'role_given' END,
-                $1::uuid, 'Ada Lovelace', gen_random_uuid(), 'Person ' || number
+                $1::uuid, 'Ada Lovelace', 'person', gen_random_uuid(), 'Person ' || number
          FROM generate_series(0, $2) AS number",
     );
     let added = added.bind(&ada_id).bind(i32::try_from(LIMIT)?);

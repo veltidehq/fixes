@@ -10,7 +10,7 @@ const TABLE: &str = "access.audit_entries";
 /// The same columns and rows without the protection, for the proof that a statement changes rows.
 const COPY: &str = "access.entries_without_protection";
 
-const CHANGES: [&str; 14] = [
+const CHANGES: [&str; 18] = [
     // One statement for each column, because a trigger can be for some columns only.
     "UPDATE access.audit_entries SET person_name = 'Mallory'",
     "UPDATE access.audit_entries SET id = gen_random_uuid()",
@@ -21,6 +21,10 @@ const CHANGES: [&str; 14] = [
     "UPDATE access.audit_entries SET subject_id = gen_random_uuid()",
     "UPDATE access.audit_entries SET subject_name = 'Mallory'",
     "UPDATE access.audit_entries SET subject_email = NULL",
+    "UPDATE access.audit_entries SET run_id = gen_random_uuid()",
+    "UPDATE access.audit_entries SET subject_kind = 'project'",
+    "UPDATE access.audit_entries SET project_id = gen_random_uuid()",
+    "UPDATE access.audit_entries SET project_name = 'Mallory'",
     "DELETE FROM access.audit_entries",
     "TRUNCATE access.audit_entries",
     "INSERT INTO access.audit_entries SELECT * FROM access.audit_entries
@@ -83,10 +87,11 @@ async fn container_the_database_refuses_to_change_an_entry() -> TestResult {
     for statement in CHANGES {
         for is_replica in [false, true] {
             let case = format!("{statement} (replica: {is_replica})");
-            // The statement changes a copy, so a refusal below is not a mistake in the statement.
+            // The statement changes a copy, so a refusal below is not a mistake in the statement. The copy also has no
+            // CHECK, because that one alone would refuse a change of one column.
             run(
                 &install,
-                format!("CREATE TABLE {COPY} (LIKE {TABLE} INCLUDING ALL)"),
+                format!("CREATE TABLE {COPY} (LIKE {TABLE} INCLUDING ALL EXCLUDING CONSTRAINTS)"),
             )
             .await?;
             run(

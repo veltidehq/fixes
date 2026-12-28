@@ -85,10 +85,12 @@ async fn container_migrate_gives_the_server_user_only_the_rights_that_fixes_need
         "access.people",
         "access.sessions",
         "agent.model_settings",
+        "projects.projects",
         "public._sqlx_migrations",
         "secrets.credentials",
     ];
-    assert_rights(&fixes, &tables, &["access", "agent", "public", "secrets"]).await?;
+    let schemas = ["access", "agent", "projects", "public", "secrets"];
+    assert_rights(&fixes, &tables, &schemas).await?;
     let no_new_schema = "SELECT has_database_privilege($1, current_database(), 'CREATE')";
     let can_create: bool = sqlx::query_scalar(no_new_schema)
         .bind(made.server_user())

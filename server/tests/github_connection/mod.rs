@@ -223,7 +223,10 @@ pub(crate) async fn connection(browser: &mut Browser) -> TestResult<Value> {
 }
 
 /// Waits until the condition is true.
-async fn until(what: &str, mut is_true: impl AsyncFnMut() -> TestResult<bool>) -> TestResult {
+pub(crate) async fn until(
+    what: &str,
+    mut is_true: impl AsyncFnMut() -> TestResult<bool>,
+) -> TestResult {
     let wait = async {
         while !is_true().await? {
             sleep(Duration::from_millis(20)).await;
@@ -250,7 +253,7 @@ fn assert_good_requests(github: &GitHub) {
 }
 
 /// Ends the install. Fails when the log has a secret of GitHub, or when GitHub got a request that Fixes may not send.
-async fn end(
+pub(crate) async fn end(
     install: Install,
     github: &GitHub,
     browsers: &[&Browser],

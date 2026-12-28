@@ -7,8 +7,8 @@ test('one filter has one address, also when the actions were chosen in another o
 	const chosen: AuditAction[] = ['role_taken', 'first_admin_named', 'role_given'];
 	const days = { from: '2026-12-01', to: '2026-12-24' };
 	const expected =
-		'person=ada&action=first_admin_named&action=role_given&action=role_taken&from=2026-12-01&to=2026-12-24';
+		'person=ada&project=billing&action=first_admin_named&action=role_given&action=role_taken&from=2026-12-01&to=2026-12-24';
 	for (const actions of [chosen, chosen.toReversed()]) {
-		expect(queryOf({ person: 'ada', actions, ...days })).toBe(expected);
+		expect(queryOf({ person: 'ada', project: 'billing', actions, ...days })).toBe(expected);
 	}
 });

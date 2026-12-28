@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::Error;
 use super::audit::limits::{begin, in_time};
-use super::audit::{self, Action};
+use super::audit::{self, Action, Subject};
 use super::people::{Person, lock_people};
 
 const PAGE_SIZE: usize = 25;
@@ -145,7 +145,7 @@ async fn change_in(
     } else {
         Action::RoleTaken
     };
-    audit::record(transaction, action, change.by, Some(person.id)).await?;
+    audit::record(transaction, action, change.by, Subject::Person(person.id)).await?;
     Ok(changed)
 }
 

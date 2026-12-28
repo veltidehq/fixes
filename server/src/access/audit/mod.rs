@@ -1,6 +1,7 @@
 //! The audit record: who changed what, and when. Each module writes its entries with `record`.
 
 mod entries;
+mod entry;
 mod file;
 mod filter;
 pub mod limits;
@@ -29,10 +30,12 @@ pub enum Action {
     GithubAppConnected,
     GithubPrivateKeySaved,
     GithubWebhookSecretSaved,
+    ProjectAdded,
+    ProjectLimitsChanged,
 }
 
 impl Action {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 10] = [
         Self::FirstAdminNamed,
         Self::RoleGiven,
         Self::RoleTaken,
@@ -41,6 +44,8 @@ impl Action {
         Self::GithubAppConnected,
         Self::GithubPrivateKeySaved,
         Self::GithubWebhookSecretSaved,
+        Self::ProjectAdded,
+        Self::ProjectLimitsChanged,
     ];
 
     pub fn name(self) -> &'static str {
@@ -53,6 +58,8 @@ impl Action {
             Self::GithubAppConnected => "github_app_connected",
             Self::GithubPrivateKeySaved => "github_private_key_saved",
             Self::GithubWebhookSecretSaved => "github_webhook_secret_saved",
+            Self::ProjectAdded => "project_added",
+            Self::ProjectLimitsChanged => "project_limits_changed",
         }
     }
 }
@@ -79,27 +86,49 @@ pub async fn is_still_admin(
     Ok(is_admin == Some(true))
 }
 
+/// What a change is about. The entry keeps the name of this moment.
+#[derive(Clone, Copy)]
+pub enum Subject<'a> {
+    /// The install itself, for example its model.
+    Install,
+    Person(Uuid),
+    /// The entry then also belongs to this Project.
+    Project {
+        id: Uuid,
+        name: &'a str,
+    },
+}
+
 /// Writes the entry of a change in the transaction of that change: `person` did it, and it changed `subject`.
-/// A change that is not about a person has no `subject`. After an error, the caller must not commit.
+/// After an error, the caller must not commit.
 pub async fn record(
     transaction: &mut Transaction<'_, Postgres>,
     action: Action,
     person: Uuid,
-    subject: Option<Uuid>,
+    subject: Subject<'_>,
 ) -> Result<(), sqlx::Error> {
     // The filter refuses an action that is not in the list, and nobody can remove its entry.
     debug_assert!(Action::ALL.contains(&action), "{action:?} is not in `ALL`");
+    let (kind, changed_person, project) = match subject {
+        Subject::Install => (None, None, None),
+        Subject::Person(id) => (Some("person"), Some(id), None),
+        Subject::Project { id, name } => (Some("project"), None, Some((id, name))),
+    };
     let written = sqlx::query(
         "INSERT INTO access.audit_entries (id, action, person_id, person_name, person_email,
-             subject_id, subject_name, subject_email)
-         SELECT $1, $2, person.id, person.name, person.email, subject.id, subject.name, subject.email
-         FROM access.people AS person LEFT JOIN access.people AS subject ON subject.id = $4
-         WHERE person.id = $3 AND ($4 IS NULL OR subject.id IS NOT NULL)",
+             subject_kind, subject_id, subject_name, subject_email, project_id, project_name)
+         SELECT $1, $2, person.id, person.name, person.email,
+             $4, coalesce(subject.id, $6), coalesce(subject.name, $7), subject.email, $6, $7
+         FROM access.people AS person LEFT JOIN access.people AS subject ON subject.id = $5
+         WHERE person.id = $3 AND ($5 IS NULL OR subject.id IS NOT NULL)",
     )
     .bind(Uuid::now_v7())
     .bind(action.name())
     .bind(person)
-    .bind(subject)
+    .bind(kind)
+    .bind(changed_person)
+    .bind(project.map(|(id, _)| id))
+    .bind(project.map(|(_, name)| name))
     .execute(&mut **transaction)
     .await?;
     // PostgreSQL reports no error when a person is missing, or when a trigger drops the row.

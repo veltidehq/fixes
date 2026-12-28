@@ -8,6 +8,8 @@ export type SignInSettings = components['schemas']['SignInSettings'];
 export type AuditAction = components['schemas']['AuditAction'];
 export type AuditEntry = components['schemas']['AuditEntry'];
 export type AuditPage = components['schemas']['AuditPage'];
+export type AuditProject = components['schemas']['AuditProject'];
+export type AuditSubject = components['schemas']['AuditSubject'];
 export type Party = components['schemas']['Party'];
 export type ModelConnection = components['schemas']['ModelConnection'];
 export type ModelSettings = components['schemas']['ModelSettings'];
@@ -34,7 +36,9 @@ export const auditActions = Object.keys({
 	model_key_saved: true,
 	github_app_connected: true,
 	github_private_key_saved: true,
-	github_webhook_secret_saved: true
+	github_webhook_secret_saved: true,
+	project_added: true,
+	project_limits_changed: true
 } satisfies Record<AuditAction, true>) as AuditAction[];
 const modelTestReasons = Object.keys({
 	no_answer_in_time: true,
@@ -75,7 +79,7 @@ export async function ask<T>(
 
 export const isObject = (data: unknown): data is Record<string, unknown> =>
 	typeof data === 'object' && data !== null;
-const isTextOrNull = (data: unknown) => data === null || typeof data === 'string';
+export const isTextOrNull = (data: unknown) => data === null || typeof data === 'string';
 
 const isPerson = (data: unknown): data is Person =>
 	isObject(data) &&
@@ -105,14 +109,27 @@ const isParty = (data: unknown): data is Party =>
 export const isTime = (data: unknown) =>
 	typeof data === 'string' && !Number.isNaN(Date.parse(data));
 
+const isNamed = (data: unknown): data is AuditProject =>
+	isObject(data) && typeof data.id === 'string' && typeof data.name === 'string';
+
+/** The kind can be one that this page does not know, as the action. */
+const isSubject = (data: unknown): data is AuditSubject =>
+	isParty(data) && 'kind' in data && typeof data.kind === 'string';
+
+/** A person or a Run, never both and never nobody. */
+const hasOneDoer = ({ person, run }: Record<string, unknown>) =>
+	(isParty(person) && run === null) ||
+	(person === null && isObject(run) && typeof run.id === 'string');
+
 /** The action can be one that this page does not know: an old tab gets the entries of a newer server. */
 const isAuditEntry = (data: unknown): data is AuditEntry =>
 	isObject(data) &&
 	typeof data.id === 'string' &&
 	isTime(data.created_at) &&
 	typeof data.action === 'string' &&
-	isParty(data.person) &&
-	(data.subject === null || isParty(data.subject));
+	hasOneDoer(data) &&
+	(data.subject === null || isSubject(data.subject)) &&
+	(data.project === null || isNamed(data.project));
 
 const isAuditPage = (data: unknown): data is AuditPage =>
 	isObject(data) &&
@@ -120,6 +137,8 @@ const isAuditPage = (data: unknown): data is AuditPage =>
 	data.audit_entries.every(isAuditEntry) &&
 	Array.isArray(data.people) &&
 	data.people.every(isParty) &&
+	Array.isArray(data.projects) &&
+	data.projects.every(isNamed) &&
 	isTextOrNull(data.next_cursor);
 
 const isModelConnection = (data: unknown): data is ModelConnection =>

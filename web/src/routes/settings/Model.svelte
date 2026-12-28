@@ -1,8 +1,8 @@
 <!-- The Model panel: the endpoint of the model and its key. -->
 <script lang="ts">
 	import { getModelSettings } from '#lib/api/client.js';
+	import LoadedPart from '#lib/panel/LoadedPart.svelte';
 	import { text } from '#lib/text.js';
-	import LoadedPart from './LoadedPart.svelte';
 	import ModelForm from './ModelForm.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
 

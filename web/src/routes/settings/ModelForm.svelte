@@ -8,12 +8,12 @@
 		saveModelSettings,
 		testModel
 	} from '#lib/api/client.js';
+	import { FIELD } from '#lib/panel/field.js';
+	import RunningBand from '#lib/panel/RunningBand.svelte';
 	import { getServerStatus } from '#lib/server-status.svelte.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import { momentInWords, text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
-	import RunningBand from './RunningBand.svelte';
-	import { FIELD } from './field.js';
 
 	let { settings }: { settings: ModelSettings } = $props();
 	const session = getSession();

@@ -31,7 +31,8 @@ import {
 	tryAgain
 } from './github-panel';
 
-const NOT_FOUND = 'This page does not exist.';
+const NOT_FOUND =
+	'This page does not exist, or you have no access to its Project. Ask a Maintainer.';
 const ENDED = 'Your session ended.';
 const returned = appOf({ code: CODE, state: STATE });
 const signIn = (page: Page) => page.getByRole('link', { name: 'Sign in', exact: true });

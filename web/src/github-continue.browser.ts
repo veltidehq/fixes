@@ -29,7 +29,10 @@ const serverForm = (page: Page, host: string) =>
 	page.getByRole('heading', { level: 1, name: `Continue to ${host}`, exact: true });
 
 /** The ID becomes a part of the address that the tab opens. */
-const otherAddress: Answer = (route) => route.fulfill({ status: 201, json: { id: '../x' } });
+const withId =
+	(id: string): Answer =>
+	(route) =>
+		route.fulfill({ status: 201, json: { id } });
 
 async function openPanel(page: Page) {
 	await page.goto(PATH);
@@ -176,7 +179,12 @@ for (const { name, answer, words } of [
 	{ name: 'no connection to Fixes', answer: answers.networkError, words: NOT_STARTED },
 	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_STARTED },
 	{ name: 'an answer without the ID', answer: answers.ready, words: NOT_STARTED },
-	{ name: 'an ID that leads to another address', answer: otherAddress, words: NOT_STARTED }
+	{ name: 'an ID that leads to another address', answer: withId('../x'), words: NOT_STARTED },
+	{
+		name: 'an ID with another address behind it',
+		answer: withId('x/../y'),
+		words: NOT_STARTED
+	}
 ]) {
 	test(`${name} at Continue shows an alert beside the button, and each value stays`, async ({
 		page,

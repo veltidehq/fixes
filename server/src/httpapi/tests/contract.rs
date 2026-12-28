@@ -10,8 +10,10 @@ pub mod openapi;
 
 pub const PERSON: &str = "019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21";
 const REGISTRATION: &str = "019b6000-0000-7000-8000-000000000099";
+pub const PROJECT: &str = "019b7000-0000-7000-8000-000000000001";
 const COOKIE: Option<&str> = Some("__Host-fixes-session=a-secret");
 const ADMIN_ONLY: Option<(u16, &str)> = Some((403, "forbidden"));
+const HIDDEN: Option<(u16, &str)> = Some((404, "not_found"));
 
 pub fn operations() -> Vec<openapi::Operation> {
     openapi::read(openapi::FILE).unwrap()
@@ -21,6 +23,7 @@ pub fn operations() -> Vec<openapi::Operation> {
 pub fn path_of(template: &str) -> String {
     let path = template.replace("{person_id}", PERSON);
     let path = path.replace("{registration_id}", REGISTRATION);
+    let path = path.replace("{project_id}", PROJECT);
     assert!(!path.contains('{'), "the tests have no value for {path}");
     path
 }
@@ -60,6 +63,11 @@ fn each_operation_declares_its_role_and_scope() {
         ),
         ("POST", "/api/v1/github-apps", ADMIN_ONLY),
         ("POST", "/api/v1/github-tests", ADMIN_ONLY),
+        ("GET", "/api/v1/projects", ADMIN_ONLY),
+        ("POST", "/api/v1/projects", ADMIN_ONLY),
+        ("GET", "/api/v1/projects/{project_id}", HIDDEN),
+        ("PUT", "/api/v1/projects/{project_id}/limits", HIDDEN),
+        ("POST", "/api/v1/projects/{project_id}/tests", HIDDEN),
     ] {
         assert!(declared.contains(&expected), "{expected:?} in {declared:?}");
     }
@@ -166,6 +174,15 @@ fn a_contract_with_a_wrong_declaration_fails_the_same_check() {
         let names_both = problem.starts_with("GET /api/v1/people: ") && problem.contains(expected);
         assert!(names_both, "{expected}: {problem}");
     }
+    // The scope follows the address: with a Project in it, and only then, the operation is of that Project.
+    let of_a_project = |access: &str| {
+        let contract = planted(access).replace("/api/v1/people", "/api/v1/x/{project_id}/y");
+        openapi::read(&contract)
+    };
+    let scoped = with("scope: none", "scope: project");
+    assert_eq!(of_a_project(&scoped).unwrap()[0].below, ADMIN_ONLY);
+    let problem = of_a_project(DECLARED).unwrap_err();
+    assert!(problem.contains("project_scope none"), "{problem}");
     // The check reads each operation, not only the first one.
     let later = "  /api/v1/later:\n    post:\n      responses: {}\n";
     let problem = openapi::read(&(planted(DECLARED) + later)).unwrap_err();
@@ -241,6 +258,8 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
         "github_webhook_secret_saved",
         "model_changed",
         "model_key_saved",
+        "project_added",
+        "project_limits_changed",
         "role_given",
         "role_taken",
     ];
@@ -267,12 +286,13 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
         .collect();
     without_entries.sort_unstable();
     // A sign-out changes only the session of the person who asks. The start of a registration gives Fixes nothing yet.
-    // The two tests of a connection save nothing.
+    // The two tests of a connection save nothing. The test of a Project saves its result, and the name that GitHub changed.
     let expected = [
         ("DELETE", "/api/v1/sessions/current"),
         ("POST", "/api/v1/github-registrations"),
         ("POST", "/api/v1/github-tests"),
         ("POST", "/api/v1/model-tests"),
+        ("POST", "/api/v1/projects/{project_id}/tests"),
     ];
     assert_eq!(without_entries, expected);
 }

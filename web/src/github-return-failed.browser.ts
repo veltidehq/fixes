@@ -37,6 +37,9 @@ const returned = appOf({ code: CODE, state: STATE });
 const newReason: Answer = (route) =>
 	route.fulfill({ json: { connection: null, reason: 'new_reason', status: null } });
 
+const withoutStatus: Answer = (route) =>
+	route.fulfill({ json: { connection: null, reason: 'github_failed' } });
+
 /** The failures of GitHub before it gave the App, so the same code can still be good. */
 const repeatable: { reason: AppReason; status: number | null }[] = [
 	{ reason: 'no_answer_in_time', status: null },
@@ -111,6 +114,7 @@ for (const { reason, status } of [
 		await page.goto(returnPath());
 		await expect(alert(page)).toHaveText(`${inWords(reason, status)} ${DELETE_APP}`);
 		await expectSeen(alert(page));
+		await expect(alert(page)).not.toHaveCSS('position', 'fixed');
 		await expect(tryAgain(page)).toHaveCount(0);
 		await expectNoCode(page);
 		await startAgain(page).click();
@@ -171,6 +175,7 @@ test('a registration that Fixes does not know shows its alert, when Fixes still 
 	await page.goto(returnPath());
 	await expect(page).toHaveURL(PATH);
 	await expectSeen(appLink(page));
+	await expect(title(page)).toBeFocused();
 	await expectNoCode(page);
 });
 
@@ -185,6 +190,7 @@ for (const { name, code, words } of [
 		await page.goto(returnPath(code));
 		await expect(alert(page)).toHaveText(words);
 		await expectSeen(alert(page));
+		await expect(alert(page)).not.toHaveCSS('position', 'fixed');
 		await expect(tryAgain(page)).toHaveCount(0);
 		await expectNoCode(page);
 		expect(await page.content()).not.toContain(code);
@@ -200,7 +206,9 @@ for (const { name, answer } of [
 	{ name: 'no connection to Fixes', answer: answers.networkError },
 	{ name: 'a page of a proxy', answer: answers.proxyPage },
 	{ name: 'an answer of another program', answer: answers.otherProgram },
-	{ name: 'a reason that the page does not know', answer: newReason }
+	{ name: 'a reason that the page does not know', answer: newReason },
+	{ name: 'a reason without a status', answer: withoutStatus },
+	{ name: 'an install without its sign-in settings', answer: answers.notSetUp }
 ]) {
 	test(`${name} at the return shows an alert, and Try again connects the App`, async ({
 		page,

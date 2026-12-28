@@ -4,7 +4,8 @@ import { type Answer, answers, expect, people, signInSettings, test } from './bu
 import type { PeoplePage } from './lib/api/client';
 import { ADMIN_SUMMARY } from './github-panel';
 
-const NOT_FOUND = 'This page does not exist.';
+const NOT_FOUND =
+	'This page does not exist, or you have no access to its Project. Ask a Maintainer.';
 const LAST_ADMIN = 'Fixes needs one Admin who can sign in. Make another person Admin first.';
 const NOT_CONFIRMED = 'Fixes did not confirm this change. Try again.';
 const NO_PEOPLE = 'Fixes did not get the people.';

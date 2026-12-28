@@ -6,6 +6,7 @@ use super::contract::openapi;
 use super::*;
 // NOTE: by its name, because a module of these tests has the same one.
 use crate::github;
+use crate::projects;
 
 const SCHEMAS: &str = "#/components/schemas/";
 
@@ -114,6 +115,7 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
     let mut examples = access::answer_examples();
     examples.extend(agent::answer_examples());
     examples.extend(github::answer_examples());
+    examples.extend(projects::answer_examples());
     let mut seen = BTreeMap::new();
     for (name, example) in &examples {
         compare(&contract, &schema_of(name), example, name, &mut seen).unwrap();
@@ -132,7 +134,13 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
     }
 
     // The page has words for each reason of the contract, and the server gives no other one.
-    for schema in ["ModelTest", "GithubAppResult", "GithubTest"] {
+    for schema in [
+        "ModelTest",
+        "GithubAppResult",
+        "GithubTest",
+        "ProjectConnection",
+        "ProjectResult",
+    ] {
         let reasons: Vec<_> = examples
             .iter()
             .filter(|(name, _)| *name == schema)
@@ -164,7 +172,7 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
             answers += 1;
         }
     }
-    assert_eq!((answers, files), (12, 2));
+    assert_eq!((answers, files), (17, 2));
 }
 
 #[test]
@@ -197,11 +205,12 @@ fn an_answer_with_another_field_or_type_fails_the_same_check() {
         let party = json!({"id": "1", "name": "Ada", "email": null});
         json!({
             "id": "1", "created_at": "2020-03-10T12:00:00.000000Z", "action": "model_changed",
-            "person": party, "subject": subject,
+            "person": party, "run": null, "subject": subject, "project": null,
         })
     };
     assert_eq!(problem("AuditEntry", &entry(Value::Null)), None);
-    for subject in [json!("x"), json!({"id": "1"})] {
+    let unknown_kind = json!({"kind": "planet", "id": "1", "name": "x", "email": null});
+    for subject in [json!("x"), json!({"id": "1"}), unknown_kind] {
         assert!(problem("AuditEntry", &entry(subject)).is_some());
     }
     let unknown = json!({"reason": "bad_weather", "status": null});
@@ -248,11 +257,24 @@ async fn each_refusal_has_the_fields_of_the_error_schema() {
         github::Error::NotConnected,
         github::Error::Database("a cause for the log".to_owned()),
     ];
+    let of_projects = [
+        projects::Error::InvalidRequest,
+        projects::Error::Forbidden,
+        projects::Error::NotFound,
+        projects::Error::RepositoryTaken,
+        projects::Error::Github(github::Error::NotConnected),
+        projects::Error::Database("a cause for the log".to_owned()),
+    ];
     let of_httpapi = of_httpapi.map(Error::into_response).into_iter();
     let of_access = of_access.map(access::Error::into_response).into_iter();
     let of_agent = of_agent.map(agent::Error::into_response).into_iter();
     let of_github = of_github.map(github::Error::into_response).into_iter();
-    let answers = of_httpapi.chain(of_access).chain(of_agent).chain(of_github);
+    let of_projects = of_projects.map(projects::Error::into_response).into_iter();
+    let answers = of_httpapi
+        .chain(of_access)
+        .chain(of_agent)
+        .chain(of_github)
+        .chain(of_projects);
     for answer in answers {
         let (_, body) = read(answer).await;
         let body = serde_json::from_str(&body).unwrap();

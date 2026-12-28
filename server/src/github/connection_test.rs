@@ -10,7 +10,7 @@ use super::calls::{Api, Installation, PAGE_SIZE};
 use super::failure::{Reason, Stopped};
 use super::manifest::has_each_right;
 use super::settings::UsableApp;
-use super::token::{self, Signature, Task};
+use super::token::{self, Signature, Task, Wanted};
 
 /// The page waits 40 s, and the check of the session and the read of the key can need 4 s before this.
 pub const TEST_LIMIT: Duration = Duration::from_secs(30);
@@ -60,13 +60,14 @@ async fn test(api: &Api, signature: &Signature) -> Result<GithubTest, Stopped> {
         first = first.or(found.map(|repository| (installation.id, repository)));
     }
     if let Some((installation, repository)) = first {
-        token::for_repository(api, signature, installation, repository, Task::ReadCode).await?;
+        let wanted = Wanted::Id(repository);
+        token::for_repository(api, signature, installation, wanted, Task::ReadCode).await?;
     }
     Ok(test)
 }
 
 /// Each page, with the HTTP status of its answer. The limit of the whole test also ends this loop.
-async fn installations(
+pub async fn installations(
     api: &Api,
     signature: &Signature,
 ) -> Result<Vec<(Installation, u16)>, Stopped> {

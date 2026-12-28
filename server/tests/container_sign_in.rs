@@ -9,6 +9,7 @@ mod install_with_sign_in;
 mod metrics_port;
 mod model_settings;
 mod people_access;
+mod projects;
 mod provider_change;
 mod refused_sign_ins;
 mod running_fixes;

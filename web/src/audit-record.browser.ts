@@ -21,11 +21,12 @@ import {
 	show,
 	to
 } from './audit-record-panel';
-import { auditEntries, manyEntries, parties } from './built-audit-record';
+import { asSubject, auditEntries, manyEntries, parties } from './built-audit-record';
 import { type Answer, answers, expect, held, people, test } from './built-interface';
 import type { AuditEntry } from './lib/api/client';
 
-const NOT_FOUND = 'This page does not exist.';
+const NOT_FOUND =
+	'This page does not exist, or you have no access to its Project. Ask a Maintainer.';
 const NO_ENTRIES = 'There are no entries yet.';
 const NO_MATCH = 'No entry matches this filter.';
 const NO_ANSWER = 'Fixes did not get the entries.';
@@ -66,7 +67,9 @@ test('the Admin opens the audit record: the filter, and each entry with who did 
 		created_at: '2026-12-21T07:00:00.000000Z',
 		action: 'role_given',
 		person: hedy,
-		subject: ada
+		run: null,
+		subject: asSubject(ada),
+		project: null
 	};
 	server.audit.entries = [...Object.values(auditEntries), byHedy];
 	await page.goto('/settings');
@@ -118,7 +121,7 @@ test('the Admin opens the audit record: the filter, and each entry with who did 
 	const values = await options.evaluateAll((all) => all.map((one) => one.getAttribute('value')));
 	expect(values).toEqual(['', ada.id, grace.id, hedy.id]);
 	const actions = panel(page).getByRole('group', { name: 'Action' }).getByRole('checkbox');
-	await expect(actions).toHaveCount(8);
+	await expect(actions).toHaveCount(10);
 	for (const name of [FIRST_ADMIN, GIVEN, TAKEN, 'Model settings changed', 'Model key saved']) {
 		await expect(action(page, name)).not.toBeChecked();
 	}

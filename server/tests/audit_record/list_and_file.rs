@@ -10,7 +10,7 @@ use crate::people_access::{end, signed_in};
 use crate::running_fixes::Browser;
 use crate::{ADA, Install, TestResult, install};
 
-const HEADER: [&str; 9] = [
+const HEADER: [&str; 13] = [
     "id",
     "created_at",
     "action",
@@ -20,6 +20,10 @@ const HEADER: [&str; 9] = [
     "subject_id",
     "subject_name",
     "subject_email",
+    "run_id",
+    "subject_kind",
+    "project_id",
+    "project_name",
 ];
 const ACTIONS: [&str; 3] = ["role_given", "role_taken", "first_admin_named"];
 /// `FROM` is in the filter, and `UNTIL` is not.
@@ -62,6 +66,13 @@ impl Party {
 
     fn json(&self) -> Value {
         json!({"id": self.id, "name": self.name, "email": self.email})
+    }
+
+    /// The same person as the object of an entry.
+    fn as_subject(&self) -> Value {
+        let mut subject = self.json();
+        subject["kind"] = json!("person");
+        subject
     }
 }
 
@@ -132,8 +143,8 @@ fn earlier_entries(actors: &[Party; 3]) -> Vec<Row> {
 async fn add(install: &Install, row: &Row) -> TestResult {
     let added = sqlx::query(
         "INSERT INTO access.audit_entries (id, created_at, action, person_id, person_name,
-             person_email, subject_id, subject_name, subject_email)
-         VALUES ($1::uuid, $2::timestamptz, $3, $4::uuid, $5, $6, $7::uuid, $8, $9)",
+             person_email, subject_kind, subject_id, subject_name, subject_email)
+         VALUES ($1::uuid, $2::timestamptz, $3, $4::uuid, $5, $6, 'person', $7::uuid, $8, $9)",
     )
     .bind(&row.id)
     .bind(&row.at)
@@ -178,7 +189,8 @@ async fn pages(browser: &mut Browser, filter: &[(&str, &str)]) -> TestResult<Vec
         let mut fields: Vec<_> = page.as_object().into_iter().flatten().collect();
         fields.sort_unstable_by_key(|(name, _)| name.as_str());
         let names: Vec<_> = fields.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["audit_entries", "next_cursor", "people"], "{page}");
+        let expected = ["audit_entries", "next_cursor", "people", "projects"];
+        assert_eq!(names, expected, "{page}");
         cursor = page["next_cursor"].as_str().map(str::to_owned);
         assert_eq!(cursor.is_none(), page["next_cursor"].is_null(), "{page}");
         pages.push(page);
@@ -216,6 +228,10 @@ fn file_of(rows: &[&Row], times: &[String]) -> String {
             &of.id,
             of.name,
             of.email.unwrap_or(""),
+            "",
+            "person",
+            "",
+            "",
         ];
         file += &(cells.map(cell).join(",") + "\r\n");
     }
@@ -396,7 +412,7 @@ async fn container_the_file_has_exactly_the_entries_that_match() -> TestResult {
             let time = entry["created_at"].as_str().ok_or("no created_at")?;
             let same = json!({
                 "id": row.id, "created_at": time, "action": row.action,
-                "person": row.by.json(), "subject": row.of.json(),
+                "person": row.by.json(), "run": null, "subject": row.of.as_subject(), "project": null,
             });
             assert_eq!(**entry, same, "{filter:?}");
             times.push(time.to_owned());

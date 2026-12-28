@@ -10,7 +10,7 @@ use super::*;
 async fn one_request_ends_after_10_s() {
     let key = private_key();
     let github = GitHub::start(|_| Reply::Silence).await;
-    for address in [&github.address, &half_an_answer(false).await] {
+    for address in [&github.address, &half_an_answer(false).await.0] {
         let begin = Instant::now();
         let test = test_at(address, &key).await;
         assert_eq!(test, failed(Reason::NoAnswerInTime, None));
@@ -19,6 +19,20 @@ async fn one_request_ends_after_10_s() {
         assert!(waited < Duration::from_secs(11), "{waited:?}");
     }
     assert_eq!(github.received().len(), 1);
+}
+
+/// The page of the return waits 20 s, so the exchange has the same limit as each other request.
+#[tokio::test(start_paused = true)]
+async fn an_exchange_of_a_code_ends_after_10_s() {
+    let github = GitHub::start(|_| Reply::Silence).await;
+    let api = Api::at(&github.address).unwrap();
+    let code = Code::read("a-code".to_owned()).unwrap();
+    let begin = Instant::now();
+    let stopped = api.exchange(&code).await.err().unwrap();
+    assert_eq!(stopped, Stopped::by(Reason::NoAnswerInTime, None));
+    let waited = begin.elapsed();
+    assert!(waited >= Duration::from_secs(10), "{waited:?}");
+    assert!(waited < Duration::from_secs(11), "{waited:?}");
 }
 
 /// Each answer is in time, and there is always one more page.

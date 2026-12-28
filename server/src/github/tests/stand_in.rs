@@ -92,21 +92,27 @@ async fn send(mut reply: Reply) -> Response {
     }
 }
 
-/// The address of a server that sends only a part of its answer. Then it closes the connection, or it is silent.
-pub async fn half_an_answer(closes: bool) -> String {
+/// A server that sends only a part of each answer. Then it closes the connection, or it is silent.
+/// Gives its address and its connections.
+pub async fn half_an_answer(closes: bool) -> (String, Arc<AtomicU32>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::<AtomicU32>::default();
+    let counted = connections.clone();
     tokio::spawn(async move {
-        let (mut client, _) = listener.accept().await.unwrap();
-        // The whole request fits: a rest of it would reset the connection before the client has the part.
-        let _ = client.read(&mut [0; 8192]).await.unwrap();
-        let part = b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"id\": 4101";
-        client.write_all(part).await.unwrap();
-        if !closes {
-            pending::<()>().await;
+        loop {
+            let (mut client, _) = listener.accept().await.unwrap();
+            counted.fetch_add(1, Ordering::SeqCst);
+            // The whole request fits: a rest of it would reset the connection before the client has the part.
+            let _ = client.read(&mut [0; 8192]).await.unwrap();
+            let part = b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"id\": 4101";
+            client.write_all(part).await.unwrap();
+            if !closes {
+                pending::<()>().await;
+            }
         }
     });
-    address
+    (address, connections)
 }
 
 /// A server that reads each request and closes the connection without an answer. Gives its address and its connections.

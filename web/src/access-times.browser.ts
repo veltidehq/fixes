@@ -1,6 +1,7 @@
 // Browser tests: the time of the data in the band while the server is away.
 import type { Page } from '@playwright/test';
 import { answers, expect, held, people, signInSettings, test } from './built-interface';
+import { billing } from './built-projects';
 import { appLink, connectedByMarta } from './github-panel';
 import { NOT_SAVED, SAVED, address, alert, news, save, savedByMarta } from './model-panel';
 
@@ -120,6 +121,63 @@ test('with the server away, the band gives the time when the GitHub settings wer
 	await page.clock.fastForward(30_000);
 	await expectTime(page, '09:12');
 	await openProblems(page);
+	await expectTime(page, '09:13');
+});
+
+test('with the server away, the band gives the time when the Projects were loaded', async ({
+	page,
+	server
+}) => {
+	server.projects.all = [billing];
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/projects'));
+	await expect(page.getByRole('link', { name: /^Billing/ })).toBeVisible();
+	// Two more answers of the server, the last one at 09:13: the list is still from 09:12.
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:12');
+	await openProblems(page);
+	await expectTime(page, '09:13');
+});
+
+test('with the server away, the band gives the time when the first steps were loaded', async ({
+	page,
+	server
+}) => {
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/'));
+	await expect(panel(page).getByRole('listitem')).toHaveCount(3);
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:12');
+	await openProblems(page);
+	await expectTime(page, '09:13');
+});
+
+test('an add that ends after the person left the Projects gives no time to another page', async ({
+	page,
+	server
+}) => {
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/projects/new'));
+	const late = held(server.projects.sendAdd);
+	server.projects.addAnswer = late.answer;
+	await page.getByLabel('Name', { exact: true }).fill('Billing');
+	await page.getByLabel('Repository', { exact: true }).fill('acme/billing');
+	await page.getByRole('button', { name: 'Add Project' }).click();
+	await expect.poll(() => server.projects.asked.some(({ method }) => method === 'POST')).toBe(true);
+	await afterReadyz(page, () => openProblems(page));
+	const answered = page.waitForResponse('**/api/v1/projects');
+	late.release();
+	await (await answered).finished();
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
 	await expectTime(page, '09:13');
 });
 

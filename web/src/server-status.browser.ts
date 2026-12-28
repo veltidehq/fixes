@@ -37,14 +37,15 @@ for (const { name, answer, sentence } of failures) {
 
 	test(`${name} at the first request shows no time`, async ({ page, server }) => {
 		server.answer = answer;
-		await page.goto('/');
+		// Home loads data of its own, which has a time.
+		await page.goto('/problems');
 		await expect(band(page)).toHaveText(sentence);
 	});
 }
 
 test('no answer in 5 s shows the band', async ({ page, server }) => {
 	server.answer = answers.silence;
-	await page.goto('/');
+	await page.goto('/problems');
 	await expect.poll(() => server.asked).toBe(1);
 	const start = Date.now();
 	await expect(band(page)).toHaveText("Fixes can't be reached.", { timeout: 15_000 });

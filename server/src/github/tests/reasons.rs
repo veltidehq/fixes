@@ -69,6 +69,7 @@ async fn an_answer_that_fixes_cannot_read_is_named() {
         ("a page", format!("<html>{TEXT}</html>")),
         ("half an object", "{\"id\": 4101".to_owned()),
         ("a list", "[]".to_owned()),
+        ("a text", json!(TEXT).to_string()),
         ("no body", String::new()),
         ("no rights", json!({"id": 1, "name": "x"}).to_string()),
     ] {
@@ -154,10 +155,11 @@ async fn a_failure_before_a_whole_answer_has_no_status() {
     let closed = TcpSocket::new_v4().unwrap();
     closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
     let closed_address = format!("http://{}", closed.local_addr().unwrap());
+    let (cut_address, cut_connections) = half_an_answer(true).await;
     let without_tls = GitHub::start(|_| Reply::Json(200, json!({}))).await;
     for (address, reason) in [
         (closed_address, Reason::NoConnection),
-        (half_an_answer(true).await, Reason::NoConnection),
+        (cut_address, Reason::NoConnection),
         ("https://github.invalid".to_owned(), Reason::NoConnection),
         (
             without_tls.address.replace("http:", "https:"),
@@ -174,6 +176,8 @@ async fn a_failure_before_a_whole_answer_has_no_status() {
         without_tls.received().is_empty(),
         "a signature went out without TLS"
     );
+    let connections = cut_connections.load(Ordering::SeqCst);
+    assert_eq!(connections, 1, "a repeat after a cut answer");
 }
 
 /// A second exchange of a code would lose the private key.

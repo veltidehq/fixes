@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 
-use super::{NO_RIGHT, applied, attempt, own_migrations, refusal, rows_of_each_table};
+use super::{NO_RIGHT, applied, attempt, is_kept, own_migrations, refusal, rows_of_each_table};
 use crate::github_connection::github::GitHub;
 use crate::github_connection::{connect, connection, returned, send_return};
 use crate::metrics_port::{scrape, with_metrics};
@@ -13,11 +13,11 @@ use crate::model_settings::endpoint::{Behaviour, Endpoint};
 use crate::model_settings::{KEY, MODEL, outcome, passed, save, test};
 use crate::people_access::{GRACE, change_role, end, signed_in};
 use crate::running_fixes::{Database, Fixes};
-use crate::{ADA, ME, TestResult, install};
+use crate::{ADA, ME, TestResult, install, projects};
 
 /// Rows of an install of the version before this one, for each table that it had.
 /// NOTE: a story with a new migration moves this to the tables of the version before it.
-const OLD_ROWS: [&str; 5] = [
+const OLD_ROWS: [&str; 8] = [
     "INSERT INTO access.people (id, issuer, subject, name, email, is_admin)
      VALUES ('018f0000-0000-7000-8000-000000000001', 'https://accounts.example', 'subject-of-ada',
          'Ada Lovelace', 'ada@example.com', true)",
@@ -28,22 +28,19 @@ const OLD_ROWS: [&str; 5] = [
          (id, action, person_id, person_name, subject_id, subject_name, subject_email)
      VALUES (gen_random_uuid(), 'role_given', gen_random_uuid(), 'Ada Lovelace',
          gen_random_uuid(), 'Grace Hopper', 'grace@example.com')",
+    // A change of the install, which has no object.
+    "INSERT INTO access.audit_entries (id, action, person_id, person_name, person_email)
+     VALUES (gen_random_uuid(), 'model_changed', gen_random_uuid(), 'Ada Lovelace', 'ada@example.com')",
     "INSERT INTO secrets.credentials (name, address, encrypted_value, saved_by_id, saved_by_name)
      VALUES ('model_key', 'https://models.example/v1', 'not-a-real-value', gen_random_uuid(),
          'Ada Lovelace')",
     "INSERT INTO agent.model_settings (address, model) VALUES ('https://models.example/v1', 'm')",
+    "INSERT INTO github.registrations (id, state, address, organisation, person_id)
+     VALUES (gen_random_uuid(), 'a-state', 'https://github.com', 'acme', gen_random_uuid())",
+    "INSERT INTO github.app (app_id, address, name, url, owner, connected_by_id, connected_by_name)
+     VALUES (4101, 'https://github.com', 'Fixes acme', 'https://github.com/apps/fixes-acme', 'acme',
+         gen_random_uuid(), 'Ada Lovelace')",
 ];
-
-/// A row after an upgrade has each value of the row from before it. A new column is permitted.
-fn is_kept(old: &Value, rows: &[Value]) -> bool {
-    let old = old.as_object();
-    rows.iter().any(|new| {
-        old.is_some_and(|old| {
-            old.iter()
-                .all(|(column, value)| new.get(column) == Some(value))
-        })
-    })
-}
 
 /// Makes an install of the version before this one with `OLD_ROWS`. Gives its rows too.
 async fn old_install(test: &str) -> TestResult<(Database, BTreeMap<String, Vec<Value>>)> {
@@ -67,6 +64,22 @@ async fn old_install(test: &str) -> TestResult<(Database, BTreeMap<String, Vec<V
     Ok((made, before))
 }
 
+/// The new column of the old entries says what their object is, without an UPDATE of a row.
+async fn assert_kinds(fixes: &Fixes) -> TestResult {
+    let kinds = "SELECT action, subject_kind FROM access.audit_entries ORDER BY action";
+    let kinds: Vec<(String, Option<String>)> =
+        sqlx::query_as(kinds).fetch_all(&fixes.database).await?;
+    let kinds: Vec<_> = kinds
+        .iter()
+        .map(|(action, kind)| (&**action, kind.as_deref()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [("model_changed", None), ("role_given", Some("person"))]
+    );
+    Ok(())
+}
+
 async fn assert_keeps(fixes: &Fixes, before: &BTreeMap<String, Vec<Value>>) -> TestResult {
     let after = rows_of_each_table(&fixes.database).await?;
     for (table, rows) in before {
@@ -76,6 +89,7 @@ async fn assert_keeps(fixes: &Fixes, before: &BTreeMap<String, Vec<Value>>) -> T
             assert!(is_kept(row, kept), "{table}: {row} is not in {kept:?}");
         }
     }
+    assert_kinds(fixes).await?;
     let versions = applied(&fixes.database).await?;
     assert_eq!(versions, own_migrations());
     Ok(())
@@ -118,10 +132,12 @@ async fn container_an_upgrade_keeps_the_people_the_credentials_and_the_protected
     assert_eq!(saved.status, 200, "{saved:?}");
     let github = GitHub::start().await?;
     let connected = connect(&mut ada, &github).await?;
+    github.install("acme", false, &["acme/billing".to_owned()]);
+    let project = projects::added(&mut ada, "Billing", "acme/billing").await?;
     // This one waits for GitHub during the upgrade.
     let waiting = returned(&mut ada, &github).await?;
     let before = rows_of_each_table(&install.fixes.database).await?;
-    assert!(before.len() >= 7, "{:?}", before.keys());
+    assert!(before.len() >= 8, "{:?}", before.keys());
     for (table, rows) in &before {
         // NOTE: a story with a new table gives it a row above, so that an upgrade is proven for it.
         assert!(!rows.is_empty(), "{table} has no row in this test");
@@ -143,6 +159,8 @@ async fn container_an_upgrade_keeps_the_people_the_credentials_and_the_protected
 
     // The key of the App opens too, and the registration still takes its return.
     assert_eq!(connection(&mut ada).await?, connected);
+    let read = ada.get(&projects::path(&project)).await?;
+    assert_eq!(read.json()?, project);
     let later = send_return(&mut ada, &waiting).await?;
     assert_eq!(later.json()?["reason"], Value::Null, "{later:?}");
 

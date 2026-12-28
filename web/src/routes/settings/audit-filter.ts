@@ -5,6 +5,8 @@ import type { AuditAction, AuditQuestion } from '#lib/api/client.js';
 export interface AuditFilter {
 	/** The ID of the person who did it. */
 	person: string;
+	/** The ID of the Project. */
+	project: string;
 	actions: AuditAction[];
 	/** Days of the date fields, for example "2026-12-24". Both days are in the filter. */
 	from: string;
@@ -15,6 +17,7 @@ export interface AuditFilter {
 export function filterOf(address: Pick<URLSearchParams, 'get' | 'getAll'>): AuditFilter {
 	return {
 		person: address.get('person') ?? '',
+		project: address.get('project') ?? '',
 		actions: address.getAll('action') as AuditAction[],
 		from: address.get('from') ?? '',
 		to: address.get('to') ?? ''
@@ -22,9 +25,10 @@ export function filterOf(address: Pick<URLSearchParams, 'get' | 'getAll'>): Audi
 }
 
 /** The part of the address after `?`. The same filter always gives the same text. */
-export function queryOf({ person, actions, from, to }: AuditFilter): string {
+export function queryOf({ person, project, actions, from, to }: AuditFilter): string {
 	const fields = [
 		['person', person],
+		['project', project],
 		...actions.toSorted().map((action) => ['action', action]),
 		['from', from],
 		['to', to]
@@ -33,9 +37,10 @@ export function queryOf({ person, actions, from, to }: AuditFilter): string {
 }
 
 /** What the server gets: moments in place of days. */
-export function questionOf({ person, actions, from, to }: AuditFilter): AuditQuestion {
+export function questionOf({ person, project, actions, from, to }: AuditFilter): AuditQuestion {
 	return {
 		...(person && { person_id: person }),
+		...(project && { project_id: project }),
 		...(actions.length > 0 && { action: actions }),
 		...(from && { from: midnight(from, 0) }),
 		...(to && { until: midnight(to, 24) })

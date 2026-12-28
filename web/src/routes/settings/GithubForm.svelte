@@ -8,10 +8,10 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { githubFormAddress, startGithubRegistration } from '#lib/api/github.js';
+	import { FIELD } from '#lib/panel/field.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import { text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
-	import { FIELD } from './field.js';
 
 	/** When Fixes connected the App that a new one replaces. */
 	let { replaced = '' }: { replaced?: string } = $props();

@@ -12,7 +12,7 @@ use std::fmt;
 use jiff::Timestamp;
 use sqlx::{FromRow, Postgres, Transaction};
 
-use crate::access::audit::{self, Action, Actor};
+use crate::access::audit::{self, Action, Actor, Subject};
 pub use address::{has_only_a_path, is_protected};
 use encryption::EncryptionKey;
 
@@ -121,7 +121,7 @@ impl Secrets {
         .bind(&actor.name)
         .execute(&mut **transaction)
         .await?;
-        audit::record(transaction, credential.saved(), actor.id, None).await?;
+        audit::record(transaction, credential.saved(), actor.id, Subject::Install).await?;
         Ok(())
     }
 

@@ -2,12 +2,12 @@
 
 use std::time::Duration;
 
-use jiff::Timestamp;
 use jiff_sqlx::ToSqlx;
 use serde::Serialize;
-use sqlx::{FromRow, PgPool, Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use super::entry::{AuditEntry, AuditProject, Party, Row};
 use super::filter::{Cursor, Filter};
 use super::limits::{LOCK_LIMIT, in_time, within};
 use crate::access::Error;
@@ -21,68 +21,15 @@ const FILE_LIMIT: Duration = Duration::from_secs(10);
 const FILE_QUESTION_LIMIT: Duration = Duration::from_secs(9);
 const _: () = assert!(FILE_QUESTION_LIMIT.as_millis() < FILE_LIMIT.as_millis());
 
-/// A person as an entry keeps it.
-#[derive(Debug, Serialize)]
-pub struct Party {
-    pub id: Uuid,
-    pub name: String,
-    pub email: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct AuditEntry {
-    pub id: Uuid,
-    /// In UTC, the same text in the list and in the file.
-    pub created_at: String,
-    pub action: String,
-    pub person: Party,
-    /// `None` for a change that is not about a person.
-    pub subject: Option<Party>,
-}
-
 #[derive(Serialize)]
 pub struct AuditPage {
     audit_entries: Vec<AuditEntry>,
     people: Vec<Party>,
+    projects: Vec<AuditProject>,
     next_cursor: Option<String>,
 }
 
-#[derive(FromRow)]
-struct Row {
-    id: Uuid,
-    created_at: jiff_sqlx::Timestamp,
-    action: String,
-    person_id: Uuid,
-    person_name: String,
-    person_email: Option<String>,
-    subject_id: Option<Uuid>,
-    subject_name: Option<String>,
-    subject_email: Option<String>,
-}
-
-impl From<Row> for AuditEntry {
-    fn from(row: Row) -> Self {
-        // The database refuses half a person.
-        let subject = row.subject_id.zip(row.subject_name);
-        Self {
-            id: row.id,
-            created_at: format!("{:.6}", Timestamp::from(row.created_at)),
-            action: row.action,
-            person: Party {
-                id: row.person_id,
-                name: row.person_name,
-                email: row.person_email,
-            },
-            subject: subject.map(|(id, name)| Party {
-                id,
-                name,
-                email: row.subject_email,
-            }),
-        }
-    }
-}
-
-/// The page after the cursor, and each person who has an entry.
+/// The page after the cursor, and each person and each Project that has an entry.
 pub async fn list(
     pool: &PgPool,
     filter: &Filter,
@@ -92,9 +39,10 @@ pub async fn list(
         let mut transaction = begin_reading(pool, LOCK_LIMIT).await?;
         // One row more than the page has, which says whether there is a next page.
         let rows = matching(&mut transaction, filter, after, PAGE_SIZE + 1).await?;
-        Ok::<_, sqlx::Error>((rows, people(&mut transaction).await?))
+        let people = people(&mut transaction).await?;
+        Ok::<_, sqlx::Error>((rows, people, projects(&mut transaction).await?))
     };
-    let (mut rows, people) = in_time(question).await??;
+    let (mut rows, people, projects) = in_time(question).await??;
     let has_next = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
     let next_cursor = rows.last().filter(|_| has_next).map(|row| {
@@ -104,6 +52,7 @@ pub async fn list(
     Ok(AuditPage {
         audit_entries: rows.into_iter().map(AuditEntry::from).collect(),
         people,
+        projects,
         next_cursor,
     })
 }
@@ -143,15 +92,16 @@ async fn matching(
     limit: usize,
 ) -> Result<Vec<Row>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, created_at, action, person_id, person_name, person_email,
-                subject_id, subject_name, subject_email
+        "SELECT id, created_at, action, person_id, person_name, person_email, run_id,
+                subject_kind, subject_id, subject_name, subject_email, project_id, project_name
          FROM access.audit_entries
          WHERE ($1::uuid IS NULL OR person_id = $1)
            AND ($2::text[] IS NULL OR action = ANY ($2))
            AND ($3::timestamptz IS NULL OR created_at >= $3)
            AND ($4::timestamptz IS NULL OR created_at < $4)
            AND ($5::timestamptz IS NULL OR (created_at, id) < ($5, $6::uuid))
-         ORDER BY created_at DESC, id DESC LIMIT $7",
+           AND ($7::uuid IS NULL OR project_id = $7)
+         ORDER BY created_at DESC, id DESC LIMIT $8",
     )
     .bind(filter.person)
     .bind(filter.actions.as_deref())
@@ -159,6 +109,7 @@ async fn matching(
     .bind(filter.until.map(ToSqlx::to_sqlx))
     .bind(after.map(|cursor| cursor.created_at.to_sqlx()))
     .bind(after.map(|cursor| cursor.id))
+    .bind(filter.project)
     .bind(i64::try_from(limit).unwrap_or(i64::MAX))
     .fetch_all(&mut **transaction)
     .await
@@ -171,7 +122,8 @@ async fn people(transaction: &mut Transaction<'_, Postgres>) -> Result<Vec<Party
     let people: Vec<(Uuid, String, Option<String>)> = sqlx::query_as(
         "SELECT person_id, person_name, person_email FROM (
              SELECT DISTINCT ON (person_id) person_id, person_name, person_email
-             FROM access.audit_entries ORDER BY person_id, created_at DESC, id DESC
+             FROM access.audit_entries WHERE person_id IS NOT NULL
+             ORDER BY person_id, created_at DESC, id DESC
          ) AS newest ORDER BY lower(person_name), person_name, person_id",
     )
     .fetch_all(&mut **transaction)
@@ -180,63 +132,54 @@ async fn people(transaction: &mut Transaction<'_, Postgres>) -> Result<Vec<Party
     Ok(people.into_iter().map(party).collect())
 }
 
+/// Each Project that has an entry, one time, with the name of the newest entry.
+// ponytail: this reads the whole table too, with the same limit and the same way out as `people`.
+async fn projects(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<Vec<AuditProject>, sqlx::Error> {
+    let projects: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT project_id, project_name FROM (
+             SELECT DISTINCT ON (project_id) project_id, project_name
+             FROM access.audit_entries WHERE project_id IS NOT NULL
+             ORDER BY project_id, created_at DESC, id DESC
+         ) AS newest ORDER BY lower(project_name), project_name, project_id",
+    )
+    .fetch_all(&mut **transaction)
+    .await?;
+    let project = |(id, name)| AuditProject { id, name };
+    Ok(projects.into_iter().map(project).collect())
+}
+
 /// One value of each answer for each schema of the contract, for the test that compares the fields.
 #[cfg(test)]
 pub fn answer_examples() -> Vec<(&'static str, serde_json::Value)> {
-    let row = |email: Option<&str>| Row {
-        id: Uuid::now_v7(),
-        created_at: Timestamp::now().to_sqlx(),
-        action: super::Action::RoleGiven.name().to_owned(),
-        person_id: Uuid::now_v7(),
-        person_name: "Ada Lovelace".to_owned(),
-        person_email: email.map(str::to_owned),
-        subject_id: email.map(|_| Uuid::now_v7()),
-        subject_name: email.map(|_| "Grace Hopper".to_owned()),
-        subject_email: None,
+    use super::entry::{row_of_a_person, row_of_a_run};
+
+    let ada = Some("ada@example.com");
+    let entries: Vec<AuditEntry> = [
+        row_of_a_person(ada, Some("person")),
+        row_of_a_person(None, None),
+        row_of_a_person(ada, Some("project")),
+        row_of_a_run(Uuid::now_v7()),
+    ]
+    .map(AuditEntry::from)
+    .into();
+    let people = [ada, None].map(|email| AuditEntry::from(row_of_a_person(email, None)).person);
+    let project = AuditEntry::from(row_of_a_run(Uuid::now_v7())).project;
+    let whole = AuditPage {
+        audit_entries: entries,
+        people: people.into_iter().flatten().collect(),
+        projects: project.into_iter().collect(),
+        next_cursor: Some("a-cursor".to_owned()),
     };
-    let page = |email: Option<&str>, next_cursor: Option<&str>| AuditPage {
-        audit_entries: vec![row(email).into()],
-        people: vec![AuditEntry::from(row(email)).person],
-        next_cursor: next_cursor.map(str::to_owned),
+    let empty = AuditPage {
+        audit_entries: Vec::new(),
+        people: Vec::new(),
+        projects: Vec::new(),
+        next_cursor: None,
     };
-    let pages = [
-        page(None, None),
-        page(Some("ada@example.com"), Some("a-cursor")),
-    ];
-    pages
+    [whole, empty]
         .iter()
         .map(|page| ("AuditPage", serde_json::json!(page)))
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_entry_has_the_person_the_subject_and_a_time_with_6_digits() {
-        let (ada, grace) = (Uuid::now_v7(), Uuid::now_v7());
-        let row = |subject: Option<Uuid>| Row {
-            id: Uuid::nil(),
-            created_at: Timestamp::constant(1_583_841_600, 0).to_sqlx(),
-            action: "role_given".to_owned(),
-            person_id: ada,
-            person_name: "Ada Lovelace".to_owned(),
-            person_email: Some("ada@example.com".to_owned()),
-            subject_id: subject,
-            subject_name: subject.map(|_| "Grace Hopper".to_owned()),
-            subject_email: subject.map(|_| "grace@example.com".to_owned()),
-        };
-        let party = |id, name, email| serde_json::json!({"id": id, "name": name, "email": email});
-        let grace_party = party(grace, "Grace Hopper", "grace@example.com");
-        for (subject, expected) in [(Some(grace), grace_party), (None, serde_json::Value::Null)] {
-            let entry = serde_json::json!(AuditEntry::from(row(subject)));
-            assert_eq!(entry["created_at"], "2020-03-10T12:00:00.000000Z");
-            assert_eq!(
-                entry["person"],
-                party(ada, "Ada Lovelace", "ada@example.com")
-            );
-            assert_eq!(entry["subject"], expected);
-        }
-    }
 }

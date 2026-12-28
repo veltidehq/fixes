@@ -170,7 +170,12 @@ async fn upgrade_with_a_failure(cluster: &Cluster) -> TestResult<BTreeMap<String
     for table in ["access.people", "access.audit_entries"] {
         let kept = before.get(table).ok_or("the test has no old rows")?;
         assert_eq!(kept.as_array().map(Vec::len), Some(1), "{table}");
-        assert_eq!(after.get(table), Some(kept), "{table}");
+        // A later version can add a column, and each old value stays.
+        let old = kept[0].as_object().ok_or("the old row is no object")?;
+        let new = &after.get(table).ok_or("a table is away")?[0];
+        for (column, value) in old {
+            assert_eq!(new.get(column), Some(value), "{table} {column}");
+        }
     }
     owner.close().await?;
     Ok(after)

@@ -3,6 +3,7 @@ import { type Page, type Route, expect, test as base } from '@playwright/test';
 import { AuditRecord } from './built-audit-record';
 import { Github } from './built-github';
 import { Model } from './built-model';
+import { Projects } from './built-projects';
 import type { PeoplePage, Person, SignInSettings } from './lib/api/client';
 
 export { expect };
@@ -44,7 +45,8 @@ export const answers = {
 	addressNotPermitted: refusal(400, 'address_not_permitted', 'This address is not permitted.'),
 	keyNeeded: refusal(400, 'key_needed', 'This address needs its key.'),
 	registrationUnknown: refusal(400, 'registration_unknown', 'Fixes does not know this state.'),
-	notConnected: refusal(400, 'not_connected', 'Fixes has no App that it can use.')
+	notConnected: refusal(400, 'not_connected', 'Fixes has no App that it can use.'),
+	repositoryTaken: refusal(409, 'repository_taken', 'This repository has a Project already.')
 } satisfies Record<string, Answer>;
 
 /** An answer that waits until the test lets it go. */
@@ -121,6 +123,8 @@ export class Server {
 	model = new Model(answers);
 	/** The GitHub connection, its registration and its test, which only an Admin uses. */
 	github = new Github(answers);
+	/** The Projects, which only an Admin uses until people have a role in a Project. */
+	projects = new Projects(answers);
 	/** The address at which the browser finds Fixes. */
 	readonly #origin: string;
 
@@ -188,11 +192,12 @@ export class Server {
 		// Also for an address that does not exist, so that `refused` counts each call without the role.
 		if (!this.person.is_admin) {
 			this.refused += 1;
-			return answers.forbidden(route);
+			return this.projects.isOfOne(route) ? answers.notFound(route) : answers.forbidden(route);
 		}
 		if (this.audit.isAsked(route)) return this.audit.handle(route);
 		if (this.model.isAsked(route)) return this.model.handle(route, this.person.name);
 		if (this.github.isAsked(route)) return this.github.handle(route, this.person.name);
+		if (this.projects.isAsked(route)) return this.projects.handle(route);
 		const reads = ['GET /api/v1/people', 'GET /api/v1/sign-in-settings'];
 		if (!isChange && !reads.includes(operation)) return answers.notFound(route);
 		if (isChange && id) return this.#changeRole(route, id);

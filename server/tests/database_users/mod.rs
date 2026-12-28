@@ -62,6 +62,17 @@ async fn rows_of_each_table(database: &PgPool) -> TestResult<BTreeMap<String, Ve
     Ok(all)
 }
 
+/// A row after an upgrade has each value of the row from before it. A new column is permitted.
+fn is_kept(old: &Value, rows: &[Value]) -> bool {
+    let old = old.as_object();
+    rows.iter().any(|new| {
+        old.is_some_and(|old| {
+            old.iter()
+                .all(|(column, value)| new.get(column) == Some(value))
+        })
+    })
+}
+
 /// The versions of the migrations that the database has, in their order.
 async fn applied(database: &PgPool) -> TestResult<Vec<i64>> {
     let versions = "SELECT version FROM _sqlx_migrations ORDER BY version";

@@ -42,7 +42,8 @@ reason and the proof for each check.
 
 - `server/`: the Rust server. `src/<module>/`, `migrations/`, and `tests/` for tests of the whole program.
 - `web/`: the SvelteKit interface. The server sends the static files of `web/build/`.
-  `src/app.css` has the design tokens, `src/lib/text.ts` all UI text, `src/lib/shell/` the layout and `src/lib/ui/` the shadcn components.
+  `src/app.css` has the design tokens, `src/lib/text.ts` all UI text, `src/lib/shell/` the layout,
+  `src/lib/panel/` the parts of a panel that loads its data, and `src/lib/ui/` the shadcn components.
 - `okteto.yaml` and `deploy/dev/`: the dev loop and the deployment for the end-to-end tests, never for an install.
 - `deploy/`: the Dockerfile and the Compose file. `README.md` says how to start Fixes and lists the settings.
 - `deploy/helm/`: the Helm chart and its `README.md`. `values.schema.json` needs each new value, and `server/tests/chart.rs` checks the result.
@@ -52,6 +53,8 @@ reason and the proof for each check.
   of a migration, so a new schema or table needs no `GRANT`. The schema `public` gets none.
 - `api/openapi.yaml`: the API contract. Change it first, then run `npm run generate` in `web/`.
   A new operation needs `x-access` there and the same row in `RULES` (`server/src/httpapi/roles.rs`). Without the row, it is closed to everybody.
+  Its `project_scope` is `project` when the address has `{project_id}`, and `none` for each other address. Below the role, an operation of a Project
+  gives the same `not_found` as an unknown Project (`ADMIN_OF_THE_PROJECT`), also when the role goes away during a wait.
   If it is not a GET, it also needs `x-audit`: the values of `AuditAction` that it writes, or `none` with a reason in the test in `httpapi/tests/contract.rs`.
   Then add its calls to `container_each_action_of_the_contract_writes_its_entry` (`server/tests/audit_record/mod.rs`), which fails without them.
 - Planned: `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
@@ -64,7 +67,8 @@ reason and the proof for each check.
   dependency diagram of the architecture. Change the architecture first, with Daniel's agreement.
 - A module that changes a role, a setting or a credential, or does a Run, a Runtime action, an approval or a Fix PR,
   calls `access::audit::record` in the transaction of that change. A new action goes in `Action` and in `AuditAction`.
-  A test names each module without a call (`server/src/access/audit/tests.rs`).
+  A test names each module without a call (`server/src/access/audit/tests.rs`). The entry names what the change is about (`Subject`): the install,
+  a person, or a Project, to which the entry then belongs.
 - A result that must go the other way is a River job, not a call.
 - `main.rs` does all the wiring. No global state. `anyhow` only in `main.rs`; each module has one
   error enum.

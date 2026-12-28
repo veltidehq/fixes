@@ -78,6 +78,8 @@ async fn container_an_admin_sets_fixes_up_in_a_real_browser() -> TestResult {
         "role_given",
         "model_key_saved",
         "model_changed",
+        "project_added",
+        "project_limits_changed",
         "role_taken",
     ];
     assert_eq!(actions, expected);

@@ -183,7 +183,7 @@ async fn check_migrations(connection: &mut PgConnection) -> Result<()> {
 mod tests {
     /// Each migration and the SHA-384 of its file. A new migration adds a row.
     /// NOTE: never change a row. An install that has the migration refuses the changed file and does not start.
-    const RELEASED: [(i64, &str); 5] = [
+    const RELEASED: [(i64, &str); 6] = [
         (
             1,
             "2f421abdf884dbbca9640c154957dc581184f4383d3bc062ffcdee4de0cc4d49ea1efe443c7ee616f1fa56b5e1468805",
@@ -203,6 +203,10 @@ mod tests {
         (
             5,
             "2c8d549cd0fce1d55c68feb3cf7f83ff65509c7b087b1532f217f75684b28f6ef998eed351093c0602427d50bea3c345",
+        ),
+        (
+            6,
+            "3c44132901358d918c06c7e973926ec0a04f95f494aaaf3b9ba655d9adfde7d4fd1c82e3e398bdad588519c7378491e1",
         ),
     ];
 

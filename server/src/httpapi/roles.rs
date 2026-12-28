@@ -36,9 +36,14 @@ const ADMIN: LowestRole = LowestRole::Admin {
     below: Error::Forbidden,
 };
 
+/// For an operation of one Project. Its refusal is the answer for a Project that does not exist.
+const ADMIN_OF_THE_PROJECT: LowestRole = LowestRole::Admin {
+    below: Error::NotFound,
+};
+
 /// Each operation of `api/openapi.yaml` with the same role. A test compares the two.
 /// NOTE: an operation without a row here is closed to everybody.
-pub static RULES: [Rule; 15] = [
+pub static RULES: [Rule; 20] = [
     rule(Method::GET, "/api/v1/people", ADMIN),
     rule(Method::PATCH, "/api/v1/people/{person_id}", ADMIN),
     rule(Method::GET, "/api/v1/people/me", LowestRole::None),
@@ -58,6 +63,23 @@ pub static RULES: [Rule; 15] = [
     ),
     rule(Method::POST, "/api/v1/github-apps", ADMIN),
     rule(Method::POST, "/api/v1/github-tests", ADMIN),
+    rule(Method::GET, "/api/v1/projects", ADMIN),
+    rule(Method::POST, "/api/v1/projects", ADMIN),
+    rule(
+        Method::GET,
+        "/api/v1/projects/{project_id}",
+        ADMIN_OF_THE_PROJECT,
+    ),
+    rule(
+        Method::PUT,
+        "/api/v1/projects/{project_id}/limits",
+        ADMIN_OF_THE_PROJECT,
+    ),
+    rule(
+        Method::POST,
+        "/api/v1/projects/{project_id}/tests",
+        ADMIN_OF_THE_PROJECT,
+    ),
 ];
 
 /// Lets a request pass only when `rules` permits it to the person of the session, and adds this person as the `Actor`.

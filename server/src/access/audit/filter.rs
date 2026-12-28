@@ -33,6 +33,7 @@ pub struct Filter {
     /// The person who did it.
     pub person: Option<Uuid>,
     pub actions: Option<Vec<&'static str>>,
+    pub project: Option<Uuid>,
     /// An entry at this time matches.
     pub from: Option<Timestamp>,
     /// An entry at this time does not match.
@@ -45,6 +46,7 @@ impl Filter {
         for (name, value) in parameters {
             match name.as_str() {
                 "person_id" => filter.person = Some(Uuid::parse_str(&value).ok()?),
+                "project_id" => filter.project = Some(Uuid::parse_str(&value).ok()?),
                 "action" => filter.actions = Some(actions(&value)?),
                 "from" => filter.from = Some(time(&value)?),
                 "until" => filter.until = Some(time(&value)?),
@@ -108,6 +110,7 @@ mod tests {
     use super::*;
 
     const PERSON: &str = "019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21";
+    const PROJECT: &str = "019b7000-0000-7000-8000-000000000001";
 
     fn read(query: &str) -> Option<Filter> {
         Filter::read(parameters(Some(query))?)
@@ -118,11 +121,12 @@ mod tests {
         assert_eq!(parameters(None), Some(BTreeMap::new()));
         assert_eq!(read(""), Some(Filter::default()));
         let query = format!(
-            "until=2020-03-20T06%3A30%3A00-05%3A30&action=role_taken,first_admin_named&person_id={PERSON}&from=2020-03-10T13:00:00%2B01:00"
+            "until=2020-03-20T06%3A30%3A00-05%3A30&action=role_taken,first_admin_named&person_id={PERSON}&project_id={PROJECT}&from=2020-03-10T13:00:00%2B01:00"
         );
         let expected = Filter {
             person: Some(Uuid::parse_str(PERSON).unwrap()),
             actions: Some(vec!["role_taken", "first_admin_named"]),
+            project: Some(Uuid::parse_str(PROJECT).unwrap()),
             from: Some("2020-03-10T12:00:00Z".parse().unwrap()),
             until: Some("2020-03-20T12:00:00Z".parse().unwrap()),
         };
@@ -156,6 +160,9 @@ mod tests {
             "person_id=",
             "person_id=ada",
             "person_id=%FF",
+            "project_id=",
+            "project_id=billing",
+            "project=019b7000-0000-7000-8000-000000000001",
             "action=",
             "action=role_lost",
             "action=ROLE_GIVEN",

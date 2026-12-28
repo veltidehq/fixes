@@ -5,11 +5,11 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { connectGithubApp, getGithubSettings } from '#lib/api/github.js';
+	import RunningBand from '#lib/panel/RunningBand.svelte';
 	import { getSession } from '#lib/session.svelte.js';
 	import { githubReasonInWords, text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
 	import { REPLACED } from './GithubForm.svelte';
-	import RunningBand from './RunningBand.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
 
 	const PANEL = '/settings/github';

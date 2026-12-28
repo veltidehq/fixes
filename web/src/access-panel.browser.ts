@@ -17,7 +17,10 @@ const row = (page: Page, name: string) =>
 	panel(page).getByRole('listitem').filter({ hasText: name });
 const button = (page: Page, name: string) => panel(page).getByRole('button', { name });
 const part = (page: Page, name: string) => page.getByRole('heading', { level: 3, name });
-const notFound = (page: Page) => page.getByRole('heading', { name: 'This page does not exist.' });
+const notFound = (page: Page) =>
+	page.getByRole('heading', {
+		name: 'This page does not exist, or you have no access to its Project. Ask a Maintainer.'
+	});
 /** A question that is still open when the role or the session goes away would be refused too. */
 const expectSettings = (page: Page) =>
 	expect(panel(page).getByText(signInSettings.issuer)).toBeVisible();
@@ -378,7 +381,7 @@ for (const { name, person, expected, refused } of [
 	{
 		name: 'role',
 		person: people.withoutRole,
-		expected: 'This page does not exist.',
+		expected: 'This page does not exist, or you have no access to its Project. Ask a Maintainer.',
 		refused: 1
 	},
 	{ name: 'session', person: undefined, expected: 'Your session ended.', refused: 0 }

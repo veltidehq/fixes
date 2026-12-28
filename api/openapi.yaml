@@ -3,7 +3,8 @@
 #
 # Each operation has `x-access`. The list `RULES` in server/src/httpapi/roles.rs has the same roles and answers, and a test compares them.
 #   lowest_role: `none` (each signed-in person) or `admin`.
-#   project_scope: `none`, because there are no Projects yet.
+#   project_scope: `project` when the address has `{project_id}`, and `none` for
+#     each other address.
 #   below: the answer to a person below the lowest role, `forbidden` or `not_found`. Only with a lowest role.
 #
 # Each operation answers 400 `invalid_request` when its body does not end in 5 s, also one that needs no body.
@@ -179,6 +180,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/AuditPerson"
         - $ref: "#/components/parameters/AuditActions"
+        - $ref: "#/components/parameters/AuditProject"
         - $ref: "#/components/parameters/AuditFrom"
         - $ref: "#/components/parameters/AuditUntil"
         - name: cursor
@@ -219,15 +221,20 @@ paths:
       parameters:
         - $ref: "#/components/parameters/AuditPerson"
         - $ref: "#/components/parameters/AuditActions"
+        - $ref: "#/components/parameters/AuditProject"
         - $ref: "#/components/parameters/AuditFrom"
         - $ref: "#/components/parameters/AuditUntil"
       responses:
         "200":
           description: >-
-            The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark. Each row ends with CRLF. The first row has the names
-            of the columns: `id`, `created_at`, `action`, `person_id`, `person_name`, `person_email`, `subject_id`, `subject_name`,
-            `subject_email`. The times are in UTC. Without an address, the cell is empty. An entry without a changed person has
-            three empty cells.
+            The file `fixes-audit-record.csv`, in UTF-8 with a byte order mark.
+            Each row ends with CRLF. The first row has the names of the columns:
+            `id`, `created_at`, `action`, `person_id`, `person_name`,
+            `person_email`, `subject_id`, `subject_name`, `subject_email`,
+            `run_id`, `subject_kind`, `project_id`, `project_name`. The times
+            are in UTC. A cell without a value is empty: for example, an entry
+            of a Run has no person, and a change of the model has no object and
+            no Project.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"
@@ -521,8 +528,195 @@ paths:
           $ref: "#/components/responses/ForbiddenOrWrongOrigin"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      summary: The Projects
+      description: >-
+        At most 25 on each page, in the order of the names. Small and capital
+        letters are the same there.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      parameters:
+        - name: cursor
+          in: query
+          description: >-
+            The `next_cursor` of the page before. Without it, the answer is the
+            first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: One page of Projects.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectPage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      operationId: addProject
+      summary: Add a Project
+      description: >-
+        Looks for the repository at GitHub and saves the Project only when the
+        App reaches it. The answer can take 40 seconds. After a 503 or without
+        an answer, the Project is perhaps there. Then the same request again
+        gives `repository_taken`.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      x-audit: [project_added]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewProject"
+      responses:
+        "200":
+          description: >-
+            The new Project, or the reason for which Fixes saved nothing.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResult"
+        "400":
+          $ref: "#/components/responses/GithubNotConnected"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrWrongOrigin"
+        "409":
+          $ref: "#/components/responses/RepositoryTaken"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/projects/{project_id}:
+    get:
+      operationId: getProject
+      summary: One Project
+      x-access:
+        lowest_role: admin
+        project_scope: project
+        below: not_found
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: The Project, with the result of its last connection test.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "404":
+          $ref: "#/components/responses/NoProject"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/projects/{project_id}/limits:
+    put:
+      operationId: saveProjectLimits
+      summary: Save the limits of a Project
+      description: >-
+        They apply to Runs that start later. After a 503, the change is perhaps
+        done. The same request again is safe.
+      x-access:
+        lowest_role: admin
+        project_scope: project
+        below: not_found
+      x-audit: [project_limits_changed]
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectLimits"
+      responses:
+        "200":
+          description: >-
+            The Project after the change, also when it already had these limits.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/WrongOrigin"
+        "404":
+          $ref: "#/components/responses/NoProject"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/projects/{project_id}/tests:
+    post:
+      operationId: testProject
+      summary: Test the connection of a Project to GitHub
+      description: >-
+        Finds the repository again by its ID at GitHub, also after a new name or
+        a move. Saves the result with its time, and the name that the repository
+        has now. The answer can take 40 seconds.
+      x-access:
+        lowest_role: admin
+        project_scope: project
+        below: not_found
+      x-audit: none
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: >-
+            The Project with the new result, also when the test failed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/GithubNotConnected"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/WrongOrigin"
+        "404":
+          $ref: "#/components/responses/NoProject"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
   parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     AuditPerson:
       name: person_id
       in: query
@@ -541,6 +735,13 @@ components:
         minItems: 1
         items:
           $ref: "#/components/schemas/AuditAction"
+    AuditProject:
+      name: project_id
+      in: query
+      description: Only the entries of this Project.
+      schema:
+        type: string
+        format: uuid
     AuditFrom:
       name: from
       in: query
@@ -658,6 +859,20 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    NoProject:
+      description: >-
+        `not_found`: there is no such Project, or this person has no access to
+        it. Both give the same answer.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RepositoryTaken:
+      description: "`repository_taken`: this repository has a Project already."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     LastAdmin:
       description: "`last_admin`: afterwards no Admin could sign in with the identity provider of this install."
       content:
@@ -730,6 +945,8 @@ components:
         - github_app_connected
         - github_private_key_saved
         - github_webhook_secret_saved
+        - project_added
+        - project_limits_changed
     Party:
       description: A person as an audit entry keeps it. A later change of the name or the address does not change it.
       type: object
@@ -742,9 +959,46 @@ components:
           type: string
         email:
           type: [string, "null"]
-    AuditEntry:
+    AuditRun:
+      description: A Run as an audit entry keeps it.
       type: object
-      required: [id, created_at, action, person, subject]
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+    AuditSubject:
+      description: What a change is about, with its name at that time.
+      type: object
+      required: [kind, id, name, email]
+      properties:
+        kind:
+          type: string
+          enum: [person, project]
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: [string, "null"]
+          description: Only a person can have one.
+    AuditProject:
+      description: >-
+        A Project as an audit entry keeps it. A later change of the name does
+        not change it.
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+    AuditEntry:
+      description: The doer is a person or a Run, never both and never nobody.
+      type: object
+      required: [id, created_at, action, person, run, subject, project]
       properties:
         id:
           type: string
@@ -756,16 +1010,32 @@ components:
         action:
           $ref: "#/components/schemas/AuditAction"
         person:
-          description: Who did it.
-          $ref: "#/components/schemas/Party"
-        subject:
-          description: Whom it changed. `null` for a change that is not about a person.
+          description: The person who did it. `null` when a Run did it.
           oneOf:
             - $ref: "#/components/schemas/Party"
             - type: "null"
+        run:
+          description: The Run that did it. `null` when a person did it.
+          oneOf:
+            - $ref: "#/components/schemas/AuditRun"
+            - type: "null"
+        subject:
+          description: >-
+            What it changed. `null` for a change of the install, for example of
+            the model.
+          oneOf:
+            - $ref: "#/components/schemas/AuditSubject"
+            - type: "null"
+        project:
+          description: >-
+            The Project to which the change belongs. An entry of a Run always
+            has one.
+          oneOf:
+            - $ref: "#/components/schemas/AuditProject"
+            - type: "null"
     AuditPage:
       type: object
-      required: [audit_entries, people, next_cursor]
+      required: [audit_entries, people, projects, next_cursor]
       properties:
         audit_entries:
           type: array
@@ -779,6 +1049,13 @@ components:
             They do not depend on the filter.
           items:
             $ref: "#/components/schemas/Party"
+        projects:
+          type: array
+          description: >-
+            Each Project that has an entry, with the name of the newest entry,
+            in the order of the names. They do not depend on the filter.
+          items:
+            $ref: "#/components/schemas/AuditProject"
         next_cursor:
           type: [string, "null"]
           description: The `cursor` of the next page. `null` on the last page.
@@ -1033,6 +1310,156 @@ components:
           description: The accounts for which GitHub suspended the App.
           items:
             type: string
+    NewProject:
+      type: object
+      required: [name, repository]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: >-
+            Any name without a control sign. Fixes removes spaces around it. Two
+            Projects can have the same name.
+        repository:
+          type: string
+          minLength: 3
+          maxLength: 201
+          pattern: "^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$"
+          description: >-
+            The owner and the name at GitHub, for example `acme/billing`. The
+            server also takes spaces around it, and removes them. It refuses `.`
+            and `..` as an owner or a name. Capital letters do not matter.
+    ProjectLimits:
+      description: Fixes has no default for them.
+      type: object
+      required: [runs_at_one_time, run_time_seconds]
+      additionalProperties: false
+      properties:
+        runs_at_one_time:
+          type: integer
+          minimum: 1
+          maximum: 100
+        run_time_seconds:
+          type: integer
+          minimum: 60
+          maximum: 86400
+          multipleOf: 60
+          description: The longest time for each Run, in whole minutes.
+    ProjectConnection:
+      description: The result of the last connection test.
+      type: object
+      required: [tested_at, reason, status]
+      properties:
+        tested_at:
+          type: string
+          format: date-time
+          description: In UTC, with 6 digits after the second.
+        reason:
+          description: >-
+            Why the test failed. `null` is a pass. `repository_not_reached`: the
+            App is not installed for this owner, does not have this repository,
+            or is an App of another GitHub server. No text of GitHub is in the
+            answer.
+          type: [string, "null"]
+          enum:
+            - no_answer_in_time
+            - certificate_or_tls
+            - no_connection
+            - redirect
+            - key_refused
+            - not_found
+            - too_many_requests
+            - request_refused
+            - github_failed
+            - answer_not_readable
+            - permissions_missing
+            - token_too_wide
+            - app_suspended
+            - repository_not_reached
+            - null
+        status:
+          description: >-
+            The HTTP status of GitHub, when it belongs to the reason. `null` for
+            a pass, and when there was no complete answer.
+          type: [integer, "null"]
+    Project:
+      type: object
+      required: [id, name, repository, repository_url, connection, limits]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: >-
+            It comes from nothing at GitHub, so a new name of the repository
+            does not change it.
+        name:
+          type: string
+        repository:
+          type: string
+          description: >-
+            Only for display, for example `acme/billing`. It is the name of the
+            last test that passed.
+        repository_url:
+          type: string
+          description: >-
+            The page of the repository. It is always at the GitHub server of the
+            Project.
+        connection:
+          $ref: "#/components/schemas/ProjectConnection"
+        limits:
+          description: "`null` before the first save. No Run starts until then."
+          oneOf:
+            - $ref: "#/components/schemas/ProjectLimits"
+            - type: "null"
+    ProjectPage:
+      type: object
+      required: [projects, next_cursor]
+      properties:
+        projects:
+          type: array
+          maxItems: 25
+          items:
+            $ref: "#/components/schemas/Project"
+        next_cursor:
+          type: [string, "null"]
+          description: The `cursor` of the next page. `null` on the last page.
+    ProjectResult:
+      type: object
+      required: [project, reason, status]
+      properties:
+        project:
+          description: The new Project. `null` when there is a reason.
+          oneOf:
+            - $ref: "#/components/schemas/Project"
+            - type: "null"
+        reason:
+          description: >-
+            Why Fixes saved nothing, with the same values as in
+            `ProjectConnection`. `null` is a pass.
+          type: [string, "null"]
+          enum:
+            - no_answer_in_time
+            - certificate_or_tls
+            - no_connection
+            - redirect
+            - key_refused
+            - not_found
+            - too_many_requests
+            - request_refused
+            - github_failed
+            - answer_not_readable
+            - permissions_missing
+            - token_too_wide
+            - app_suspended
+            - repository_not_reached
+            - null
+        status:
+          description: >-
+            The HTTP status of GitHub, when it belongs to the reason. `null` for
+            a pass, and when there was no complete answer.
+          type: [integer, "null"]
     Error:
       type: object
       required: [error]

@@ -233,7 +233,11 @@ test('a person who leaves the panel gets no file and starts no question for entr
 });
 
 for (const { name, person, expected } of [
-	{ name: 'role', person: people.withoutRole, expected: 'This page does not exist.' },
+	{
+		name: 'role',
+		person: people.withoutRole,
+		expected: 'This page does not exist, or you have no access to its Project. Ask a Maintainer.'
+	},
 	{ name: 'session', person: undefined, expected: 'Your session ended.' }
 ]) {
 	test(`Export without the ${name} closes the panel`, async ({ page, server }) => {

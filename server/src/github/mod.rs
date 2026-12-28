@@ -7,6 +7,7 @@ mod failure;
 mod form;
 mod manifest;
 mod registration;
+mod repository;
 mod settings;
 mod token;
 
@@ -33,7 +34,9 @@ use crate::access::audit::limits::Failure;
 use crate::secrets::{self, Secrets};
 use connect::{AppResult, Return};
 use connection_test::GithubTest;
+pub use failure::{Reason, Stopped};
 use registration::{Registration, Start, Started};
+pub use repository::{Known, Lookup, RepositoryName};
 use settings::GithubSettings;
 
 #[derive(Debug)]

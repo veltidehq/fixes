@@ -31,7 +31,10 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
         vec![("action", ",role_given")],
         vec![("action", "role_given role_taken")],
         vec![("action", "role_given"), ("action", "role_taken")],
-        vec![("project_id", &*ada_id)],
+        vec![("project_id", "")],
+        vec![("project_id", "billing")],
+        vec![("project_id", &*ada_id), ("project_id", &*ada_id)],
+        vec![("project", &*ada_id)],
         vec![("limit", "5")],
         vec![("person", &*ada_id)],
         vec![("to", good_time)],
@@ -68,6 +71,7 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
         // The same question with each parameter right passes, so each refusal had its own cause.
         let good = [
             ("person_id", &*ada_id),
+            ("project_id", &*ada_id),
             ("action", "role_given"),
             ("from", good_time),
             ("until", good_time),
@@ -104,8 +108,9 @@ async fn container_a_filter_that_fixes_cannot_read_is_refused() -> TestResult {
     ];
     for (id, at, action, person) in of_ada.chain(others) {
         let added = sqlx::query(
-            "INSERT INTO access.audit_entries (id, created_at, action, person_id, person_name, subject_id, subject_name)
-             VALUES ($1::uuid, $2::timestamptz, $3, $4::uuid, 'Ada Lovelace', $4::uuid, 'Ada Lovelace')",
+            "INSERT INTO access.audit_entries (id, created_at, action, person_id, person_name,
+                 subject_kind, subject_id, subject_name)
+             VALUES ($1::uuid, $2::timestamptz, $3, $4::uuid, 'Ada Lovelace', 'person', $4::uuid, 'Ada Lovelace')",
         );
         let added = added.bind(id).bind(at).bind(action).bind(person);
         assert_eq!(

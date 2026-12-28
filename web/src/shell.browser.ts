@@ -108,7 +108,7 @@ test('a narrow window shows the explanation of a page without rows', async ({ pa
 	await page.setViewportSize({ width: 1023, height: 900 });
 	for (const { path } of pages.filter((entry) => entry.path !== '/settings')) {
 		await page.goto(path);
-		await expect(page.locator(detail).getByRole('paragraph')).toBeVisible();
+		await expect(page.locator(detail).getByRole('paragraph').first()).toBeVisible();
 		const [above, below] = [
 			await page.locator(list).boundingBox(),
 			await page.locator(detail).boundingBox()
@@ -173,7 +173,11 @@ test('at 400% zoom no page scrolls horizontally', async ({ page, server }) => {
 
 test('an unknown address says so in the shell and links to Home', async ({ page }) => {
 	await page.goto('/nothing-here');
-	await expect(page.getByRole('heading', { name: 'This page does not exist.' })).toBeVisible();
+	await expect(
+		page.getByRole('heading', {
+			name: 'This page does not exist, or you have no access to its Project. Ask a Maintainer.'
+		})
+	).toBeVisible();
 	await expect(page.locator(sidebar)).toBeVisible();
 	await page.getByRole('main').getByRole('link', { name: 'Go to Home' }).click();
 	await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();

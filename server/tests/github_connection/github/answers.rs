@@ -60,7 +60,7 @@ pub(super) async fn answer(
             body: asked.clone(),
         });
     }
-    if operation == CONVERSION {
+    if [CONVERSION, TOKEN].contains(&&*operation) {
         let mut is_held = shared.is_held.subscribe();
         // The sender is in `shared`, so this wait has no error.
         drop(is_held.wait_for(|is_held| !is_held).await);
@@ -159,6 +159,10 @@ fn installations(shared: &Shared, jwt: &str, query: &HashMap<String, String>) ->
         .as_ref()
         .map(|app| &app.description["permissions"]);
     let of_page = page(&state.installations, query).into_iter().map(|one| {
+        let mut rights = rights.cloned().unwrap_or_default();
+        if one.lacks_a_right {
+            rights["issues"] = json!("read");
+        }
         json!({
             "id": one.id,
             "account": {"login": one.account, "type": "Organization"},
@@ -189,12 +193,19 @@ fn token(shared: &Shared, jwt: &str, installation: &str, asked: &Value) -> Outco
     if is_suspended {
         return Err(StatusCode::FORBIDDEN);
     }
+    // By the ID, or by the name without its owner, for which capital letters do not matter.
     let wanted = asked["repository_ids"].as_array();
-    let named: Vec<_> = repositories
-        .iter()
-        .filter(|(id, _)| wanted.is_some_and(|wanted| wanted.contains(&json!(id))))
-        .map(repository)
-        .collect();
+    let wanted = wanted.or(asked["repositories"].as_array());
+    let is_wanted = |(id, full_name): &&(u64, String)| {
+        let name = full_name.rsplit('/').next().unwrap_or_default();
+        let is_it = |one: &Value| {
+            let has_name = |text: &str| text.eq_ignore_ascii_case(name);
+            *one == json!(id) || one.as_str().is_some_and(has_name)
+        };
+        wanted.is_some_and(|wanted| wanted.iter().any(is_it))
+    };
+    let named = repositories.iter().filter(is_wanted);
+    let named: Vec<_> = named.map(repository).collect();
     if wanted.is_some_and(|wanted| wanted.len() != named.len()) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }

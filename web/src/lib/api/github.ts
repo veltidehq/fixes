@@ -11,13 +11,14 @@ export type GithubAppResult = components['schemas']['GithubAppResult'];
 export type GithubTest = components['schemas']['GithubTest'];
 type AppReason = NonNullable<GithubAppResult['reason']>;
 type TestReason = NonNullable<GithubTest['reason']>;
+type RepositoryReason = NonNullable<components['schemas']['ProjectConnection']['reason']>;
 /** Why GitHub gave no App or no pass. */
-export type GithubReason = AppReason | TestReason;
+export type GithubReason = AppReason | TestReason | RepositoryReason;
 
 /** The server waits 10 s for GitHub, and it asks the database before and after this. */
 const RETURN_LIMIT_MS = 20_000;
 /** The server waits 30 s for all requests of a test. */
-const TEST_LIMIT_MS = 40_000;
+export const TEST_LIMIT_MS = 40_000;
 
 const ofBoth = {
 	no_answer_in_time: true,
@@ -38,8 +39,8 @@ const testReasons = { ...ofBoth, token_too_wide: true } satisfies Record<TestRea
 
 const isReason = (reason: unknown, known: Record<string, true>) =>
 	reason === null || (typeof reason === 'string' && Object.hasOwn(known, reason));
-const isStatus = (status: unknown) => status === null || typeof status === 'number';
-const areTexts = (values: unknown) =>
+export const isStatus = (status: unknown) => status === null || typeof status === 'number';
+export const areTexts = (values: unknown) =>
 	Array.isArray(values) && values.every((value) => typeof value === 'string');
 
 const isConnection = (data: unknown): data is GithubConnection =>

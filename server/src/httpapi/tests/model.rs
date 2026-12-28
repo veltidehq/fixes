@@ -30,6 +30,8 @@ pub fn good_body(path: &str) -> &'static str {
         }
         "/api/v1/github-registrations" => r#"{"address": "http://127.0.0.1:1"}"#,
         "/api/v1/github-apps" => GITHUB_RETURN,
+        "/api/v1/projects" => r#"{"name": "Billing", "repository": "acme/billing"}"#,
+        _ if path.ends_with("/limits") => r#"{"runs_at_one_time": 3, "run_time_seconds": 1800}"#,
         _ => r#"{"is_admin": true}"#,
     }
 }

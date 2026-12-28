@@ -2,9 +2,9 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { getSignInSettings, listPeople } from '#lib/api/client.js';
+	import LoadedPart from '#lib/panel/LoadedPart.svelte';
+	import PartLink from '#lib/panel/PartLink.svelte';
 	import { text } from '#lib/text.js';
-	import LoadedPart from './LoadedPart.svelte';
-	import PartLink from './PartLink.svelte';
 	import PeopleList from './PeopleList.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
 

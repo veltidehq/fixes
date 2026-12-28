@@ -2,8 +2,8 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import type { PeoplePage, Person } from '#lib/api/client.js';
+	import PartLink from '#lib/panel/PartLink.svelte';
 	import { text } from '#lib/text.js';
-	import PartLink from './PartLink.svelte';
 	import PersonRow from './PersonRow.svelte';
 
 	interface Props {

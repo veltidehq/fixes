@@ -1,6 +1,6 @@
 // Browser tests: WCAG rules, focus and tab order on each page, in both themes.
 import { expectNoFailure, expectNoSideScroll, nameOfVisibleFocus } from './accessibility-checks';
-import { auditEntries, manyEntries } from './built-audit-record';
+import { asSubject, auditEntries, manyEntries, projectEntries } from './built-audit-record';
 import { answers, expect, held, people, signInSettings, test } from './built-interface';
 import {
 	NOT_PERMITTED,
@@ -217,8 +217,12 @@ for (const theme of ['light', 'dark']) {
 			// The long person is in a row two times, and in the options of Changed by.
 			server.audit.entries = [
 				auditEntries.firstAdmin,
-				{ ...auditEntries.given, subject: long },
-				{ ...auditEntries.taken, person: long }
+				{ ...auditEntries.given, subject: asSubject(long) },
+				{ ...auditEntries.taken, person: long },
+				{
+					...projectEntries.byRun,
+					project: { ...projectEntries.byRun.project, name: 'x'.repeat(100) }
+				}
 			];
 			server.audit.exportAnswer = answers.networkError;
 			await page.goto('/settings/audit-record');
@@ -230,6 +234,8 @@ for (const theme of ['light', 'dark']) {
 
 			await main.getByRole('combobox', { name: 'Changed by' }).focus();
 			expect(await nameOfVisibleFocus(page)).toBe('Changed by');
+			await page.keyboard.press('Tab');
+			expect(await nameOfVisibleFocus(page)).toBe('Project');
 			for (const action of ['First Admin named', 'Role Admin given', 'Role Admin taken']) {
 				await page.keyboard.press('Tab');
 				expect(await nameOfVisibleFocus(page)).toBe(action);

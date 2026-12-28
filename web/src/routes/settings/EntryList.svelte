@@ -1,8 +1,8 @@
 <!-- One page of entries of the audit record. -->
 <script lang="ts">
-	import type { AuditAction, AuditPage, Party } from '#lib/api/client.js';
+	import type { AuditAction, AuditEntry, AuditPage, Party } from '#lib/api/client.js';
+	import PartLink from '#lib/panel/PartLink.svelte';
 	import { momentInWords, text } from '#lib/text.js';
-	import PartLink from './PartLink.svelte';
 
 	interface Props {
 		list: AuditPage;
@@ -12,9 +12,24 @@
 	}
 	let { list, isFirstPage, query }: Props = $props();
 	const { actions, unknownAction, clear, noEmail, person: personInWords } = text.auditRecord;
-	const { none, noMatch, by, pages, firstPage, nextPage } = text.auditRecord.entries;
+	const { none, noMatch, by, byRun, ofProject, pages, firstPage, nextPage } =
+		text.auditRecord.entries;
 	const link = { path: 'settings/audit-record', part: 'entries' } as const;
 	const words = ({ name, email }: Party) => personInWords(name, email ?? noEmail);
+
+	/** The object, then the Project. A Project that is the object itself is there one time. */
+	function linesOf({ subject, project }: AuditEntry): string[] {
+		const isProject = subject?.kind === 'project';
+		const object = subject?.kind === 'person' ? words(subject) : subject?.name;
+		return [
+			...(object !== undefined && !isProject ? [object] : []),
+			...(project ? [ofProject(project.name)] : [])
+		];
+	}
+
+	/** The server gives a person or a Run. */
+	const doerOf = ({ person, run }: AuditEntry) =>
+		person ? by(words(person)) : byRun(run?.id ?? '');
 
 	/** An old tab can get an action of a newer server. */
 	const actionInWords = (action: string) =>
@@ -35,14 +50,14 @@
 						{momentInWords(entry.created_at)}
 					</time>
 				</div>
-				{#if entry.subject}
-					<p class="mt-1 text-second-line wrap-anywhere">{words(entry.subject)}</p>
-				{/if}
-				<p class="mt-1 text-second-line wrap-anywhere text-text-2">{by(words(entry.person))}</p>
+				{#each linesOf(entry) as line, position (position)}
+					<p class="mt-1 text-second-line wrap-anywhere">{line}</p>
+				{/each}
+				<p class="mt-1 text-second-line wrap-anywhere text-text-2">{doerOf(entry)}</p>
 			</li>
 		{/each}
 	</ul>
-{:else if list.people.length === 0}
+{:else if list.people.length === 0 && list.projects.length === 0}
 	<p>{none}</p>
 {:else}
 	<p class="flex flex-wrap gap-x-6 gap-y-3">

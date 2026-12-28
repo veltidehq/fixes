@@ -7,11 +7,12 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 /// Each module that does an action of the audit record, with that action.
-const MODULES: [(&str, &str); 8] = [
+const MODULES: [(&str, &str); 9] = [
     ("access", "a role change"),
     ("agent", "a change of the model settings"),
     ("approvals", "an approval"),
     ("github", "a connection of a GitHub App"),
+    ("projects", "a new Project or a change of its limits"),
     ("publish", "a Fix PR"),
     ("runs", "a Run"),
     ("runtime", "a Runtime action"),

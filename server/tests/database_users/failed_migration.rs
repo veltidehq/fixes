@@ -2,7 +2,7 @@
 
 use sqlx::{Connection, PgConnection};
 
-use super::{applied, own_migrations, rows_of_each_table};
+use super::{applied, is_kept, own_migrations, rows_of_each_table};
 use crate::TestResult;
 use crate::running_fixes::{Database, ended_well};
 
@@ -54,7 +54,10 @@ async fn container_a_failed_migration_stops_with_its_number_and_changes_nothing(
     assert_eq!(applied(&made.superuser).await?, own_migrations());
     let after = rows_of_each_table(&made.superuser).await?;
     for (table, rows) in &before {
-        assert_eq!(after.get(table), Some(rows), "{table}");
+        let kept = after.get(table).ok_or("a table is away")?;
+        assert_eq!(kept.len(), rows.len(), "{table}");
+        let are_kept = rows.iter().all(|row| is_kept(row, kept));
+        assert!(are_kept, "{table}: {rows:?} is not in {kept:?}");
     }
     made.remove().await
 }

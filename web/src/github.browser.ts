@@ -1,6 +1,7 @@
 // Browser tests: the panel GitHub without an App, its first load, and the line about the address of this machine.
 import type { Page } from '@playwright/test';
-import { type Answer, answers, expect, held, test } from './built-interface';
+import { expectNoFailure } from './accessibility-checks';
+import { type Answer, answers, expect, held, people, test } from './built-interface';
 import {
 	ADDRESS,
 	LIME,
@@ -95,8 +96,10 @@ for (const { home, isThisMachine } of [
 			await page.goto(PATH);
 			await expect(address(page)).toHaveValue(ADDRESS);
 			const line = panel(page).getByText(THIS_MACHINE, { exact: true });
-			if (isThisMachine) await expectSeen(line);
-			else await expect(line).toHaveCount(0);
+			if (isThisMachine) {
+				await expectSeen(line);
+				await expectNoFailure(page, 'the line about this machine');
+			} else await expect(line).toHaveCount(0);
 			// It is only a warning: the Admin can still continue.
 			await expect(continueButton(page)).toBeEnabled();
 			await expect(continueButton(page)).not.toHaveAttribute('aria-disabled', 'true');
@@ -160,8 +163,10 @@ for (const { name, answer } of [
 }
 
 test('Home says that an Admin can connect GitHub, and no longer that Fixes cannot', async ({
-	page
+	page,
+	server
 }) => {
+	server.person = people.withoutRole;
 	await page.goto('/');
 	const main = page.getByRole('main');
 	await expect(main).toContainText(/An Admin can connect GitHub/);
