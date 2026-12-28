@@ -22,6 +22,7 @@ import {
 	news,
 	oneTurn,
 	openConnected,
+	organisation,
 	panel,
 	reachable,
 	read,
@@ -173,6 +174,26 @@ test('Test again takes the old alert away while it runs, and says a second equal
 	expect(await announced?.evaluate((element) => element.isConnected)).toBe(false);
 	await expect(testButton(page)).toBeFocused();
 	expect(server.github.asked).toEqual([read, tested, tested]);
+});
+
+test('Test again keeps the entered values of a new App when GitHub still refuses the key', async ({
+	page,
+	server
+}) => {
+	server.github.connection = connectedByMarta;
+	server.github.testResult = failedTest('key_refused', 401);
+	await page.goto(PATH);
+	await address(page).fill('https://git.example');
+	await organisation(page).fill('acme');
+	const answer = held(server.github.sendTest);
+	server.github.testAnswer = answer.answer;
+	await testButton(page).click();
+	await expectSeen(news(page, TEST_RUNS));
+	await expect(address(page)).toHaveValue('https://git.example');
+	answer.release();
+	await expect(alert(page)).toHaveText(inWords('key_refused', 401));
+	await expect(address(page)).toHaveValue('https://git.example');
+	await expect(organisation(page)).toHaveValue('acme');
 });
 
 /** A good answer that has another value in one field. */

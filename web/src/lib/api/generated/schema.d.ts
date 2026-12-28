@@ -508,7 +508,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `invalid_request`: Fixes cannot read the body. `address_not_permitted`: the address is not `https` (`http` only for this machine), it has more than a server name and a port, it is an IPv6 address, or it is below `github.com` or `ghe.com`. */
+        /** @description `invalid_request`: Fixes cannot read the body. `address_not_permitted`: the address is not `https` (`http` only for this machine), it has more than a server name and a port, it is an IPv6 address, its server name has a `_`, or it is below `github.com` or `ghe.com`. */
         GithubAddressRefused: {
             headers: {
                 [name: string]: unknown;

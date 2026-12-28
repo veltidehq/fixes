@@ -73,6 +73,7 @@ fn an_address_is_the_root_of_a_github_server_and_has_one_api() {
         "http://[::1]:3000",
         "https://[2001:db8::1]",
         "https://git;x.example",
+        "https://git_hub.example",
         "https://git,x.example",
         "file:///etc",
         "/",

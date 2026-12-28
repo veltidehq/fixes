@@ -16,6 +16,13 @@ pub fn log_everything(log: &Log) -> tracing::subscriber::DefaultGuard {
         .set_default()
 }
 
+/// The text of an error of PostgreSQL can have data of a person, so only a fixed text or a code goes to the log.
+#[test]
+fn a_database_error_keeps_its_text_for_itself() {
+    let error = Error::from(sqlx::Error::Protocol("subject-of-ada".to_owned()));
+    assert_eq!(error.to_string(), "server: the connection failed");
+}
+
 #[tokio::test]
 async fn a_token_answer_with_an_error_stays_out_of_the_log() -> TestResult {
     const TOKEN: &str = "an-access-token-that-no-log-may-have";

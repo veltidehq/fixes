@@ -94,5 +94,14 @@ async fn container_the_app_its_credentials_and_its_entries_are_saved_together() 
         let new = connect(&mut ada, &github).await?;
         assert_ne!(new, connected);
     }
+    // GitHub gives the key only one time, so the operator needs the cause of each App that was lost.
+    let log = install.fixes.log_so_far()?;
+    let losses = log.lines().filter(|line| {
+        line.contains("a new GitHub App is not saved")
+            && line.contains("WARN")
+            && line.contains("database: ")
+    });
+    assert_eq!(losses.count(), 2 * PLANTED.len(), "{log}");
+    assert!(!log.contains("planted by a test"), "a text of the database");
     end(install, &github, &[&ada], &[ADA]).await
 }

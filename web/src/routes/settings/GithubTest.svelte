@@ -38,7 +38,7 @@
 		isTesting = true;
 		passed = undefined;
 		failure = '';
-		isGone = false;
+		// `isGone` stays until the answer, because the form for a new App can have values.
 		hasAll = false;
 		const answer = await testGithub();
 		const result = answer && 'data' in answer ? answer.data : undefined;

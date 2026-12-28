@@ -54,16 +54,21 @@ function texts(body: unknown, known: string[]): Record<string, string> | undefin
 	return read;
 }
 
-/** The root of a GitHub server: `https`, or `http` only for this machine. An IPv6 address is not permitted. */
+/** The root of a GitHub server: `https`, or `http` only for this machine. An IPv6 address and a name with `_` are not permitted. */
 function isPermitted(address: string): boolean {
 	if (!URL.canParse(address) || /[?#]/.test(address)) return false;
 	const { protocol, hostname, username, password, pathname } = new URL(address);
 	const isProtected =
 		protocol === 'https:' || (protocol === 'http:' && THIS_MACHINE.includes(hostname));
 	const isOfGithub = /\.(github|ghe)\.com$/.test(hostname);
-	const isIpv6 = hostname.startsWith('[');
+	const isOutsidePolicy = hostname.startsWith('[') || hostname.includes('_');
 	return (
-		isProtected && !isIpv6 && !isOfGithub && username === '' && password === '' && pathname === '/'
+		isProtected &&
+		!isOutsidePolicy &&
+		!isOfGithub &&
+		username === '' &&
+		password === '' &&
+		pathname === '/'
 	);
 }
 

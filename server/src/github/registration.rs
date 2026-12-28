@@ -54,7 +54,7 @@ pub fn is_word(text: &str, limit: usize) -> bool {
 }
 
 /// The root of a GitHub server. The parts of github.com and ghe.com are other services with other API addresses.
-/// NOTE: a page policy knows no IPv6 address, and `;` ends a rule in it. With one of them, a browser stops the form.
+/// NOTE: a page policy knows only letters, digits, `-` and `.` in a host. With another sign, a browser stops the form.
 fn github_address(text: &str) -> Option<String> {
     let is_end = |sign: char| sign == '/' || sign.is_whitespace();
     let url = Url::parse(text.trim_end_matches(is_end)).ok()?;
@@ -64,6 +64,7 @@ fn github_address(text: &str) -> Option<String> {
         .any(|service| host.ends_with(service));
     let is_permitted = is_protected(&url)
         && host.split('.').all(|part| is_word(part, ADDRESS_LIMIT))
+        && !host.contains('_')
         && has_only_a_path(&url)
         && url.path() == "/"
         && !is_other_service;

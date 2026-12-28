@@ -104,7 +104,7 @@ export const text = {
 			passed: 'The connection works.',
 			failed: 'Fixes did not test the connection. Try again.',
 			notConnected: 'Fixes has no App that it can use now. Reload the page.',
-			gone: 'If somebody deleted the App or its private key at GitHub, connect a new App here. Then delete the old one at GitHub, if it is still there.',
+			gone: 'GitHub also refuses a key when the clock of the server is wrong. If somebody deleted the App or its private key at GitHub, connect a new App here. Then delete the old one at GitHub, if it is still there.',
 			noRepository: 'The App can reach no repository yet. Install it at GitHub.',
 			install: 'Install the App',
 			reaches: (count: number) =>
