@@ -26,7 +26,7 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 const START_LIMIT: Duration = Duration::from_secs(60);
 const ENCRYPTION_KEY: &str = "FIXES_ENCRYPTION_KEY";
 /// Also the debug lines of Fixes itself, which must not have a person either.
-const USUAL_LOG: &str = "info,fixes_server=debug";
+pub const USUAL_LOG: &str = "info,fixes_server=debug";
 
 /// The encryption key of each install of a test: 32 bytes in base64, which no log may have.
 pub fn encryption_key() -> String {

@@ -3,6 +3,8 @@ import type { Route } from '@playwright/test';
 import type { AuditEntry, AuditPage, Party } from './lib/api/client';
 
 type Answer = (route: Route) => Promise<void>;
+/** An entry with any action: an old tab can get one that it does not know. */
+export type SentEntry = Omit<AuditEntry, 'action'> & { action: string };
 /** The parameters of one question, as the page sent them. */
 export type Question = Record<string, string>;
 
@@ -16,7 +18,10 @@ const ACTIONS = [
 	'role_given',
 	'role_taken',
 	'model_changed',
-	'model_key_saved'
+	'model_key_saved',
+	'github_app_connected',
+	'github_private_key_saved',
+	'github_webhook_secret_saved'
 ];
 const FILTER = ['person_id', 'action', 'from', 'until'];
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
@@ -95,6 +100,31 @@ export const modelEntries = {
 	}
 } satisfies Record<string, AuditEntry>;
 
+/** A connection of GitHub: three entries in one transaction, without a changed person. */
+export const githubEntries = {
+	connected: {
+		id: '019b5000-0000-7000-8000-000000000007',
+		created_at: '2026-12-26T11:45:00.000000Z',
+		action: 'github_app_connected',
+		person: ada,
+		subject: null
+	},
+	keySaved: {
+		id: '019b5000-0000-7000-8000-000000000008',
+		created_at: '2026-12-26T11:45:00.000000Z',
+		action: 'github_private_key_saved',
+		person: ada,
+		subject: null
+	},
+	secretSaved: {
+		id: '019b5000-0000-7000-8000-000000000009',
+		created_at: '2026-12-26T11:45:00.000000Z',
+		action: 'github_webhook_secret_saved',
+		person: ada,
+		subject: null
+	}
+} satisfies Record<string, SentEntry>;
+
 /** 30 entries of November 2026, one each day at 12:00, so that a filter for them has a second page with 5. */
 export const manyEntries: AuditEntry[] = Array.from({ length: 30 }, (_, index) => ({
 	id: `019b5000-0000-7000-9000-0000000000${String(index + 10)}`,
@@ -113,7 +143,7 @@ const cell = (text: string) =>
 	`"${/^[=+\-@\t\r]/.test(text) ? "'" : ''}${text.replaceAll('"', '""')}"`;
 
 /** The whole file for these entries. */
-export function fileOf(entries: AuditEntry[]): string {
+export function fileOf(entries: SentEntry[]): string {
 	const rows = entries.map(({ id, created_at, action, person, subject }) => [
 		id,
 		created_at,
@@ -154,7 +184,7 @@ function readFilter(query: URLSearchParams, known: string[]): Filter | undefined
 /** The audit operations of the real server for an Admin, with the same filter for the list and the file. */
 export class AuditRecord {
 	/** Each entry, in any order. */
-	entries: AuditEntry[] = Object.values(auditEntries);
+	entries: SentEntry[] = Object.values(auditEntries);
 	/** The parameters of each question for a page of entries, also of one that was refused. */
 	listAsked: Question[] = [];
 	exportAsked: Question[] = [];
@@ -195,9 +225,9 @@ export class AuditRecord {
 	}
 
 	/** The newest first. */
-	#matching(filter: Filter): AuditEntry[] {
+	#matching(filter: Filter): SentEntry[] {
 		const { person, actions, from, until } = filter;
-		const matches = (entry: AuditEntry) => {
+		const matches = (entry: SentEntry) => {
 			const time = Date.parse(entry.created_at);
 			return (
 				(person === undefined || entry.person.id === person) &&
@@ -206,7 +236,7 @@ export class AuditRecord {
 				(until === undefined || time < until)
 			);
 		};
-		const newestFirst = (one: AuditEntry, other: AuditEntry) =>
+		const newestFirst = (one: SentEntry, other: SentEntry) =>
 			Date.parse(other.created_at) - Date.parse(one.created_at) || other.id.localeCompare(one.id);
 		return this.entries.filter(matches).sort(newestFirst);
 	}
@@ -234,7 +264,7 @@ export class AuditRecord {
 			audit_entries: matching.slice(start, end),
 			people: this.#people(),
 			next_cursor: end < matching.length ? cursorAfter(end) : null
-		} satisfies AuditPage;
+		} satisfies Omit<AuditPage, 'audit_entries'> & { audit_entries: SentEntry[] };
 		return (route) => route.fulfill({ json: page, headers: { 'cache-control': 'no-store' } });
 	}
 

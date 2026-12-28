@@ -216,6 +216,9 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
     actions.sort_unstable();
     let expected = [
         "first_admin_named",
+        "github_app_connected",
+        "github_private_key_saved",
+        "github_webhook_secret_saved",
         "model_changed",
         "model_key_saved",
         "role_given",
@@ -243,9 +246,12 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
         .map(|operation| (&*operation.method, &*operation.path))
         .collect();
     without_entries.sort_unstable();
-    // A sign-out changes only the session of the person who asks. A test of the model endpoint saves nothing.
+    // A sign-out changes only the session of the person who asks. The start of a registration gives Fixes nothing yet.
+    // The two tests of a connection save nothing.
     let expected = [
         ("DELETE", "/api/v1/sessions/current"),
+        ("POST", "/api/v1/github-registrations"),
+        ("POST", "/api/v1/github-tests"),
         ("POST", "/api/v1/model-tests"),
     ];
     assert_eq!(without_entries, expected);

@@ -2,6 +2,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { type Answer, answers, expect, people, signInSettings, test } from './built-interface';
 import type { PeoplePage } from './lib/api/client';
+import { ADMIN_SUMMARY } from './github-panel';
 
 const NOT_FOUND = 'This page does not exist.';
 const LAST_ADMIN = 'Fixes needs one Admin who can sign in. Make another person Admin first.';
@@ -97,14 +98,18 @@ test('the Admin sees each person with the role, and the sign-in settings without
 	await expect(title(page, 'Settings')).toBeVisible();
 	// Settings opens Personal, so that it asks for no data of people.
 	expect(server.peopleAsked).toEqual([]);
-	await expect(page.getByRole('main')).toContainText(
-		'The model, who can use Fixes, who changed what, and your own settings.'
-	);
+	await expect(page.getByRole('main')).toContainText(ADMIN_SUMMARY);
 	await accessLink(page).click();
 	await expect(page).toHaveURL('/settings/access');
 	await expect(page).toHaveTitle('Access · Fixes');
 	await expect(page.getByRole('heading', { level: 2, name: 'Access' })).toBeVisible();
-	await expect(panels(page)).toHaveText([/^Model/, /^Access/, /^Audit record/, /^Personal/]);
+	await expect(panels(page)).toHaveText([
+		/^GitHub/,
+		/^Model/,
+		/^Access/,
+		/^Audit record/,
+		/^Personal/
+	]);
 	await expect(accessLink(page)).toHaveAttribute('aria-current', 'true');
 	await expect(panels(page).last()).not.toHaveAttribute('aria-current');
 

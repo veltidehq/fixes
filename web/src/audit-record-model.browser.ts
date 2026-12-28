@@ -52,7 +52,7 @@ test('the filter has the two actions of the model settings, and Show asks for th
 	await page.goto(PATH);
 	await expect(entryRows(page)).toHaveCount(5);
 	const actions = panel(page).getByRole('group', { name: 'Action' }).getByRole('checkbox');
-	await expect(actions).toHaveCount(5);
+	await expect(actions).toHaveCount(8);
 	await expect(action(page, CHANGED)).not.toBeChecked();
 	await expect(action(page, KEY_SAVED)).not.toBeChecked();
 

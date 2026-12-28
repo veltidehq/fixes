@@ -33,6 +33,11 @@ impl Browser {
         }
     }
 
+    /// The address of the program, which is also the `Origin` of its pages.
+    pub fn address(&self) -> &str {
+        &self.url
+    }
+
     pub async fn get(&mut self, path: &str) -> TestResult<Answer> {
         self.send("GET", path, None).await
     }

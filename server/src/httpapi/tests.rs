@@ -9,6 +9,7 @@ use tower::ServiceExt;
 
 mod answers;
 mod contract;
+mod github;
 mod metrics;
 mod model;
 mod role_check;

@@ -333,7 +333,8 @@ test('the panel asks for nothing until Fixes knows who the person is', async ({ 
 
 for (const { path, name } of [
 	{ path: '/settings/audit-record', name: /^Audit record/ },
-	{ path: '/settings/model', name: /^Model/ }
+	{ path: '/settings/model', name: /^Model/ },
+	{ path: '/settings/github', name: /^GitHub/ }
 ]) {
 	test(`${path} asks for nothing until Fixes knows who the person is`, async ({ page, server }) => {
 		server.sessionAnswer = answers.networkError;
@@ -344,6 +345,7 @@ for (const { path, name } of [
 		await oneTurn(page);
 		expect(server.audit.listAsked).toEqual([]);
 		expect(server.model.asked).toEqual([]);
+		expect(server.github.asked).toEqual([]);
 		server.sessionAnswer = undefined;
 		await page.getByRole('button', { name: 'Try again' }).click();
 		await expect(page.getByRole('link', { name })).toHaveAttribute('aria-current', 'true');

@@ -270,7 +270,7 @@ test('entries without one field are not from Fixes', async ({ page, server }) =>
 			audit_entries: [without(auditEntries.given, field)]
 		})),
 		...Object.keys(person).map((field) => ({ ...whole, people: [without(person, field)] })),
-		{ ...whole, audit_entries: [{ ...entry, person, action: 'role_lost' }] },
+		{ ...whole, audit_entries: [{ ...entry, person, action: 7 }] },
 		{ ...whole, audit_entries: [{ ...entry, person, created_at: 'yesterday' }] }
 	];
 	for (const json of pages) {

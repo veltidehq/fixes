@@ -1,6 +1,7 @@
 // Opens the built interface with a pretend server, for the browser tests.
 import { type Page, type Route, expect, test as base } from '@playwright/test';
 import { AuditRecord } from './built-audit-record';
+import { Github } from './built-github';
 import { Model } from './built-model';
 import type { PeoplePage, Person, SignInSettings } from './lib/api/client';
 
@@ -41,7 +42,9 @@ export const answers = {
 	lastAdmin: refusal(409, 'last_admin', 'Fixes needs one Admin who can sign in.'),
 	tooManyEntries: refusal(400, 'too_many_entries', 'More than 50,000 entries match.'),
 	addressNotPermitted: refusal(400, 'address_not_permitted', 'This address is not permitted.'),
-	keyNeeded: refusal(400, 'key_needed', 'This address needs its key.')
+	keyNeeded: refusal(400, 'key_needed', 'This address needs its key.'),
+	registrationUnknown: refusal(400, 'registration_unknown', 'Fixes does not know this state.'),
+	notConnected: refusal(400, 'not_connected', 'Fixes has no App that it can use.')
 } satisfies Record<string, Answer>;
 
 /** An answer that waits until the test lets it go. */
@@ -116,14 +119,22 @@ export class Server {
 	audit = new AuditRecord(answers);
 	/** The model settings and the connection test, which only an Admin uses. */
 	model = new Model(answers);
+	/** The GitHub connection, its registration and its test, which only an Admin uses. */
+	github = new Github(answers);
+	/** The address at which the browser finds Fixes. */
+	readonly #origin: string;
 
 	/** Whether the last call to the API had the cookie of the session, without which nobody is signed in. */
 	#hasCookie = false;
 
+	constructor(origin: string) {
+		this.#origin = origin;
+	}
+
 	async handle(route: Route): Promise<void> {
 		const request = route.request();
 		const { origin, pathname, searchParams } = new URL(request.url());
-		expect(origin, 'the page asks only its own server').toBe(ORIGIN);
+		expect(origin, 'the page asks only its own server').toBe(this.#origin);
 		if (pathname === '/readyz') {
 			this.asked += 1;
 			return this.answer(route);
@@ -158,7 +169,7 @@ export class Server {
 			return route.fulfill({ json: this.person, headers: { 'cache-control': 'no-store' } });
 		}
 		expect(`${request.method()} ${pathname}`).toBe('DELETE /api/v1/sessions/current');
-		expect(request.headers().origin, 'the real server refuses another origin').toBe(ORIGIN);
+		expect(request.headers().origin, 'the real server refuses another origin').toBe(this.#origin);
 		this.person = undefined;
 		return route.fulfill({ status: 204 });
 	}
@@ -171,7 +182,7 @@ export class Server {
 		const operation = `${request.method()} ${id ? '/api/v1/people/:id' : pathname}`;
 		const isChange = operation === 'PATCH /api/v1/people/:id';
 		if (isChange) {
-			expect(request.headers().origin, 'the real server refuses another origin').toBe(ORIGIN);
+			expect(request.headers().origin, 'the real server refuses another origin').toBe(this.#origin);
 		}
 		if (!this.person || !this.#hasCookie) return answers.signedOut(route);
 		// Also for an address that does not exist, so that `refused` counts each call without the role.
@@ -181,6 +192,7 @@ export class Server {
 		}
 		if (this.audit.isAsked(route)) return this.audit.handle(route);
 		if (this.model.isAsked(route)) return this.model.handle(route, this.person.name);
+		if (this.github.isAsked(route)) return this.github.handle(route, this.person.name);
 		const reads = ['GET /api/v1/people', 'GET /api/v1/sign-in-settings'];
 		if (!isChange && !reads.includes(operation)) return answers.notFound(route);
 		if (isChange && id) return this.#changeRole(route, id);
@@ -227,11 +239,13 @@ export class Server {
 export const test = base.extend<{ server: Server }>({
 	baseURL: ORIGIN,
 	server: [
-		async ({ page, context }, use) => {
-			const server = new Server();
+		async ({ page, context, baseURL }, use) => {
+			// A test can put Fixes at another address with `test.use({ baseURL })`.
+			const home = baseURL ?? ORIGIN;
+			const server = new Server(home);
 			const attributes = { secure: true, httpOnly: true, sameSite: 'Strict' } as const;
-			await context.addCookies([{ ...SESSION_COOKIE, url: ORIGIN, ...attributes }]);
-			const problems = collectProblems(page);
+			await context.addCookies([{ ...SESSION_COOKIE, url: home, ...attributes }]);
+			const problems = collectProblems(page, home);
 			await page.route('**/*', (route) => server.handle(route));
 			await use(server);
 			expect(problems).toEqual([]);
@@ -242,14 +256,14 @@ export const test = base.extend<{ server: Server }>({
 	]
 });
 
-function collectProblems(page: Page): string[] {
+function collectProblems(page: Page, home: string): string[] {
 	const problems: string[] = [];
 	page.on('pageerror', (error) => problems.push(String(error)));
 	page.on('console', (message) => {
 		// The browser itself reports each failed answer of these paths, which some tests ask for.
-		const { origin, pathname } = new URL(message.location().url || ORIGIN);
+		const { origin, pathname } = new URL(message.location().url || home);
 		const isExpected =
-			origin === ORIGIN && (pathname === '/readyz' || pathname.startsWith('/api/v1/'));
+			origin === home && (pathname === '/readyz' || pathname.startsWith('/api/v1/'));
 		if (['error', 'warning'].includes(message.type()) && !isExpected) problems.push(message.text());
 	});
 	return problems;

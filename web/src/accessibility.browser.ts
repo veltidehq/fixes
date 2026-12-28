@@ -21,6 +21,7 @@ const paths = [
 	'/outcomes',
 	'/settings',
 	'/settings/personal',
+	'/settings/github',
 	'/settings/model',
 	'/settings/access',
 	'/settings/audit-record',
@@ -66,8 +67,9 @@ for (const theme of ['light', 'dark']) {
 				if (!focused) break;
 				names.push(focused);
 			}
-			// The second line of the row Model is free.
+			// The second line of the rows GitHub and Model is free.
 			const list = [
+				expect.stringMatching(/^GitHub /),
 				expect.stringMatching(/^Model /),
 				'Access People and sign-in',
 				'Audit record Who changed what',
@@ -382,7 +384,7 @@ for (const theme of ['light', 'dark']) {
 test('the focus is visible on a list row and on the link of the error page', async ({ page }) => {
 	await page.setViewportSize({ width: 320, height: 640 });
 	for (const [path, name] of [
-		['/settings', 'Model'],
+		['/settings', 'GitHub'],
 		['/nothing-here', 'Go to Home']
 	] as const) {
 		await page.goto(path);
@@ -400,5 +402,5 @@ test('the skip link moves the focus past the sidebar', async ({ page }) => {
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('main')).toBeFocused();
 	await page.keyboard.press('Tab');
-	await expect(page.getByRole('link', { name: /^Model/ })).toBeFocused();
+	await expect(page.getByRole('link', { name: /^GitHub/ })).toBeFocused();
 });

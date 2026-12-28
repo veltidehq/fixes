@@ -1,0 +1,168 @@
+//! Fixes can send GitHub only the calls of one closed list. None of them can merge, approve or write a branch.
+//! Limit: this reads text, not Rust syntax. The Code Review reads the functions.
+
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
+/// Each address in `calls.rs`, with `{}` for each value. A new one needs a reason why it cannot change a branch.
+const ADDRESSES: [&str; 5] = [
+    "/app",
+    "/app-manifests/{}/conversions",
+    "/app/installations",
+    "/app/installations/{}/access_tokens",
+    "/installation/repositories",
+];
+/// Other texts with a `/`: the two forms of the API address and the type of the answer.
+const OTHER_TEXTS: [&str; 5] = [
+    "https://api.github.com",
+    "https://github.com",
+    "/api/v3",
+    "{}/api/v3",
+    "application/vnd.github+json",
+];
+/// What sends a request, or makes a client that can.
+const SENDS: [&str; 5] = [
+    "reqwest",
+    ".send(",
+    "secrets::client",
+    "Octocrab",
+    "::instance(",
+];
+/// The only methods of the list. The others can change something at GitHub.
+const METHODS: [&str; 8] = [
+    "Method::PUT",
+    "Method::PATCH",
+    "Method::DELETE",
+    ".put(",
+    ".patch(",
+    ".delete(",
+    "from_bytes",
+    "graphql",
+];
+
+/// The code without its comments.
+fn code_of(text: &str) -> String {
+    let is_code = |line: &&str| !line.trim_start().starts_with("//");
+    text.lines().filter(is_code).collect::<Vec<_>>().join("\n")
+}
+
+/// A text of the code with `{}` for each named value, and without the query.
+fn template(text: &str) -> String {
+    let path = text.split('?').next().unwrap_or("");
+    let mut parts = path.split('{');
+    let mut template = parts.next().unwrap_or("").to_owned();
+    for part in parts {
+        template += "{}";
+        template += part.split_once('}').map_or("", |(_, after)| after);
+    }
+    template
+}
+
+/// Each problem in the files of the module: its name in the folder, and its text.
+fn problems(files: &[(String, String)]) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut addresses = BTreeSet::new();
+    for (file, text) in files {
+        let code = code_of(text);
+        if file == "calls.rs" {
+            let texts = code.split('"').skip(1).step_by(2);
+            let texts = texts.filter(|text| text.contains('/')).map(template);
+            addresses.extend(texts.filter(|text| !OTHER_TEXTS.contains(&&**text)));
+            let found = METHODS.iter().filter(|method| code.contains(*method));
+            problems.extend(found.map(|method| format!("calls.rs has {method}")));
+        } else {
+            let found = SENDS.iter().filter(|sender| code.contains(*sender));
+            problems.extend(found.map(|sender| format!("{file} has {sender}")));
+        }
+    }
+    let expected = ADDRESSES.map(str::to_owned).into();
+    for address in addresses.symmetric_difference(&expected) {
+        let problem = if expected.contains(address) {
+            "is not in calls.rs"
+        } else {
+            "is not in the list of the test"
+        };
+        problems.push(format!("{address} {problem}"));
+    }
+    problems
+}
+
+/// Each file of the module outside its tests.
+fn files_of(folder: &Path, inside: &str) -> TestResult<Vec<(String, String)>> {
+    let mut files = Vec::new();
+    let entries = fs::read_dir(folder)
+        .map_err(|error| format!("the module {} is not there: {error}", folder.display()))?;
+    for entry in entries {
+        let path = entry?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let name = format!("{inside}{name}");
+        if path.is_dir() && !name.ends_with("tests") {
+            files.extend(files_of(&path, &format!("{name}/"))?);
+        } else if name.ends_with(".rs") && !name.ends_with("tests.rs") {
+            files.push((name, fs::read_to_string(&path)?));
+        }
+    }
+    Ok(files)
+}
+
+#[test]
+fn only_the_closed_list_goes_to_github() -> TestResult {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/github");
+    let files = files_of(&folder, "")?;
+    assert_eq!(problems(&files), Vec::<String>::new());
+    Ok(())
+}
+
+#[test]
+fn another_call_fails_the_same_check() {
+    let good = "/// `/repos/x/merge` is not here.\nconst CALLS: [&str; 5] = [\"/app\", \"/app-manifests/{code}/conversions\",\n \
+         \"/app/installations?per_page=100\", \"/app/installations/{id}/access_tokens\",\n \
+         \"/installation/repositories\"];\nfn api() { \"{address}/api/v3\" }\nfn go() { client.send() }\n";
+    let check = |calls: &str, form: &str| {
+        let file = |name: &str, text: &str| (name.to_owned(), text.to_owned());
+        problems(&[file("calls.rs", calls), file("form.rs", form)])
+    };
+    let form = "fn page() { \"<form>\" }\n";
+    assert_eq!(check(good, form), Vec::<String>::new());
+
+    let more = |line: &str| format!("{good}{line}\n");
+    for (calls, form, expected) in [
+        (
+            more("fn merge() { format!(\"/repos/{owner}/{name}/pulls/{number}/merge\") }"),
+            form,
+            "/repos/{}/{}/pulls/{}/merge is not in the list of the test",
+        ),
+        (
+            more("fn push() { \"repos/x/git/refs\" }"),
+            form,
+            "repos/x/git/refs is not in the list of the test",
+        ),
+        (
+            more("fn change() { Method::PATCH }"),
+            form,
+            "calls.rs has Method::PATCH",
+        ),
+        (
+            good.replace("\"/installation/repositories\"", ""),
+            form,
+            "/installation/repositories is not in calls.rs",
+        ),
+        (
+            good.to_owned(),
+            "fn go() { request.send() }",
+            "form.rs has .send(",
+        ),
+        (
+            good.to_owned(),
+            "use reqwest::Client;",
+            "form.rs has reqwest",
+        ),
+    ] {
+        assert_eq!(check(&calls, form), [expected]);
+    }
+    assert_eq!(problems(&[]).len(), ADDRESSES.len());
+}

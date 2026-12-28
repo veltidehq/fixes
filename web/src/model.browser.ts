@@ -56,7 +56,13 @@ test('the Admin opens the panel Model: the row above Access, three fields with a
 	await expect(page).toHaveURL(PATH);
 	await expect(page).toHaveTitle('Model · Fixes');
 	await expect(page.getByRole('heading', { level: 2, name: 'Model', exact: true })).toBeVisible();
-	await expect(panels(page)).toHaveText([/^Model/, /^Access/, /^Audit record/, /^Personal/]);
+	await expect(panels(page)).toHaveText([
+		/^GitHub/,
+		/^Model/,
+		/^Access/,
+		/^Audit record/,
+		/^Personal/
+	]);
 	await expect(modelLink(page)).toHaveAttribute('aria-current', 'true');
 
 	// Fixes has no connection yet: each field is empty, and nothing says that a key is saved.
