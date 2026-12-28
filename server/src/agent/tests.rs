@@ -69,6 +69,7 @@ pub fn answer_examples() -> Vec<(&'static str, Value)> {
         model: MODEL.to_owned(),
         key_saved_at: "2026-12-23T09:12:00.000000Z".to_owned(),
         key_saved_by: "Ada Lovelace".to_owned(),
+        is_key_usable: true,
     };
     let settings = [None, Some(connection)].map(|connection| ModelSettings { connection });
     let pass = ModelTest {

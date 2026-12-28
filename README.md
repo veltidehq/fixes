@@ -67,7 +67,7 @@ Fixes encrypts each credential that an Admin saves, for example the key of the m
 Without a key, with both settings, or with a key that is not usable, the server stops and its log names the setting.
 
 - **Keep the key apart from the database** and from its backups. A person who has both can read the credentials.
-- **Without this key,** Fixes cannot open the saved credentials. After you lose or change it, enter the key of the model again in Settings, Model.
+- **Without this key,** Fixes cannot open the saved credentials. After you lose or change it, Settings, Model says so. Enter the key of the model there again.
 - **An upgrade** from a version without this setting needs it before the first start.
 
 ## Set up sign-in
@@ -131,7 +131,7 @@ The record has limits:
 
 ### Let other people open Fixes
 
-The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. It must wait at least 50 seconds for an answer, because a test of the model can take that long. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
+The port is open only on your own machine. Put a proxy with HTTPS in front of it, and set `FIXES_URL` to the address of the proxy. The proxy must send all paths to Fixes and must not change the header `Origin`. It must wait at least 50 seconds for an answer, because a test of the model can take that long. If it keeps connections to Fixes open without a request, it must close them in less than 75 seconds, because Fixes closes them then. Fixes calls your provider at each request to `/sign-in`, so let the proxy limit how often one client opens the addresses below `/sign-in`.
 
 ### A company certificate or an outgoing proxy
 

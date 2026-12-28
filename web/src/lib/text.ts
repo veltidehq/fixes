@@ -60,6 +60,8 @@ export const text = {
 		key: 'Key',
 		keySaved: (moment: string, person: string) => `Saved on ${moment} by ${person}`,
 		keepsKey: 'Leave the field empty to keep this key. Nobody can read it again.',
+		keyNotUsable:
+			'Fixes cannot open the saved key, because its encryption key is another one now. Enter the key again.',
 		keyOfOtherAddress: (address: string) =>
 			`The saved key belongs to ${address}. Enter the key for the new address.`,
 		save: 'Save',

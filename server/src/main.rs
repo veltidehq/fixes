@@ -5,6 +5,8 @@ mod agent;
 #[path = "main/database.rs"]
 mod database;
 mod httpapi;
+#[path = "main/ports.rs"]
+mod ports;
 mod secrets;
 
 use std::env;
@@ -129,32 +131,27 @@ async fn run(counts: Counts) -> Result<()> {
     tracing::info!(address = %listener.local_addr()?, "Fixes listens");
     let (begin_stop, stop_begins) = oneshot::channel::<()>();
     let router = httpapi::router(pool.clone(), access, agent, &config.web, counts.clone());
-    let mut server = pin!(
-        axum::serve(listener, router)
-            .with_graceful_shutdown(async { stop_begins.await.unwrap_or_default() })
-            .into_future()
-    );
+    let stop = async { stop_begins.await.unwrap_or_default() };
+    let mut server = pin!(ports::serve(listener, router, stop));
     let metrics = async {
         match metrics {
-            Some(listener) => axum::serve(listener, counts.routes()).await,
+            Some(listener) => ports::serve(listener, counts.routes(), pending()).await,
             None => pending().await,
         }
     };
     tokio::select! {
-        ended = &mut server => return Ok(ended?),
+        () = &mut server => return Ok(()),
         // Nothing waits for this port at the stop, so a slow scrape does not make the stop longer.
-        ended = metrics => return Ok(ended?),
+        () = metrics => return Ok(()),
         () = stop_signal(&mut terminate, &mut interrupt) => {}
     }
     drop(begin_stop);
     let finish = async {
-        server.await?;
+        server.await;
         pool.close().await;
-        anyhow::Ok(())
     };
-    match timeout(STOP_LIMIT, finish).await {
-        Ok(finished) => finished?,
-        Err(_) => tracing::warn!("a request did not end in time"),
+    if timeout(STOP_LIMIT, finish).await.is_err() {
+        tracing::warn!("a request did not end in time");
     }
     tracing::info!("Fixes stopped");
     Ok(())
@@ -171,7 +168,12 @@ async fn listen_for_prometheus(address: Option<SocketAddr>) -> Result<Option<Tcp
 }
 
 fn log_as_json(counts: Counts) {
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // An empty value, or a space beside a level, would hide each line, also the one that says why Fixes stops.
+    let levels = env::var("RUST_LOG").unwrap_or_default();
+    let levels: Vec<_> = levels.split(',').map(str::trim).collect();
+    let levels = Some(levels.join(",")).filter(|levels| !levels.is_empty());
+    let filter = levels.and_then(|levels| EnvFilter::try_new(levels).ok());
+    let filter = filter.unwrap_or_else(|| EnvFilter::new("info"));
     let lines = tracing_subscriber::fmt::layer().json().flatten_event(true);
     tracing_subscriber::registry()
         .with(lines.with_filter(filter))

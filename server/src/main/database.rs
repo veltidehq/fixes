@@ -178,3 +178,38 @@ async fn check_migrations(connection: &mut PgConnection) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    /// Each migration and the SHA-384 of its file. A new migration adds a row.
+    /// NOTE: never change a row. An install that has the migration refuses the changed file and does not start.
+    const RELEASED: [(i64, &str); 4] = [
+        (
+            1,
+            "2f421abdf884dbbca9640c154957dc581184f4383d3bc062ffcdee4de0cc4d49ea1efe443c7ee616f1fa56b5e1468805",
+        ),
+        (
+            2,
+            "ef3b43d40fbcf59da3e2813afd33c22ca7bad9cef1654fa83640eee8871a5d74aa5b9a60bf67b7353ed8d204328b3e3e",
+        ),
+        (
+            3,
+            "9ce0aefe0439f2d51c08f8939031462770ca9459fb2485805732c5192adb438db60f540ad391e743cd658b97c1e2a46e",
+        ),
+        (
+            4,
+            "09deabe2dce66d78055f18d75992411d6ccdc0028468a88172605262c45a2ec01a45cc71e52bf9e350c61dfe9bb93fc4",
+        ),
+    ];
+
+    #[test]
+    fn a_released_migration_never_changes() {
+        let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let migrations: Vec<(i64, String)> = sqlx::migrate!()
+            .iter()
+            .map(|one| (one.version, hex(&one.checksum)))
+            .collect();
+        let released = RELEASED.map(|(version, checksum)| (version, checksum.to_owned()));
+        assert_eq!(migrations, released);
+    }
+}

@@ -138,14 +138,7 @@ impl Secrets {
         credential: Credential,
         address: &str,
     ) -> Result<Option<String>, Error> {
-        let encrypted: Option<Vec<u8>> = sqlx::query_scalar(
-            "SELECT encrypted_value FROM secrets.credentials WHERE name = $1 AND address = $2",
-        )
-        .bind(credential.name())
-        .bind(address)
-        .fetch_optional(&mut **transaction)
-        .await?;
-        let Some(encrypted) = encrypted else {
+        let Some(encrypted) = encrypted_value(transaction, credential, address).await? else {
             return Ok(None);
         };
         let value = self.key.open(credential, address, &encrypted);
@@ -157,4 +150,29 @@ impl Secrets {
         }
         Ok(value)
     }
+
+    /// Says whether `open` would give a value. No warning, because nobody needs the value now.
+    pub async fn is_usable(
+        &self,
+        transaction: &mut Transaction<'_, Postgres>,
+        credential: Credential,
+        address: &str,
+    ) -> Result<bool, Error> {
+        let encrypted = encrypted_value(transaction, credential, address).await?;
+        Ok(encrypted.is_some_and(|value| self.key.open(credential, address, &value).is_some()))
+    }
+}
+
+async fn encrypted_value(
+    transaction: &mut Transaction<'_, Postgres>,
+    credential: Credential,
+    address: &str,
+) -> Result<Option<Vec<u8>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT encrypted_value FROM secrets.credentials WHERE name = $1 AND address = $2",
+    )
+    .bind(credential.name())
+    .bind(address)
+    .fetch_optional(&mut **transaction)
+    .await
 }

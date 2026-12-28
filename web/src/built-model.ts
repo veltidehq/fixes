@@ -106,8 +106,9 @@ export class Model {
 		const change = read(body);
 		if (!change) return this.#refusals.invalidRequest;
 		if (!isPermitted(change.address)) return this.#refusals.addressNotPermitted;
-		// SEC-8: a saved key is only for the complete address with which it was saved.
-		const hasSavedKey = this.connection?.address === change.address;
+		// A saved key is only for the complete address with which it was saved.
+		const hasSavedKey =
+			this.connection?.is_key_usable && this.connection.address === change.address;
 		if (change.key === undefined && !hasSavedKey) return this.#refusals.keyNeeded;
 		return step(change);
 	}
@@ -120,7 +121,8 @@ export class Model {
 				address,
 				model,
 				key_saved_at: kept?.key_saved_at ?? this.now,
-				key_saved_by: kept?.key_saved_by ?? person
+				key_saved_by: kept?.key_saved_by ?? person,
+				is_key_usable: true
 			};
 			return this.sendSettings;
 		});

@@ -6,6 +6,7 @@ pub(crate) mod endpoint;
 mod log;
 mod one_address;
 mod refused;
+mod role_gone;
 mod saved_together;
 mod two_saves;
 mod upgrade;

@@ -108,12 +108,7 @@ async fn change_in(
     // The lock of the sign-in: two changes at the same time must not both see the other Admin.
     lock_people(transaction).await?;
     // This request perhaps waited for the lock while another one took the role.
-    let is_by_admin: Option<bool> =
-        sqlx::query_scalar("SELECT is_admin FROM access.people WHERE id = $1")
-            .bind(change.by)
-            .fetch_optional(&mut **transaction)
-            .await?;
-    if is_by_admin != Some(true) {
+    if !audit::is_still_admin(transaction, change.by).await? {
         return Ok(Err(Error::Forbidden));
     }
     let person: Option<Person> =

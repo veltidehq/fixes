@@ -1,8 +1,14 @@
 //! The operations of the model: what Fixes reads, and that no answer and no log line repeats the key.
 
-use axum::http::header::CONTENT_TYPE;
+use std::convert::Infallible;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
-use super::contract::openapi;
+use axum::body::Bytes;
+use axum::http::header::CONTENT_TYPE;
+use hyper::body::Frame;
+
+use super::contract::{PERSON, openapi, operations};
 use super::role_check::{as_admin, call, json_request};
 use super::*;
 use crate::access::{Log, log_everything};
@@ -138,5 +144,38 @@ async fn fixes_reads_the_model_change_that_the_contract_describes() {
                 "{path} {name}"
             );
         }
+    }
+}
+
+/// The first part of a body whose rest never comes.
+struct Endless(Option<&'static str>);
+
+impl hyper::body::Body for Endless {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        match self.0.take() {
+            Some(start) => Poll::Ready(Some(Ok(Frame::data(start.into())))),
+            None => Poll::Pending,
+        }
+    }
+}
+
+/// The role check is over when Fixes reads the body, so a body without an end would keep the role of that moment.
+#[tokio::test(start_paused = true)]
+async fn a_body_that_does_not_end_is_refused_in_time() {
+    for operation in operations() {
+        let path = &operation.path.replace("{person_id}", PERSON);
+        let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
+        let body = Body::new(Endless(Some(&good_body(path)[..10])));
+        let request = json_request(method, path, Some("application/json"), body);
+        let begin = tokio::time::Instant::now();
+        let answer = refusal(call(as_admin, 1, request).await).await;
+        assert_eq!(answer, (400, "invalid_request".to_owned()), "{path}");
+        assert_eq!(begin.elapsed().as_secs(), 5, "{path}");
     }
 }

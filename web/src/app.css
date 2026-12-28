@@ -322,9 +322,13 @@
 /* High contrast mode removes our backgrounds, and only they show what is selected. */
 @media (forced-colors: active) {
 	[aria-current],
-	label:has(:checked) {
+	label:has(> [type='radio']:checked) {
 		forced-color-adjust: none;
 		background: SelectedItem;
 		color: SelectedItemText;
+	}
+
+	[aria-current] * {
+		color: inherit;
 	}
 }

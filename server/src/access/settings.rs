@@ -30,7 +30,11 @@ pub(super) struct SignIn {
 impl Settings {
     /// Without the four sign-in settings, Fixes starts and nobody can use it. Only some of them are a mistake.
     pub fn read(setting: impl Fn(&str) -> Option<String>) -> Result<Self, Error> {
-        let value = |name| setting(name).filter(|value| !value.trim().is_empty());
+        // A file for a Kubernetes Secret often ends with a line break, which is no part of the value.
+        let value = |name| {
+            let value = setting(name)?.trim().to_owned();
+            (!value.is_empty()).then_some(value)
+        };
         let url = value("FIXES_URL").unwrap_or_else(|| DEFAULT_URL.to_owned());
         let url = Url::parse(&url)
             .ok()
@@ -50,8 +54,7 @@ impl Settings {
             ] => Some(SignIn {
                 issuer: read_issuer(issuer)?,
                 client_id: ClientId::new(client_id),
-                // A file for a Kubernetes Secret often ends with a line break, and the provider then refuses each sign-in.
-                client_secret: ClientSecret::new(client_secret.trim().to_owned()),
+                client_secret: ClientSecret::new(client_secret),
                 first_admin,
             }),
             some => {
@@ -88,13 +91,19 @@ mod tests {
     }
 
     #[test]
-    fn spaces_and_line_breaks_around_the_client_secret_are_not_a_part_of_it() {
+    fn spaces_and_line_breaks_around_a_value_are_not_a_part_of_it() {
         let settings = Settings::read(|name| match name {
-            "FIXES_URL" => None,
-            "FIXES_OIDC_ISSUER" => Some("https://accounts.example".to_owned()),
+            "FIXES_URL" => Some(" https://fixes.example\n".to_owned()),
+            "FIXES_OIDC_ISSUER" => Some("\thttps://accounts.example \n".to_owned()),
             _ => Some(" a-value\r\n".to_owned()),
         });
-        let sign_in = settings.ok().unwrap().sign_in.unwrap();
+        let settings = settings.ok().unwrap();
+        assert_eq!(settings.url.as_str(), "https://fixes.example/");
+        let sign_in = settings.sign_in.unwrap();
+        // The provider must name exactly this issuer, and the first Admin must have exactly this address.
+        assert_eq!(sign_in.issuer.as_str(), "https://accounts.example");
+        assert_eq!(sign_in.client_id.as_str(), "a-value");
+        assert_eq!(sign_in.first_admin, "a-value");
         assert_eq!(sign_in.client_secret.secret(), "a-value");
 
         // A file with only a line break is a missing secret, not an empty one.

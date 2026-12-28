@@ -171,17 +171,23 @@ async fn container_a_new_encryption_key_needs_the_model_key_again() -> TestResul
 
     let (old, new) = (encryption_key(), other_encryption_key());
     install.fixes.start_again_with_encryption_key(&new).await?;
-    // Fixes still says who saved the key and when, but it cannot open the value.
-    assert_eq!(connection(&mut ada).await?, before);
+    // Fixes still says who saved the key and when, and that it cannot open the value.
+    let mut without_key = before.clone();
+    without_key["is_key_usable"] = false.into();
+    assert_eq!(connection(&mut ada).await?, without_key);
+    // A warning for each look at the panel would raise the count that operators watch.
+    assert!(!install.fixes.log_so_far()?.contains(DOES_NOT_OPEN));
     let refused = test(&mut ada, &address, MODEL, None).await?;
     assert_eq!(refusal(&refused), key_needed());
     let refused = save(&mut ada, &address, "another-model", None).await?;
     assert_eq!(refusal(&refused), key_needed());
     assert!(endpoint.take_received().is_empty());
-    assert_eq!(connection(&mut ada).await?, before, "nothing is saved");
+    let now = connection(&mut ada).await?;
+    assert_eq!(now, without_key, "nothing is saved");
 
     let again = save(&mut ada, &address, MODEL, Some(KEY)).await?;
     assert_eq!(again.status, 200, "{again:?}");
+    assert_eq!(again.json()?["connection"]["is_key_usable"], true);
     let tested = test(&mut ada, &address, MODEL, None).await?;
     assert_eq!(outcome(&tested)?.0, passed());
     // With the first encryption key again, the first value does not come back.

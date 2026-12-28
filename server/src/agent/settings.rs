@@ -24,6 +24,8 @@ pub struct Connection {
     pub model: String,
     pub key_saved_at: String,
     pub key_saved_by: String,
+    /// `false` after somebody replaced the encryption key.
+    pub is_key_usable: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -60,6 +62,9 @@ pub async fn save(
         sqlx::query("LOCK TABLE agent.model_settings IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *transaction)
             .await?;
+        if !audit::is_still_admin(&mut transaction, actor.id).await? {
+            return Err(Error::Forbidden);
+        }
         match key {
             Some(key) => {
                 let credential = Credential::ModelKey;
@@ -122,15 +127,22 @@ async fn read_in(
             .await?;
     let secrets = &agent.secrets;
     let saved = secrets.saved(transaction, Credential::ModelKey).await?;
-    let connection = settings
-        .zip(saved)
-        .map(|((address, model), saved)| Connection {
-            address,
-            model,
-            key_saved_at: format!("{:.6}", saved.at),
-            key_saved_by: saved.by,
-        });
-    Ok(ModelSettings { connection })
+    let Some(((address, model), saved)) = settings.zip(saved) else {
+        return Ok(ModelSettings { connection: None });
+    };
+    let is_key_usable = secrets
+        .is_usable(transaction, Credential::ModelKey, &address)
+        .await?;
+    let connection = Connection {
+        address,
+        model,
+        key_saved_at: format!("{:.6}", saved.at),
+        key_saved_by: saved.by,
+        is_key_usable,
+    };
+    Ok(ModelSettings {
+        connection: Some(connection),
+    })
 }
 
 /// `start` is the statement that begins the transaction.

@@ -1,6 +1,7 @@
 // Browser tests: the time of the data in the band while the server is away.
 import type { Page } from '@playwright/test';
 import { answers, expect, held, people, signInSettings, test } from './built-interface';
+import { NOT_SAVED, SAVED, address, alert, news, save, savedByMarta } from './model-panel';
 
 const START = new Date('2026-12-23T09:12:00Z');
 
@@ -27,9 +28,9 @@ async function openProblems(page: Page) {
 
 /** The band of the server says that what the person sees is from this time. */
 const expectTime = (page: Page, time: string) =>
-	expect(page.getByRole('main').getByRole('alert')).toHaveText(
-		`Fixes can't be reached. What you see is from ${time}.`
-	);
+	expect(
+		page.getByRole('main').getByRole('alert').filter({ hasText: 'What you see is' })
+	).toHaveText(`Fixes can't be reached. What you see is from ${time}.`);
 
 test('with the server away, the band gives the time when the people were loaded', async ({
 	page,
@@ -71,6 +72,58 @@ test('with the server away, the band gives the time when the entries were loaded
 	await page.clock.fastForward(30_000);
 	await expectTime(page, '09:12');
 	await expect(entries).toHaveCount(3);
+});
+
+test('with the server away, the band gives the time when the model settings were loaded or saved', async ({
+	page,
+	server
+}) => {
+	server.model.connection = savedByMarta;
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/settings/model'));
+	await expect(address(page)).toBeVisible();
+	// Two more answers of the server, the last one at 09:13: the settings are still from 09:12.
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:12');
+
+	// A save without an answer leaves the settings of 09:12 in the page.
+	server.model.saveAnswer = answers.networkError;
+	await save(page).click();
+	await expect(alert(page)).toHaveText(NOT_SAVED);
+	await expectTime(page, '09:12');
+
+	// The answer to a save has the settings of that moment.
+	server.model.saveAnswer = undefined;
+	await save(page).click();
+	await expect(news(page, SAVED)).toBeVisible();
+	await expectTime(page, '09:13');
+	await openProblems(page);
+	await expectTime(page, '09:13');
+});
+
+test('a save that ends after the person left the panel gives no time to another page', async ({
+	page,
+	server
+}) => {
+	server.model.connection = savedByMarta;
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/settings/model'));
+	const late = held(server.model.sendSettings);
+	server.model.saveAnswer = late.answer;
+	await save(page).click();
+	await afterReadyz(page, () => openProblems(page));
+	const answered = page.waitForResponse('**/api/v1/model-settings');
+	late.release();
+	await (await answered).finished();
+	// Two more answers of the server, the last one at 09:13.
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:13');
 });
 
 test('people who come after the person left the panel give no time to another page', async ({

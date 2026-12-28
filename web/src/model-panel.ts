@@ -31,6 +31,8 @@ export const KEY_NEEDED = 'Fixes has no key for this address. Enter the key.';
 export const RUNNING = 'The test runs. It can take up to 50 seconds.';
 export const TESTING = 'Testing…';
 export const PASSED = 'The connection works. The model called the tool of the test.';
+export const KEY_NOT_USABLE =
+	'Fixes cannot open the saved key, because its encryption key is another one now. Enter the key again.';
 export const keyOfOtherAddress = (saved: string) =>
 	`The saved key belongs to ${saved}. Enter the key for the new address.`;
 /** After the words of a reason, when the endpoint answered. */
@@ -41,7 +43,8 @@ export const savedByMarta: Connection = {
 	address: ADDRESS,
 	model: MODEL,
 	key_saved_at: '2026-12-23T09:12:00.000000Z',
-	key_saved_by: 'Marta'
+	key_saved_by: 'Marta',
+	is_key_usable: true
 };
 
 export const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title]');

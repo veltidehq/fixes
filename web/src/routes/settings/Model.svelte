@@ -20,6 +20,7 @@
 		rows={3}
 		ask={getModelSettings}
 		bind:isLoading
+		givesTime
 	>
 		{#snippet children(settings)}
 			<ModelForm {settings} />

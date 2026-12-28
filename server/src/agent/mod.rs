@@ -28,6 +28,8 @@ use settings::ModelSettings;
 #[derive(Debug)]
 pub enum Error {
     InvalidRequest,
+    /// The person lost the role while the request waited.
+    Forbidden,
     /// The address is not `https`, or it has more than a path.
     AddressNotPermitted,
     /// The request has no key, and no saved one opens for its address.
@@ -43,6 +45,7 @@ impl fmt::Display for Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidRequest => formatter.write_str("the request is not readable"),
+            Self::Forbidden => formatter.write_str("the role does not permit this"),
             Self::AddressNotPermitted => formatter.write_str("the address is not permitted"),
             Self::KeyNeeded => formatter.write_str("no key for this address"),
             Self::Database(cause) => write!(formatter, "database: {cause}"),
@@ -82,6 +85,11 @@ impl IntoResponse for Error {
                 StatusCode::BAD_REQUEST,
                 "invalid_request",
                 "Fixes cannot read this request.",
+            ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "Your role does not permit this.",
             ),
             Self::AddressNotPermitted => (
                 StatusCode::BAD_REQUEST,

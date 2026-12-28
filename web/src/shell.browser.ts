@@ -128,6 +128,29 @@ test('high contrast mode still shows what is selected', async ({ page }) => {
 	expect(await background(page.locator('label', { hasText: 'Light' }))).not.toBe(canvas);
 });
 
+test('high contrast mode marks only what is selected, with words that contrast', async ({
+	page
+}) => {
+	await page.emulateMedia({ forcedColors: 'active' });
+	await page.goto('/settings/audit-record');
+	const style = (locator: Locator, name: 'backgroundColor' | 'color') =>
+		locator.evaluate((element, name) => getComputedStyle(element)[name], name);
+	const person = page.getByLabel('Changed by');
+	await expect(person).toBeVisible();
+	const [changedBy, from] = ['Changed by', 'From'].map((hasText) =>
+		page.locator('label', { hasText })
+	);
+	expect(await style(changedBy, 'backgroundColor')).toBe(await style(from, 'backgroundColor'));
+	expect(await style(person, 'color')).not.toBe(await style(person, 'backgroundColor'));
+
+	// Both lines of the selected row are on the same background.
+	const row = page.getByRole('link', { name: /^Audit record/ });
+	const [title, secondLine] = [row.locator('span').first(), row.locator('span').last()];
+	await expect(secondLine).toHaveText('Who changed what');
+	expect(await style(secondLine, 'color')).toBe(await style(title, 'color'));
+	expect(await style(title, 'color')).not.toBe(await style(row, 'backgroundColor'));
+});
+
 // 1280px at 400% zoom is a window of 320px.
 test('at 400% zoom no page scrolls horizontally', async ({ page, server }) => {
 	await page.setViewportSize({ width: 320, height: 256 });

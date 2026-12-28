@@ -152,6 +152,16 @@ fn missing_web_interface_stops_the_start() -> TestResult {
     assert_stops(&output, "FIXES_WEB_DIR")
 }
 
+/// A Compose file with `${RUST_LOG:-}` gives an empty value. The operator still needs the cause of a stop.
+#[test]
+fn an_empty_log_level_or_spaces_around_one_hide_nothing() -> TestResult {
+    for levels in ["", " \n", " info\n", "sqlx=warn, info"] {
+        let output = start_with("log-level", &[("RUST_LOG", levels)])?;
+        assert_stops(&output, "cannot connect to the database")?;
+    }
+    Ok(())
+}
+
 /// The four sign-in settings with good values. The client secret is the value that no log may have.
 const SIGN_IN: [(&str, &str); 4] = [
     ("FIXES_OIDC_ISSUER", "https://accounts.example"),

@@ -8,6 +8,7 @@
 		saveModelSettings,
 		testModel
 	} from '#lib/api/client.js';
+	import { getServerStatus } from '#lib/server-status.svelte.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import { momentInWords, text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
@@ -15,6 +16,7 @@
 
 	let { settings }: { settings: ModelSettings } = $props();
 	const session = getSession();
+	const server = getServerStatus();
 	const id = $props.id();
 	const words = text.model;
 	/** What Fixes has saved. Only the answer to a save changes it. */
@@ -25,7 +27,7 @@
 	/** The address as the server keeps it. */
 	const newAddress = $derived(address.trim().replace(/[/\s]+$/, ''));
 	/** A saved key goes only to the complete address with which it was saved. The server decides again. */
-	const hasSavedKey = $derived(connection?.address === newAddress);
+	const hasSavedKey = $derived(connection?.is_key_usable && connection.address === newAddress);
 	let isSaving = $state(false);
 	let isTesting = $state(false);
 	/** Save and Test can run at the same time, so each one has its own result. */
@@ -74,6 +76,7 @@
 		saveResult = { news: saved ? words.saved : '', failure: problem };
 		if (!saved) return;
 		connection = saved;
+		server.loadedAt = Date.now();
 		// A field that changed while the save was on its way keeps its new value.
 		if (address === sent.address) address = saved.address;
 		if (model === sent.model) model = saved.model;
@@ -143,6 +146,8 @@
 			{#if connection && hasSavedKey}
 				<p>{words.keySaved(momentInWords(connection.key_saved_at), connection.key_saved_by)}</p>
 				<p>{words.keepsKey}</p>
+			{:else if connection && !connection.is_key_usable}
+				<p>{words.keyNotUsable}</p>
 			{:else if connection && newAddress}
 				<p>{words.keyOfOtherAddress(connection.address)}</p>
 			{/if}

@@ -11,6 +11,9 @@ anyhow = "=1.0.105"
 aws-lc-rs = "=1.20.0"
 axum = "=0.8.9"
 base64 = "=0.23.1"
+# Serve the ports, because `axum::serve` has no time limit for a header.
+hyper = { version = "=1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.22", features = ["server-graceful", "service", "tokio"] }
 jiff = { version = "=0.2.46", default-features = false, features = ["std"] }
 jiff-sqlx = { version = "=0.2.2", default-features = false, features = ["postgres"] }
 openidconnect = { version = "=4.1.0", default-features = false, features = ["accept-string-booleans"] }

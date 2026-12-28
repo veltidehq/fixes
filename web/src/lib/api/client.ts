@@ -120,7 +120,8 @@ const isAuditPage = (data: unknown): data is AuditPage =>
 const isModelConnection = (data: unknown): data is ModelConnection =>
 	isObject(data) &&
 	[data.address, data.model, data.key_saved_by].every((value) => typeof value === 'string') &&
-	isTime(data.key_saved_at);
+	isTime(data.key_saved_at) &&
+	typeof data.is_key_usable === 'boolean';
 
 const isModelSettings = (data: unknown): data is ModelSettings =>
 	isObject(data) && (data.connection === null || isModelConnection(data.connection));

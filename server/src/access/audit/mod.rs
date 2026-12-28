@@ -55,6 +55,20 @@ pub struct Actor {
     pub name: String,
 }
 
+/// Says whether the person is an Admin now, and keeps the role until the end of the transaction.
+/// Each change that waits after the role check needs it: the role can go away during the wait.
+pub async fn is_still_admin(
+    transaction: &mut Transaction<'_, Postgres>,
+    person: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let is_admin = sqlx::query_scalar("SELECT is_admin FROM access.people WHERE id = $1 FOR SHARE");
+    let is_admin: Option<bool> = is_admin
+        .bind(person)
+        .fetch_optional(&mut **transaction)
+        .await?;
+    Ok(is_admin == Some(true))
+}
+
 /// Writes the entry of a change in the transaction of that change: `person` did it, and it changed `subject`.
 /// A change that is not about a person has no `subject`. After an error, the caller must not commit.
 pub async fn record(

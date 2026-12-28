@@ -4,6 +4,7 @@ import { type Answer, answers, expect, held, people, test } from './built-interf
 import {
 	ADDRESS,
 	KEY,
+	KEY_NOT_USABLE,
 	LIME,
 	MODEL,
 	NO_SETTINGS,
@@ -104,6 +105,25 @@ test.describe('in a time zone that is not UTC', () => {
 		await expect(panel(page).getByRole('button')).toHaveText(['Save', 'Test']);
 		expect(server.model.asked).toEqual([read]);
 	});
+});
+
+test('with a saved key that Fixes cannot open, the panel asks for the key again', async ({
+	page,
+	server
+}) => {
+	server.model.connection = { ...savedByMarta, is_key_usable: false };
+	await openPanel(page);
+	await expect(address(page)).toHaveValue(ADDRESS);
+	await expectSeen(panel(page).getByText(KEY_NOT_USABLE, { exact: true }));
+	await expect(key(page)).toHaveAccessibleDescription(KEY_NOT_USABLE);
+	await expect(keySavedOn(page)).toHaveCount(0);
+	await expect(key(page)).toHaveAttribute('required');
+
+	await key(page).fill(KEY);
+	await save(page).click();
+	await expect(keySavedOn(page)).toHaveCount(1);
+	await expect(panel(page).getByText(KEY_NOT_USABLE)).toHaveCount(0);
+	await expect(key(page)).not.toHaveAttribute('required');
 });
 
 test('while the model settings are on their way, a status says Loading and no field shows', async ({

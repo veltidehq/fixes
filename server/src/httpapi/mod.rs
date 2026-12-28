@@ -6,6 +6,7 @@ mod roles;
 use std::path::Path;
 use std::time::Duration;
 
+use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
 use axum::http::header::{
     CACHE_CONTROL, CONTENT_SECURITY_POLICY, HeaderName, ORIGIN, REFERRER_POLICY,
@@ -30,6 +31,9 @@ use roles::{RULES, check_roles};
 // Together well below 3 s, the longest time that a readiness request may take.
 const READY_LIMIT: Duration = Duration::from_secs(1);
 const CAUSE_LIMIT: Duration = Duration::from_millis(500);
+// The page waits 5 s for the whole answer.
+const BODY_LIMIT: Duration = Duration::from_secs(5);
+const BODY_BYTES: usize = 2 * 1024 * 1024;
 
 /// On each answer. The page itself has a stricter policy, which cannot say who may put it in a frame.
 const PROTECTION: [(HeaderName, &str); 3] = [
@@ -41,6 +45,7 @@ const PROTECTION: [(HeaderName, &str); 3] = [
 #[derive(Clone, Copy, Debug)]
 enum Error {
     NotReady,
+    InvalidRequest,
     WrongOrigin,
     Forbidden,
     NotFound,
@@ -54,6 +59,11 @@ impl IntoResponse for Error {
                 StatusCode::SERVICE_UNAVAILABLE,
                 "not_ready",
                 "The database does not answer.",
+            ),
+            Self::InvalidRequest => (
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "Fixes cannot read this request.",
             ),
             Self::WrongOrigin => (
                 StatusCode::FORBIDDEN,
@@ -126,7 +136,8 @@ fn require_sessions(v1: Router<Access>, access: &Access) -> Router<Access> {
 /// Closes each operation in `v1` to a request without a session or below its role, and all of `/api` to other sites.
 /// `sessions` is `require_sessions`; only a test without a database gives another one.
 fn api(v1: Router<Access>, access: Access, sessions: Sessions) -> Router {
-    // The last layer runs first, so the role check gets the session.
+    // The last layer runs first, so the role check gets the session, and only then Fixes reads the body.
+    let v1 = v1.route_layer(middleware::from_fn(read_whole_body));
     let v1 = sessions(check_roles(v1, &RULES), &access);
     // NOTE: the 405 comes after both checks here, so that it goes around them.
     let v1 = v1.method_not_allowed_fallback(async || Error::MethodNotAllowed);
@@ -142,6 +153,16 @@ fn api(v1: Router<Access>, access: Access, sessions: Sessions) -> Router {
         // `nest` leaves this one path to the web interface.
         .route_service("/api/", api.clone().into_service())
         .nest("/api", api)
+}
+
+/// Without this limit, a request can wait for its body after the role check as long as the client wants.
+async fn read_whole_body(request: Request, next: Next) -> Result<Response, Error> {
+    let (parts, body) = request.into_parts();
+    let body = timeout(BODY_LIMIT, to_bytes(body, BODY_BYTES)).await;
+    let Ok(Ok(body)) = body else {
+        return Err(Error::InvalidRequest);
+    };
+    Ok(next.run(Request::from_parts(parts, Body::from(body))).await)
 }
 
 /// A browser always says from which site a change comes, so a missing `Origin` is refused too.

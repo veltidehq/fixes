@@ -64,6 +64,7 @@ async fn container_each_answer_names_who_saved_the_key_and_never_the_key() -> Te
     let saved_at = first["key_saved_at"].as_str().ok_or("no key_saved_at")?;
     let expected = json!({"connection": {
         "address": address, "model": MODEL, "key_saved_at": saved_at, "key_saved_by": "Ada Lovelace",
+        "is_key_usable": true,
     }});
     assert_eq!(saved_body, expected, "exactly these fields, so no key");
     // The contract: in UTC, with 6 digits after the second.

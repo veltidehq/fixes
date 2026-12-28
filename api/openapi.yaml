@@ -6,6 +6,8 @@
 #   project_scope: `none`, because there are no Projects yet.
 #   below: the answer to a person below the lowest role, `forbidden` or `not_found`. Only with a lowest role.
 #
+# Each operation answers 400 `invalid_request` when its body does not end in 5 s, also one that needs no body.
+#
 # Each operation that is not a GET has `x-audit`: the values of `AuditAction` that it writes to the audit record, or `none`.
 # A test names each operation that may have `none`.
 openapi: 3.1.0
@@ -583,7 +585,7 @@ components:
             Needed for the first save and for each new address. It goes only to the complete address with which it was saved.
     ModelConnection:
       type: object
-      required: [address, model, key_saved_at, key_saved_by]
+      required: [address, model, key_saved_at, key_saved_by, is_key_usable]
       properties:
         address:
           type: string
@@ -596,6 +598,10 @@ components:
         key_saved_by:
           type: string
           description: The name of the person at that time.
+        is_key_usable:
+          type: boolean
+          description: >-
+            `false` when Fixes cannot open the saved key, because its encryption key is another one now. Then it needs a new key.
     ModelSettings:
       type: object
       required: [connection]

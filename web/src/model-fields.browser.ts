@@ -188,7 +188,7 @@ test('model settings without one field, or with a time that nobody can read, are
 		...Object.keys(savedByMarta).map((field) => ({ connection: without(field) })),
 		{ connection: { ...savedByMarta, key_saved_at: 'yesterday' } }
 	];
-	expect(answers).toHaveLength(7);
+	expect(answers).toHaveLength(8);
 	for (const json of answers) {
 		server.model.settingsAnswer = (route) => route.fulfill({ json });
 		await page.goto(PATH);

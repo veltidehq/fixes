@@ -262,6 +262,8 @@ export interface components {
             key_saved_at: string;
             /** @description The name of the person at that time. */
             key_saved_by: string;
+            /** @description `false` when Fixes cannot open the saved key, because its encryption key is another one now. Then it needs a new key. */
+            is_key_usable: boolean;
         };
         ModelSettings: {
             /** @description `null` before the first save. */

@@ -313,7 +313,8 @@ for (const theme of ['light', 'dark']) {
 				address: `https://models.example/${'a-long-part-of-the-path/'.repeat(8)}v1`,
 				model: `team-model-${'with-a-long-name-'.repeat(6)}high`,
 				key_saved_at: '2026-12-23T09:12:00.000000Z',
-				key_saved_by: `Marta ${'Brewster-Murray-'.repeat(6)}Hopper`
+				key_saved_by: `Marta ${'Brewster-Murray-'.repeat(6)}Hopper`,
+				is_key_usable: true
 			};
 			server.model.connection = long;
 			await page.goto('/settings/model');
