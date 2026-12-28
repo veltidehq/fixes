@@ -39,7 +39,10 @@ An administrator without the superuser right, as in most managed PostgreSQL serv
 
 Give `fixes_server` nothing else. Fixes gives it its rights at each install and upgrade. Fixes refuses to start when this user is a superuser or an owner, or can become one through a role. The roles `pg_execute_server_program`, `pg_read_server_files` and `pg_write_server_files` count as such a way.
 
-There is one exception. If you took the rights on the schema `public` away from everybody, `serve` cannot see which migrations ran. It stops with `relation "_sqlx_migrations" does not exist`, also after a good `migrate`. Then run this in the database `fixes`: `GRANT USAGE ON SCHEMA public TO fixes_server;`
+There are two exceptions, both for a database in which you took rights away from everybody (`PUBLIC`). `serve` then stops, also after a good `migrate`:
+
+- **`permission denied for database`:** run `GRANT CONNECT ON DATABASE fixes TO fixes_server;`
+- **`relation "_sqlx_migrations" does not exist`:** `serve` cannot see which migrations ran. Run this in the database `fixes`: `GRANT USAGE ON SCHEMA public TO fixes_server;`
 
 ### 2. Make the Secrets
 
@@ -49,6 +52,8 @@ Write each address into a file, so that no password goes to the history of your 
 | --- | --- |
 | `owner-url` | `postgres://fixes_owner:<password>@postgres.example.com/fixes?sslmode=verify-full` |
 | `server-url` | `postgres://fixes_server:<password>@postgres.example.com/fixes?sslmode=verify-full` |
+
+Keep `sslmode=verify-full`. Without it, Fixes does not check the certificate of PostgreSQL, and also connects without TLS.
 
 Both addresses must name the same database. Fixes does not compare them.
 
@@ -126,8 +131,8 @@ Then send your Ingress or gateway, with HTTPS, to the port `http` of the Service
 
 ## Upgrade
 
-1. [Back up the database](../../README.md#back-up-and-restore). The way back needs this backup when a migration ran.
-2. Build and push the image of the new version, and change `image` in your values.
+1. Build and push the image of the new version, and change `image` in your values.
+2. [Back up the database](../../README.md#back-up-and-restore) directly before the next step. The way back needs this backup when a migration ran, and it does not have what people did after it.
 3. Upgrade, with the chart of the same checkout:
 
    ```sh
@@ -137,6 +142,8 @@ Then send your Ingress or gateway, with HTTPS, to the port `http` of the Service
 The old version stops first. Then the init container `migrate` changes the database, and the new version starts. Fixes is away during this time.
 
 A migration of much data can take longer than `--timeout`. Helm then reports a failure, but the migration goes on. The same happens after 10 minutes with a longer `--timeout`, because Kubernetes then marks the Deployment as failed. Look at the pod before you do anything else: while `migrate` is `Running`, wait, and do not go back or restart. When Fixes is ready, run the same `helm upgrade` again, so that Helm records a good upgrade.
+
+Do not use `--rollback-on-failure`, or the same option of a deployment tool. It goes back after the timeout, also while `migrate` still runs. If a migration of the new version was applied, the old version then does not start.
 
 **After you change a Secret or the ConfigMap,** the pod keeps the old value until you start it again:
 
@@ -174,6 +181,8 @@ helm rollback fixes 3 --namespace fixes --wait --timeout 10m
 
 Always name the revision. Without it, Helm takes the one before the last, which is a failed one after a second try.
 
+A revision also brings back its values. So after a [restore](../../README.md#restore-on-kubernetes), never go back to a revision from before it: that one names the Secret of the old database.
+
 This is enough only when no migration of the new version ran. If one ran, the old version stops with "migration 5 was previously applied but is missing in the resolved migrations". There is no way to take a migration back. [Restore the backup](../../README.md#restore-on-kubernetes) from before the upgrade. What people did after the backup is lost.
 
 ## Read the counts with Prometheus
@@ -203,6 +212,8 @@ spec:
   endpoints:
     - port: metrics
 ```
+
+Many installs of the operator read only a ServiceMonitor with a label of their own, for example `release: <name>`, and show no error for another one. Look at `serviceMonitorSelector` of your `Prometheus` object, and add its label under `metadata.labels`.
 
 Without it, in the configuration of Prometheus:
 

@@ -178,7 +178,7 @@ Back up two things, and keep them in two places. A person who has both can read 
 | The database | Each day, and before each upgrade | People, settings and the audit record are lost |
 | The [encryption key](#the-encryption-key) | One time, when you make it, in your password store | The rest works, but Fixes asks for the key of the model again |
 
-Use `pg_dump` and `pg_restore` of the same PostgreSQL version as the server, or a later one. Give each backup a name of its own, as below, so that a backup that fails does not replace the last good one. Try a restore before you need one. After a restore, the changes since the backup are lost, also the entries of the audit record.
+Use `pg_dump` and `pg_restore` of the same PostgreSQL version as the server, or a later one. Give each backup a name of its own, as below, so that a backup that fails does not replace the last good one. A backup has names, email addresses and the audit record. If other people use the same machine, run `umask 077` first, so that only you can read the file. Try a restore before you need one. After a restore, the changes since the backup are lost, also the entries of the audit record.
 
 A restore also brings back the Admins and the sessions of that time, for example of a person who is no longer Admin. So the steps below delete the sessions. When Fixes works again, look at the Admins in Settings, Access.
 
@@ -263,4 +263,4 @@ Restore into a new database, so that the old one stays until you know that the n
    helm upgrade fixes deploy/helm --namespace fixes --values values.yaml --wait --timeout 10m
    ```
 
-5. Change the name of the database in your backup command to `fixes_restored`. When Fixes works again, remove the old database as an administrator, with `DROP DATABASE fixes;`.
+5. Change the name of the database in your backup command to `fixes_restored`. Never use `helm rollback` to a revision from before the restore, because that one names the Secret of the old database. When Fixes works again, remove the old database as an administrator, with `DROP DATABASE fixes;`.
