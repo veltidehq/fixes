@@ -1,6 +1,6 @@
 // Browser tests: the return page of GitHub when Fixes gets no App, and what the person can do then.
 import type { AppReason } from './built-github';
-import { answers, expect, held, test } from './built-interface';
+import { type Answer, answers, expect, held, test } from './built-interface';
 import {
 	CODE,
 	DELETE_APP,
@@ -32,6 +32,10 @@ import {
 } from './github-panel';
 
 const returned = appOf({ code: CODE, state: STATE });
+
+/** The answer of a newer server. */
+const newReason: Answer = (route) =>
+	route.fulfill({ json: { connection: null, reason: 'new_reason', status: null } });
 
 /** The failures of GitHub before it gave the App, so the same code can still be good. */
 const repeatable: { reason: AppReason; status: number | null }[] = [
@@ -72,6 +76,26 @@ for (const { reason, status } of repeatable) {
 		await expect.poll(() => sent(server)).toEqual([returned, returned, tested]);
 	});
 }
+
+test('after a failed return, Back does not open the address with the code again', async ({
+	page,
+	server
+}) => {
+	startRegistration(server);
+	server.github.appResult = { reason: 'github_failed', status: 503 };
+	await page.goto('/settings/personal');
+	const personal = page.getByRole('heading', { level: 2, name: 'Personal' });
+	await expect(personal).toBeVisible();
+	await page.goto(returnPath());
+	await expect(alert(page)).toHaveText(inWords('github_failed', 503));
+	await expectNoCode(page);
+	await page.goBack();
+	await expect(page).toHaveURL('/settings/personal');
+	await expect(personal).toBeVisible();
+	await expectNoCode(page);
+	await oneTurn(page);
+	expect(sent(server)).toEqual([returned]);
+});
 
 for (const { reason, status } of [
 	{ reason: 'answer_not_readable', status: 201 },
@@ -175,7 +199,8 @@ for (const { name, answer } of [
 	{ name: 'a database that does not answer', answer: answers.databaseDown },
 	{ name: 'no connection to Fixes', answer: answers.networkError },
 	{ name: 'a page of a proxy', answer: answers.proxyPage },
-	{ name: 'an answer of another program', answer: answers.otherProgram }
+	{ name: 'an answer of another program', answer: answers.otherProgram },
+	{ name: 'a reason that the page does not know', answer: newReason }
 ]) {
 	test(`${name} at the return shows an alert, and Try again connects the App`, async ({
 		page,

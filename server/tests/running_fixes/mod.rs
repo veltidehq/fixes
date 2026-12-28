@@ -24,6 +24,8 @@ pub use database::{Database, ended_well};
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const START_LIMIT: Duration = Duration::from_secs(60);
+/// The program itself stops after 5 s at the latest.
+const STOP_LIMIT: Duration = Duration::from_secs(30);
 const ENCRYPTION_KEY: &str = "FIXES_ENCRYPTION_KEY";
 /// Also the debug lines of Fixes itself, which must not have a person either.
 pub const USUAL_LOG: &str = "info,fixes_server=debug";
@@ -72,7 +74,8 @@ pub struct Fixes {
     program: Child,
     /// The settings of the start, for a later start with the same database and address.
     command: Command,
-    log: PathBuf,
+    /// The file with the log, for a test that reads it while another step has the program.
+    pub log: PathBuf,
     /// The address at which the program listens, which is also `FIXES_URL`.
     pub url: String,
     /// A superuser, for the setup and the checks of a test. The program is the server's user.
@@ -188,7 +191,11 @@ impl Fixes {
                 .status()?;
             assert!(sent.success(), "the program got no stop signal");
             // Without `wait`, so that the stand-ins of the test can answer the program until its end.
+            let begin = Instant::now();
             while self.program.try_wait()?.is_none() {
+                if begin.elapsed() > STOP_LIMIT {
+                    return Err("the program does not stop".into());
+                }
                 sleep(Duration::from_millis(20)).await;
             }
         }

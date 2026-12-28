@@ -30,6 +30,7 @@ import {
 	saveOf,
 	savedByMarta,
 	savedOn,
+	status,
 	testButton,
 	testOf
 } from './model-panel';
@@ -53,7 +54,7 @@ test('the first Save sends the three values, says Saved., empties the Key field 
 	expect(await page.content()).not.toContain(KEY);
 	await save(page).click();
 	await expectSeen(news(page, SAVED));
-	await expect(news(page, SAVED)).toHaveText(SAVED);
+	await expect(status(page, SAVED)).toHaveText(SAVED);
 	await expect(save(page)).toBeFocused();
 	await expect(save(page)).toHaveText('Save');
 	await expect(key(page)).toHaveValue('');
@@ -65,7 +66,7 @@ test('the first Save sends the three values, says Saved., empties the Key field 
 	await expectNowhere(page, KEY);
 	await expect(alert(page)).toHaveCount(0);
 	// It is beside the buttons: no toast and no dialog.
-	await expect(news(page, SAVED)).not.toHaveCSS('position', 'fixed');
+	await expect(status(page, SAVED)).not.toHaveCSS('position', 'fixed');
 	await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(0);
 	await oneTurn(page);
 	expect(server.model.asked).toEqual([read, saveOf(values)]);

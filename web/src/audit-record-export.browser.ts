@@ -280,7 +280,7 @@ for (const { name, matching, words } of [
 		await expect(alert(page)).toHaveCount(0);
 		await expect(ready(page)).toHaveCount(0);
 		// The person asked for the file, so the browser saves it all the same.
-		expect(files).toHaveLength(matching ? 0 : 1);
+		await expect.poll(() => files.length).toBe(matching ? 0 : 1);
 
 		// The same export without a change of the filter says the words, so the change was the cause.
 		await exportButton(page).click();

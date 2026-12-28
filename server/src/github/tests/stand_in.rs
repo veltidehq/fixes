@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::future::pending;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -106,6 +107,23 @@ pub async fn half_an_answer(closes: bool) -> String {
         }
     });
     address
+}
+
+/// A server that reads each request and closes the connection without an answer. Gives its address and its connections.
+pub async fn hangs_up() -> (String, Arc<AtomicU32>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let connections = Arc::<AtomicU32>::default();
+    let counted = connections.clone();
+    tokio::spawn(async move {
+        loop {
+            let (mut client, _) = listener.accept().await.unwrap();
+            counted.fetch_add(1, Ordering::SeqCst);
+            // The whole request fits, as in `half_an_answer`.
+            let _ = client.read(&mut [0; 8192]).await.unwrap();
+        }
+    });
+    (address, connections)
 }
 
 /// A new RSA key as text. NOTE: made at run time, because CodeQL refuses a key in the source.

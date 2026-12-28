@@ -2,6 +2,7 @@
 
 mod form;
 mod limits;
+mod log;
 mod reasons;
 mod repositories;
 mod return_from_github;
@@ -11,14 +12,18 @@ mod tokens;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::calls::{ANSWER_BYTES, NewApp, base};
+use super::calls::{Api, NewApp, base};
 use super::connect::{Code, problem};
 use super::failure::{Reason, Stopped};
 use super::manifest::manifest;
 use super::registration::Start;
 use super::settings::{Connection, UsableApp};
 use super::*;
-use stand_in::{GitHub, Received, Reply, half_an_answer, private_key};
+use log::Log;
+use stand_in::{GitHub, Received, Reply, half_an_answer, hangs_up, private_key};
+
+/// A text that only GitHub has.
+const TEXT: &str = "internal-text-of-github";
 
 /// Each reason in the order of the contract. The compiler refuses a new one that is not here.
 const OF_BOTH: [Reason; 11] = {
@@ -65,12 +70,35 @@ async fn test_at(address: &str, private_key: &str) -> GithubTest {
     connection_test::run(&app).await.unwrap()
 }
 
+/// The signature or the token of each request that has one.
+fn credentials(received: &[Received]) -> Vec<String> {
+    let headers = received
+        .iter()
+        .filter_map(|one| one.headers.get("authorization"));
+    headers
+        .map(|value| value.to_str().unwrap().replace("Bearer ", ""))
+        .collect()
+}
+
+/// Each line of the key by itself, because a log can write the line breaks in another way.
+fn lines_of(private_key: &str) -> impl Iterator<Item = &str> {
+    let lines = private_key.lines();
+    lines.filter(|line| line.len() >= 8 && !line.starts_with("-----"))
+}
+
 fn failed(reason: Reason, status: Option<u16>) -> GithubTest {
     GithubTest {
         reason: Some(reason),
         status,
         ..GithubTest::default()
     }
+}
+
+/// The text of an error of PostgreSQL can have data, so only a fixed text or a code goes to the log.
+#[test]
+fn a_database_error_keeps_its_text_for_itself() {
+    let error = Error::from(sqlx::Error::Protocol(TEXT.to_owned()));
+    assert_eq!(error.to_string(), "database: the connection failed");
 }
 
 /// One value of each answer for each schema of the contract, for the test that compares the fields.

@@ -1,5 +1,8 @@
 //! After a connection, no table and no answer has a credential of the App. Fixes opens the key only for its own use.
 
+use aws_lc_rs::aead::{AES_256_GCM, Aad, NONCE_LEN, Nonce, RandomizedNonceKey};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use super::github::{CONVERSION, GitHub};
@@ -10,7 +13,7 @@ use super::{
 };
 use crate::model_settings::all_rows;
 use crate::people_access::{GRACE, change_role, refusal, signed_in};
-use crate::running_fixes::other_encryption_key;
+use crate::running_fixes::{encryption_key, other_encryption_key};
 use crate::{ADA, Install, TestResult, install};
 
 /// The action, the person and the changed person of each entry, in the order of the actions.
@@ -20,6 +23,33 @@ async fn entries(install: &Install) -> TestResult<Vec<(String, String, Option<St
     Ok(sqlx::query_as(entries)
         .fetch_all(&install.fixes.database)
         .await?)
+}
+
+/// Opens a saved credential in the way of Fixes, which opens the webhook secret only from Story 2.8 on.
+async fn opened(install: &Install, credential: &str, address: &str) -> TestResult<String> {
+    let value = "SELECT encrypted_value FROM secrets.credentials WHERE name = $1";
+    let sealed: Vec<u8> = sqlx::query_scalar(value)
+        .bind(credential)
+        .fetch_one(&install.fixes.database)
+        .await?;
+    let (nonce, encrypted) = sealed.split_at_checked(NONCE_LEN).ok_or("no nonce")?;
+    let key = RandomizedNonceKey::new(&AES_256_GCM, &STANDARD.decode(encryption_key())?)?;
+    let place = Aad::from(format!("{credential}\n{address}"));
+    let nonce = Nonce::try_assume_unique_for_key(nonce)?;
+    let mut value = encrypted.to_vec();
+    Ok(String::from_utf8(
+        key.open_in_place(nonce, place, &mut value)?.to_vec(),
+    )?)
+}
+
+/// The stand-in must have made only one App.
+async fn assert_has_webhook_secret_of(install: &Install, github: &GitHub) -> TestResult {
+    let secrets = github.secrets().into_iter();
+    let of_github: Vec<_> = secrets.filter(|one| one.starts_with("webhook-")).collect();
+    let saved = opened(install, "github_webhook_secret", &github.address()).await?;
+    // Without the values, because CodeQL refuses a secret in the output of a test too.
+    assert!(of_github == [saved], "Fixes saved another secret");
+    Ok(())
 }
 
 #[tokio::test]
@@ -72,6 +102,8 @@ async fn container_a_return_saves_the_app_and_only_encrypted_credentials() -> Te
         by_ada("github_webhook_secret_saved"),
     ];
     assert_eq!(entries(&install).await?, expected);
+
+    assert_has_webhook_secret_of(&install, &github).await?;
 
     // The key opens: GitHub takes the signature of the test.
     let settings = ada.get(SETTINGS).await?;
@@ -210,5 +242,6 @@ async fn container_a_new_app_replaces_each_fact_of_the_old_one() -> TestResult {
     let test = test(&mut ada).await?;
     assert_eq!(tested(&test)?["reason"], Value::Null, "{test:?}");
     assert_eq!(old.received().len(), before, "a request to the old server");
+    assert_has_webhook_secret_of(&install, &new).await?;
     end(install, &new, &[&ada, &grace], &[ADA, GRACE]).await
 }

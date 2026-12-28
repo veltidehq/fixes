@@ -1,6 +1,7 @@
 // Browser tests: the time of the data in the band while the server is away.
 import type { Page } from '@playwright/test';
 import { answers, expect, held, people, signInSettings, test } from './built-interface';
+import { appLink, connectedByMarta } from './github-panel';
 import { NOT_SAVED, SAVED, address, alert, news, save, savedByMarta } from './model-panel';
 
 const START = new Date('2026-12-23T09:12:00Z');
@@ -100,6 +101,24 @@ test('with the server away, the band gives the time when the model settings were
 	await save(page).click();
 	await expect(news(page, SAVED)).toBeVisible();
 	await expectTime(page, '09:13');
+	await openProblems(page);
+	await expectTime(page, '09:13');
+});
+
+test('with the server away, the band gives the time when the GitHub settings were loaded', async ({
+	page,
+	server
+}) => {
+	server.github.connection = connectedByMarta;
+	await page.clock.install({ time: START });
+	await afterReadyz(page, () => page.goto('/settings/github'));
+	await expect(appLink(page)).toBeVisible();
+	// Two more answers of the server, the last one at 09:13: the settings are still from 09:12.
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	await afterReadyz(page, () => page.clock.fastForward(30_000));
+	server.answer = answers.networkError;
+	await page.clock.fastForward(30_000);
+	await expectTime(page, '09:12');
 	await openProblems(page);
 	await expectTime(page, '09:13');
 });

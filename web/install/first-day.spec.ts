@@ -10,12 +10,14 @@ import { type StandIns, test } from './stand-ins';
 const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title]');
 const open = (page: Page, name: RegExp) => page.getByRole('link', { name }).click();
 
-/** Each error of a page, also when its policy refuses something. The browser itself reports a refused request. */
+/** Each error of a page, also when its policy refuses something. The browser itself reports a refused call to the API. */
 function collectProblems(page: Page): string[] {
 	const problems: string[] = [];
 	page.on('pageerror', (error) => problems.push(String(error)));
 	page.on('console', (message) => {
-		const isRefusal = message.location().url.includes('/api/v1/');
+		// The form for GitHub is a page with a policy of its own, although it is below the API.
+		const { pathname } = new URL(message.location().url || 'about:blank');
+		const isRefusal = pathname.startsWith('/api/v1/') && !pathname.endsWith('/form');
 		if (message.type() === 'error' && !isRefusal) problems.push(message.text());
 	});
 	return problems;
@@ -86,6 +88,8 @@ async function connectGithub(page: Page, github: string) {
 
 	await page.reload();
 	await expect(panel(page).getByRole('link', { name: 'Fixes acme' })).toBeVisible();
+	// An alert of the test would come only at its end.
+	await expect(panel(page).getByText('The connection works.')).toBeVisible();
 	await expect(panel(page).getByRole('alert')).toHaveCount(0);
 }
 

@@ -3,6 +3,7 @@
 use super::*;
 
 const ADDRESS: &str = "https://git.example";
+const CODE: &str = "a-code-that-no-log-may-have";
 
 fn new_app(change: impl Fn(&mut Value)) -> Value {
     let mut app = json!({
@@ -14,7 +15,7 @@ fn new_app(change: impl Fn(&mut Value)) -> Value {
         "permissions": rights(),
         "events": [],
         "client_id": "x",
-        "client_secret": "x",
+        "client_secret": "a-client-secret",
         "webhook_secret": "a-webhook-secret",
         "pem": private_key(),
     });
@@ -81,4 +82,33 @@ fn an_app_needs_its_id_its_key_its_secret_its_page_and_each_right() {
             );
         }
     }
+}
+
+/// With the code, anybody can get the private key.
+#[tokio::test]
+async fn an_exchange_writes_no_credential_and_no_text_of_github_to_the_log() {
+    let log = Log::default();
+    let _guard = log.everything();
+    let app = new_app(|_| {});
+    for (status, body, is_good) in [
+        (201, app.to_string(), true),
+        (201, format!("{app} {TEXT}"), false),
+        (500, TEXT.to_owned(), false),
+    ] {
+        let github = GitHub::start(move |_| Reply::Text(status, "x-none", "0", body.clone())).await;
+        let api = Api::at(&github.address).unwrap();
+        let code = Code::read(CODE.to_owned()).unwrap();
+        let new = api.exchange(&code).await.ok();
+        // The check of the App reads the whole key.
+        let checked = new.map(|answer| problem(&answer.body, ADDRESS));
+        assert_eq!(checked, is_good.then_some(None), "{status}");
+        let received = github.received();
+        assert_eq!(received.len(), 1);
+        let path = format!("POST /api/v3/app-manifests/{CODE}/conversions");
+        assert_eq!(received[0].operation, path);
+    }
+    let text = |field: &str| app[field].as_str().unwrap();
+    let mut secrets = vec![CODE, TEXT, text("webhook_secret"), text("client_secret")];
+    secrets.extend(lines_of(text("pem")));
+    log.assert_has_none_of(&secrets);
 }

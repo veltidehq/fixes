@@ -10,6 +10,7 @@ use super::{
 };
 use crate::model_settings::endpoint::closed_address;
 use crate::people_access::signed_in;
+use crate::running_fixes::Answer;
 use crate::{ADA, TestResult, install};
 
 /// What GitHub does, the reason and the status that Fixes gives.
@@ -37,14 +38,16 @@ fn failures(elsewhere: &str) -> Vec<(Planted, &'static str, u16)> {
 }
 
 /// Good statuses with a body that Fixes cannot use.
-fn unreadable() -> [Planted; 3] {
-    // More than 5 MB, in an answer that is JSON in all other ways.
-    let large = json!({"id": 1, "padding": "x".repeat(5 * 1024 * 1024)});
+fn unreadable() -> [Planted; 2] {
     [
         Planted::Body("<html>internal-text</html>".to_owned()),
         Planted::Body("{\"id\": 4101".to_owned()),
-        Planted::Body(large.to_string()),
     ]
+}
+
+/// More than 5 MB, in an App that is good in all other ways.
+fn make_too_large(app: &mut Value) {
+    app["padding"] = json!("x".repeat(5 * 1024 * 1024));
 }
 
 #[tokio::test]
@@ -70,8 +73,8 @@ async fn container_a_failed_exchange_names_its_reason_and_can_be_tried_again() -
     for planted in unreadable() {
         github.plant(CONVERSION, planted);
         let answer = send_return(&mut ada, &returned).await?;
-        let expected = (Some("answer_not_readable".to_owned()), Value::Null);
-        assert_eq!(result(&answer)?, expected);
+        let expected = json!({"connection": null, "reason": "answer_not_readable", "status": 200});
+        assert_eq!(answer.json()?, expected);
         answers.push(answer.body);
     }
     assert!(other.received().is_empty(), "Fixes followed a redirect");
@@ -116,7 +119,8 @@ async fn container_an_app_that_fixes_cannot_use_is_not_saved() -> TestResult {
     let install = install("github_bad_app", "ada@example.com").await?;
     let (mut ada, _) = signed_in(&install, ADA).await?;
     let github = GitHub::start().await?;
-    let changes: [(&str, &str, Change); 12] = [
+    let changes: [(&str, &str, Change); 13] = [
+        ("more than 5 MB", "answer_not_readable", make_too_large),
         ("no App ID", "answer_not_readable", |app| {
             app["id"] = Value::Null;
         }),
@@ -160,8 +164,8 @@ async fn container_an_app_that_fixes_cannot_use_is_not_saved() -> TestResult {
         github.change_new_app(Some(change));
         let returned = returned(&mut ada, &github).await?;
         let answer = send_return(&mut ada, &returned).await?;
-        let expected = (Some(reason.to_owned()), Value::Null);
-        assert_eq!(result(&answer)?, expected, "{case}");
+        let expected = json!({"connection": null, "reason": reason, "status": 201});
+        assert_eq!(answer.json()?, expected, "{case}");
         assert_no_secret_of(&github, &[answer.body], case);
         assert_eq!(connection(&mut ada).await?, Value::Null, "{case}");
         assert_eq!(install.fixes.number(CREDENTIAL_ROWS).await?, 0, "{case}");
@@ -170,6 +174,12 @@ async fn container_an_app_that_fixes_cannot_use_is_not_saved() -> TestResult {
     github.change_new_app(None);
     connect(&mut ada, &github).await?;
     end(install, &github, &[&ada], &[ADA]).await
+}
+
+/// The reason and the status of a test.
+fn said(answer: &Answer) -> TestResult<(Value, Value)> {
+    let body = tested(answer)?;
+    Ok((body["reason"].clone(), body["status"].clone()))
 }
 
 #[tokio::test]
@@ -185,15 +195,13 @@ async fn container_a_failed_test_names_its_reason() -> TestResult {
         let case = format!("{planted:?}");
         github.plant(APP, planted);
         let answer = test(&mut ada).await?;
-        let body = tested(&answer)?;
-        let said = (body["reason"].clone(), body["status"].clone());
-        assert_eq!(said, (json!(reason), json!(status)), "{case}");
+        assert_eq!(said(&answer)?, (json!(reason), json!(status)), "{case}");
         answers.push(answer.body);
     }
     for planted in unreadable() {
         github.plant(APP, planted);
         let answer = test(&mut ada).await?;
-        assert_eq!(tested(&answer)?["reason"], "answer_not_readable");
+        assert_eq!(said(&answer)?, (json!("answer_not_readable"), json!(200)));
         answers.push(answer.body);
     }
     // A failure of a later request is not a pass either.
@@ -201,17 +209,25 @@ async fn container_a_failed_test_names_its_reason() -> TestResult {
         github.remove_planted();
         github.plant(operation, Planted::Status(500));
         let answer = test(&mut ada).await?;
-        assert_eq!(tested(&answer)?["reason"], "github_failed", "{operation}");
+        let expected = (json!("github_failed"), json!(500));
+        assert_eq!(said(&answer)?, expected, "{operation}");
         answers.push(answer.body);
     }
     github.remove_planted();
     let answer = test(&mut ada).await?;
     assert_eq!(tested(&answer)?["reason"], Value::Null, "{answer:?}");
 
+    github.change_app(make_too_large)?;
+    let answer = test(&mut ada).await?;
+    assert_eq!(said(&answer)?, (json!("answer_not_readable"), json!(200)));
+    answers.push(answer.body);
+    github.change_app(|app| app["padding"] = Value::Null)?;
+
     // Somebody took a right away at GitHub.
     github.change_app(|app| app["permissions"]["pull_requests"] = json!("read"))?;
     let answer = test(&mut ada).await?;
-    assert_eq!(tested(&answer)?["reason"], "permissions_missing");
+    assert_eq!(said(&answer)?, (json!("permissions_missing"), json!(200)));
+    answers.push(answer.body);
     assert!(other.received().is_empty(), "Fixes followed a redirect");
     assert_no_secret_of(&github, &answers, "the answer");
     // A test saves nothing.

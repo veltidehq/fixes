@@ -25,7 +25,9 @@ export {
 	news,
 	oneTurn,
 	panel,
-	useFakeClock
+	status,
+	useFakeClock,
+	useStoppedClock
 } from './model-panel';
 
 export const PATH = '/settings/github';
@@ -59,6 +61,7 @@ export const RIGHTS = [
 	{ name: 'Issues: write', reason: 'To read issues and to comment on them.' },
 	{ name: 'Pull requests: write', reason: 'To open Fix PRs and to follow them.' }
 ];
+export const ORGANISATION_HINT = 'Leave it empty for an App of your own GitHub account.';
 export const THIS_MACHINE =
 	'Fixes runs at an address of this machine. GitHub must reach the address of Fixes, and can refuse the form without that.';
 export const NO_SETTINGS = 'Fixes did not get the GitHub settings.';
@@ -138,6 +141,7 @@ export const failedTest = (reason: GithubTest['reason'], status: number | null):
 	status
 });
 
+export const personalLink = (page: Page) => page.getByRole('link', { name: /^Personal/ });
 export const githubLink = (page: Page) => page.getByRole('link', { name: /^GitHub/ });
 export const title = (page: Page) =>
 	page.getByRole('heading', { level: 2, name: 'GitHub', exact: true });

@@ -25,6 +25,7 @@ import {
 	openPanel,
 	read,
 	savedByMarta,
+	status,
 	testButton,
 	testOf
 } from './model-panel';
@@ -107,14 +108,14 @@ test('Test asks with the values of the fields before Save, shows a band while it
 
 	answer.release();
 	await expectSeen(news(page, PASSED));
-	await expect(news(page, PASSED)).toHaveText(PASSED);
+	await expect(status(page, PASSED)).toHaveText(PASSED);
 	await expect(news(page, RUNNING)).toHaveCount(0);
 	await expect(testButton(page)).toHaveText('Test');
 	await expect(testButton(page)).not.toHaveAttribute('aria-disabled', 'true');
 	await expect(testButton(page)).toBeFocused();
 	await expect(alert(page)).toHaveCount(0);
 	// It is in the panel: no toast and no dialog.
-	await expect(news(page, PASSED)).not.toHaveCSS('position', 'fixed');
+	await expect(status(page, PASSED)).not.toHaveCSS('position', 'fixed');
 	await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(0);
 	// A test saves nothing: each value stays for Save, also the key.
 	await expectValues(page, values);

@@ -182,6 +182,8 @@ fn result(answer: &Answer) -> TestResult<(Option<String>, Value)> {
     assert_eq!(fields(&body), ["connection", "reason", "status"], "{body}");
     let reason = &body["reason"];
     assert!(reason.is_null() || reason.is_string(), "{body}");
+    // The status is a part of the reason.
+    assert!(reason.is_string() || body["status"].is_null(), "{body}");
     Ok((
         reason.as_str().map(str::to_owned),
         body["connection"].clone(),
@@ -206,6 +208,8 @@ fn tested(answer: &Answer) -> TestResult<Value> {
         "suspended_accounts",
     ];
     assert_eq!(fields(&body), expected, "{body}");
+    let is_failure = body["reason"].is_string();
+    assert!(is_failure || body["status"].is_null(), "{body}");
     Ok(body)
 }
 

@@ -2,6 +2,9 @@
 
 use super::*;
 
+const LIST_TOKEN: &str = "a-token-to-list-that-no-log-may-have";
+const WORK_TOKEN: &str = "a-token-for-work-that-no-log-may-have";
+
 /// What a case is, and how it changes the token.
 type Case = (&'static str, fn(&mut Value));
 
@@ -22,10 +25,10 @@ async fn github(changes_the_list: bool, change: fn(&mut Value)) -> GitHub {
             })),
             _ => {
                 let mut token = if is_to_list {
-                    json!({"token": "t", "permissions": {"metadata": "read"}, "repository_selection": "all"})
+                    json!({"token": LIST_TOKEN, "permissions": {"metadata": "read"}, "repository_selection": "all"})
                 } else {
                     json!({
-                        "token": "t",
+                        "token": WORK_TOKEN,
                         "permissions": {"contents": "read", "metadata": "read"},
                         "repository_selection": "selected",
                         "repositories": [{"id": 70}],
@@ -43,8 +46,11 @@ async fn github(changes_the_list: bool, change: fn(&mut Value)) -> GitHub {
 
 #[tokio::test]
 async fn a_token_is_for_one_repository_and_the_rights_of_its_task() {
+    let log = Log::default();
+    let _guard = log.everything();
+    let key = private_key();
     let github = github(false, |_| {}).await;
-    let test = test_at(&github.address, &private_key()).await;
+    let test = test_at(&github.address, &key).await;
     assert_eq!(test.reason, None);
     let received = github.received();
     let bodies: Vec<_> = received
@@ -57,6 +63,13 @@ async fn a_token_is_for_one_repository_and_the_rights_of_its_task() {
         json!({"repository_ids": [70], "permissions": {"contents": "read"}}),
     ];
     assert_eq!(bodies, expected.iter().collect::<Vec<_>>());
+
+    let sent = credentials(&received);
+    assert!(sent.iter().any(|one| one == LIST_TOKEN));
+    let mut texts: Vec<_> = sent.iter().map(String::as_str).collect();
+    texts.push(WORK_TOKEN);
+    texts.extend(lines_of(&key));
+    log.assert_has_none_of(&texts);
 }
 
 #[tokio::test]

@@ -22,6 +22,7 @@ import {
 	oneTurn,
 	organisation,
 	panel,
+	personalLink,
 	registrationOf,
 	repositories,
 	returnPath,
@@ -30,7 +31,7 @@ import {
 	tested,
 	title,
 	tryAgain,
-	useFakeClock
+	useStoppedClock
 } from './github-panel';
 
 const returned = appOf({ code: CODE, state: STATE });
@@ -70,7 +71,26 @@ test('the return page sends the code one time with a band, and then the panel sh
 	await expectConnected(page);
 	await expect(repositories(page)).toHaveCount(2);
 	await expectNoCode(page);
-	expect(sent(server)).toEqual([returned, tested]);
+	await expect.poll(() => sent(server)).toEqual([returned, tested]);
+});
+
+test('an App that Fixes confirms after the person left the page takes nobody away from another page', async ({
+	page,
+	server
+}) => {
+	startRegistration(server);
+	const answer = held(server.github.takeApp);
+	server.github.appAnswer = answer.answer;
+	await page.goto(returnPath());
+	await expect.poll(() => sent(server)).toEqual([returned]);
+	await personalLink(page).click();
+	await expect(page).toHaveURL('/settings/personal');
+	const answered = page.waitForResponse(`**${returned.path}`);
+	answer.release();
+	await (await answered).finished();
+	await oneTurn(page);
+	await expect(page).toHaveURL('/settings/personal');
+	expect(sent(server)).toEqual([returned]);
 });
 
 test('the whole way: Continue, the form of Fixes, GitHub, and the panel with the App', async ({
@@ -86,11 +106,13 @@ test('the whole way: Continue, the form of Fixes, GitHub, and the panel with the
 	await page.goto(returnPath(CODE, state));
 	await expectConnected(page);
 	await expectNoCode(page);
-	expect(sent(server)).toEqual([
-		registrationOf({ address: ADDRESS, organization: 'acme' }),
-		appOf({ code: CODE, state: state ?? '' }),
-		tested
-	]);
+	await expect
+		.poll(() => sent(server))
+		.toEqual([
+			registrationOf({ address: ADDRESS, organization: 'acme' }),
+			appOf({ code: CODE, state: state ?? '' }),
+			tested
+		]);
 });
 
 test('Back does not return to the code, and a reload sends nothing again', async ({
@@ -111,18 +133,16 @@ test('Back does not return to the code, and a reload sends nothing again', async
 	expect(sent(server).filter(({ path }) => path === returned.path)).toEqual([returned]);
 });
 
-test('an App that Fixes confirms after 19 s still shows, because the page waits 20 s', async ({
-	page,
-	server
-}) => {
-	await useFakeClock(page);
+test('an App that Fixes confirms just before 20 s still shows', async ({ page, server }) => {
+	await useStoppedClock(page);
 	startRegistration(server);
 	const answer = held(server.github.takeApp);
 	server.github.appAnswer = answer.answer;
 	await page.goto(returnPath());
 	await expectSeen(news(page, RETURN_RUNS));
 	await expect.poll(() => sent(server)).toEqual([returned]);
-	await page.clock.fastForward(19_000);
+	await page.clock.fastForward(19_999);
+	await expectSeen(news(page, RETURN_RUNS));
 	answer.release();
 	await expectConnected(page);
 });
@@ -131,7 +151,7 @@ test('no answer from Fixes in 20 s shows an alert, and Try again finds the App t
 	page,
 	server
 }) => {
-	await useFakeClock(page);
+	await useStoppedClock(page);
 	startRegistration(server);
 	server.github.appAnswer = answers.silence;
 	await page.goto(returnPath());
@@ -152,7 +172,7 @@ test('no answer from Fixes in 20 s shows an alert, and Try again finds the App t
 	await expectSeen(appLink(page));
 	await expect(alert(page)).toHaveCount(0);
 	await expectNoCode(page);
-	expect(sent(server)).toEqual([returned, returned, tested]);
+	await expect.poll(() => sent(server)).toEqual([returned, returned, tested]);
 });
 
 for (const { name, query } of [

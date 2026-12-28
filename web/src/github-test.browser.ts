@@ -26,9 +26,10 @@ import {
 	reachable,
 	read,
 	repositories,
+	status,
 	testButton,
 	tested,
-	useFakeClock
+	useStoppedClock
 } from './github-panel';
 
 test('the test runs one time by itself with a band, and then the panel shows the pass and Test again', async ({
@@ -54,7 +55,7 @@ test('the test runs one time by itself with a band, and then the panel shows the
 	await expect(testButton(page)).not.toHaveAttribute('aria-disabled', 'true');
 	await expect(repositories(page)).toHaveText(['acme/billing', 'acme/website']);
 	await expect(alert(page)).toHaveCount(0);
-	await expect(news(page, PASSED)).not.toHaveCSS('position', 'fixed');
+	await expect(status(page, PASSED)).not.toHaveCSS('position', 'fixed');
 	await expect(page.getByRole('dialog').or(page.getByRole('alertdialog'))).toHaveCount(0);
 	// The Admin did nothing yet, so the test leaves the focus where it is.
 	await expect(page.locator('body')).toBeFocused();
@@ -138,6 +139,19 @@ for (const { reason, status } of failures) {
 	});
 }
 
+test('a failure after a pass takes the old pass and its repositories away', async ({
+	page,
+	server
+}) => {
+	await openConnected(page, server);
+	await expect(repositories(page)).toHaveCount(2);
+	server.github.testResult = failedTest('github_failed', 503);
+	await testButton(page).click();
+	await expect(alert(page)).toHaveText(inWords('github_failed', 503));
+	await expect(news(page, PASSED)).toHaveCount(0);
+	await expect(repositories(page)).toHaveCount(0);
+});
+
 test('Test again takes the old alert away while it runs, and says a second equal failure again', async ({
 	page,
 	server
@@ -214,18 +228,16 @@ for (const { name, answer, words } of [
 	});
 }
 
-test('a result that Fixes sends after 39 s still shows, because the page waits 40 s for a test', async ({
-	page,
-	server
-}) => {
-	await useFakeClock(page);
+test('a result that Fixes sends just before 40 s still shows', async ({ page, server }) => {
+	await useStoppedClock(page);
 	server.github.connection = connectedByMarta;
 	const answer = held(server.github.sendTest);
 	server.github.testAnswer = answer.answer;
 	await page.goto(PATH);
 	await expectSeen(news(page, TEST_RUNS));
 	await expect.poll(() => server.github.asked).toEqual([read, tested]);
-	await page.clock.fastForward(39_000);
+	await page.clock.fastForward(39_999);
+	await expectSeen(news(page, TEST_RUNS));
 	answer.release();
 	await expectSeen(news(page, PASSED));
 	await expect(alert(page)).toHaveCount(0);
@@ -233,7 +245,7 @@ test('a result that Fixes sends after 39 s still shows, because the page waits 4
 });
 
 test('no answer from Fixes in 40 s ends the test with an alert', async ({ page, server }) => {
-	await useFakeClock(page);
+	await useStoppedClock(page);
 	server.github.connection = connectedByMarta;
 	server.github.testAnswer = answers.silence;
 	await page.goto(PATH);
@@ -243,6 +255,7 @@ test('no answer from Fixes in 40 s ends the test with an alert', async ({ page, 
 	await expect(alert(page)).toHaveText(NOT_TESTED);
 	await expect(news(page, TEST_RUNS)).toHaveCount(0);
 	await expect(testButton(page)).toHaveText('Test again');
+	await page.clock.resume();
 	await oneTurn(page);
 	expect(server.github.asked).toEqual([read, tested]);
 });

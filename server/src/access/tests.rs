@@ -447,7 +447,8 @@ async fn without_the_database_a_good_token_gives_no_session() -> TestResult {
     assert_eq!(peer.tokens_given(), 1);
     let log = log.text();
     let expected = "reason=\"server\" cause=\"no answer in time\"";
-    assert!(log.contains(expected), "{log}");
+    let line = log.lines().find(|line| line.contains(expected));
+    assert!(line.ok_or("no line")?.contains("WARN"), "{log}");
     for secret in peer.secrets() {
         assert!(!log.contains(&secret), "{log}");
     }

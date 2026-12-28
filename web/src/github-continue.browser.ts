@@ -1,6 +1,6 @@
 // Browser tests: Continue in the panel GitHub, which starts a registration and opens the form for GitHub.
 import type { Page } from '@playwright/test';
-import { answers, expect, held, test } from './built-interface';
+import { type Answer, answers, expect, held, test } from './built-interface';
 import {
 	ADDRESS,
 	NOT_PERMITTED,
@@ -14,6 +14,7 @@ import {
 	formOf,
 	oneTurn,
 	organisation,
+	personalLink,
 	read,
 	registrationOf,
 	useFakeClock
@@ -26,6 +27,9 @@ const SERVER = 'https://github.example';
 const values = { address: SERVER, organization: 'acme-tools' };
 const serverForm = (page: Page, host: string) =>
 	page.getByRole('heading', { level: 1, name: `Continue to ${host}`, exact: true });
+
+/** The ID becomes a part of the address that the tab opens. */
+const otherAddress: Answer = (route) => route.fulfill({ status: 201, json: { id: '../x' } });
 
 async function openPanel(page: Page) {
 	await page.goto(PATH);
@@ -94,6 +98,47 @@ test('Continue sends the address of a GitHub Enterprise Server and the organisat
 	expect(server.github.asked).toEqual([read, registrationOf(values), formOf(ID)]);
 });
 
+test('without an address, Continue sends nothing and leads to the field', async ({
+	page,
+	server
+}) => {
+	await openPanel(page);
+	await address(page).fill('');
+	await continueButton(page).click();
+	await expect(address(page)).toBeFocused();
+	await oneTurn(page);
+	expect(server.github.asked).toEqual([read]);
+	await expect(page).toHaveURL(PATH);
+});
+
+test('an organisation of spaces is no organisation', async ({ page, server }) => {
+	await openPanel(page);
+	await organisation(page).fill('  ');
+	await continueButton(page).click();
+	await expect(serverForm(page, 'github.com')).toBeVisible();
+	expect(server.github.asked).toEqual([read, registrationOf({ address: ADDRESS }), formOf(ID)]);
+});
+
+test('a registration that starts after the person left the panel opens no form', async ({
+	page,
+	server
+}) => {
+	const registration = held(server.github.register);
+	server.github.registrationAnswer = registration.answer;
+	await openPanel(page);
+	await continueButton(page).click();
+	const started = [read, registrationOf({ address: ADDRESS })];
+	await expect.poll(() => server.github.asked).toEqual(started);
+	await personalLink(page).click();
+	await expect(page).toHaveURL('/settings/personal');
+	const answered = page.waitForResponse(`**${registrationOf(values).path}`);
+	registration.release();
+	await (await answered).finished();
+	await oneTurn(page);
+	await expect(page).toHaveURL('/settings/personal');
+	expect(server.github.asked).toEqual(started);
+});
+
 test('a registration that is on its way is sent one time, also while the form loads', async ({
 	page,
 	server
@@ -130,7 +175,8 @@ for (const { name, answer, words } of [
 	{ name: 'a database that does not answer', answer: answers.databaseDown, words: NOT_STARTED },
 	{ name: 'no connection to Fixes', answer: answers.networkError, words: NOT_STARTED },
 	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_STARTED },
-	{ name: 'an answer without the ID', answer: answers.ready, words: NOT_STARTED }
+	{ name: 'an answer without the ID', answer: answers.ready, words: NOT_STARTED },
+	{ name: 'an ID that leads to another address', answer: otherAddress, words: NOT_STARTED }
 ]) {
 	test(`${name} at Continue shows an alert beside the button, and each value stays`, async ({
 		page,

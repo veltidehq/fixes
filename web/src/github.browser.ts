@@ -5,6 +5,7 @@ import {
 	ADDRESS,
 	LIME,
 	NO_SETTINGS,
+	ORGANISATION_HINT,
 	PATH,
 	RIGHTS,
 	THIS_MACHINE,
@@ -51,14 +52,17 @@ test('the Admin opens the panel GitHub: the row above Model, the four rights wit
 	await expect(githubLink(page)).toHaveAttribute('aria-current', 'true');
 
 	expect(RIGHTS).toHaveLength(4);
-	for (const { name, reason } of RIGHTS) {
-		await expectSeen(panel(page).getByText(name, { exact: true }));
-		await expectSeen(panel(page).getByText(reason, { exact: true }));
-	}
+	// Each reason belongs to its right.
+	const rights = panel(page).getByRole('term');
+	const reasons = panel(page).getByRole('definition');
+	await expect(rights).toHaveText(RIGHTS.map(({ name }) => name));
+	await expect(reasons).toHaveText(RIGHTS.map(({ reason }) => reason));
+	for (const text of [...(await rights.all()), ...(await reasons.all())]) await expectSeen(text);
 	await expect(address(page)).toHaveAccessibleName('Address');
 	await expect(address(page)).toHaveValue(ADDRESS);
 	await expect(organisation(page)).toHaveAccessibleName('Organisation');
 	await expect(organisation(page)).toHaveValue('');
+	await expect(organisation(page)).toHaveAccessibleDescription(ORGANISATION_HINT);
 	// A person can also own the App, so the browser does not ask for an organisation.
 	await expect(organisation(page)).not.toHaveAttribute('required');
 
@@ -91,7 +95,8 @@ for (const { home, isThisMachine } of [
 			await page.goto(PATH);
 			await expect(address(page)).toHaveValue(ADDRESS);
 			const line = panel(page).getByText(THIS_MACHINE, { exact: true });
-			await expect(line).toHaveCount(isThisMachine ? 1 : 0);
+			if (isThisMachine) await expectSeen(line);
+			else await expect(line).toHaveCount(0);
 			// It is only a warning: the Admin can still continue.
 			await expect(continueButton(page)).toBeEnabled();
 			await expect(continueButton(page)).not.toHaveAttribute('aria-disabled', 'true');

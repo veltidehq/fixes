@@ -1,14 +1,17 @@
 //! Each failure of GitHub has its reason after one request, and no text of GitHub goes out.
 
-use tokio::net::TcpListener;
+use std::sync::atomic::Ordering;
+
+use tokio::net::TcpSocket;
 
 use super::*;
 
-const TEXT: &str = "internal-text-of-github";
-
 #[tokio::test]
 async fn each_status_of_github_has_its_reason_after_one_request() {
+    let log = Log::default();
+    let _guard = log.everything();
     let key = private_key();
+    let mut signatures = Vec::new();
     let none = ("x-none", "0");
     for (status, (name, value), reason) in [
         (300, none, Reason::Redirect),
@@ -48,25 +51,60 @@ async fn each_status_of_github_has_its_reason_after_one_request() {
             let sent: Vec<_> = received[0].headers.get_all(name).iter().collect();
             assert_eq!(sent, [value], "{name}");
         }
+        signatures.extend(credentials(&received));
     }
+    assert_eq!(signatures.len(), 17);
+    let mut texts: Vec<_> = signatures.iter().map(String::as_str).collect();
+    texts.push(TEXT);
+    texts.extend(lines_of(&key));
+    log.assert_has_none_of(&texts);
 }
 
 #[tokio::test]
 async fn an_answer_that_fixes_cannot_read_is_named() {
+    let log = Log::default();
+    let _guard = log.everything();
     let key = private_key();
-    let large = json!({"padding": "x".repeat(ANSWER_BYTES)}).to_string();
     for (case, body) in [
         ("a page", format!("<html>{TEXT}</html>")),
         ("half an object", "{\"id\": 4101".to_owned()),
         ("a list", "[]".to_owned()),
         ("no body", String::new()),
         ("no rights", json!({"id": 1, "name": "x"}).to_string()),
-        ("more than 5 MB", large),
     ] {
         let reply = body.clone();
         let github = GitHub::start(move |_| Reply::Text(200, "x-none", "0", reply.clone())).await;
         let expected = failed(Reason::AnswerNotReadable, Some(200));
         assert_eq!(test_at(&github.address, &key).await, expected, "{case}");
+    }
+    let texts: Vec<_> = lines_of(&key).chain([TEXT]).collect();
+    log.assert_has_none_of(&texts);
+}
+
+/// Both answers are a good App, so only the size can be the cause.
+#[tokio::test]
+async fn an_app_of_more_than_5_mb_is_not_readable() {
+    // A number and not the constant of the module, so that a change of the constant fails here.
+    const LARGEST: usize = 5 * 1024 * 1024;
+    let too_large = failed(Reason::AnswerNotReadable, Some(200));
+    for (size, expected, requests) in [
+        (LARGEST, GithubTest::default(), 2),
+        (LARGEST + 1, too_large, 1),
+    ] {
+        let mut app = json!({
+            "id": 1, "name": "x", "html_url": "x", "owner": {"login": "x"},
+            "permissions": rights(), "padding": "",
+        });
+        app["padding"] = json!("x".repeat(size - app.to_string().len()));
+        assert_eq!(app.to_string().len(), size);
+        let github = GitHub::start(move |request| {
+            let is_app = request.operation == "GET /api/v3/app";
+            Reply::Json(200, if is_app { app.clone() } else { json!([]) })
+        })
+        .await;
+        let test = test_at(&github.address, &private_key()).await;
+        assert_eq!(test, expected, "{size}");
+        assert_eq!(github.received().len(), requests, "{size}");
     }
 }
 
@@ -112,13 +150,13 @@ async fn an_account_that_did_not_accept_each_right_is_named() {
 #[tokio::test]
 async fn a_failure_before_a_whole_answer_has_no_status() {
     let key = private_key();
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
+    // It keeps the port until the end of the test and does not listen, so nothing else can answer there.
+    let closed = TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let closed_address = format!("http://{}", closed.local_addr().unwrap());
     let without_tls = GitHub::start(|_| Reply::Json(200, json!({}))).await;
     for (address, reason) in [
-        (closed, Reason::NoConnection),
+        (closed_address, Reason::NoConnection),
         (half_an_answer(true).await, Reason::NoConnection),
         ("https://github.invalid".to_owned(), Reason::NoConnection),
         (
@@ -136,6 +174,22 @@ async fn a_failure_before_a_whole_answer_has_no_status() {
         without_tls.received().is_empty(),
         "a signature went out without TLS"
     );
+}
+
+/// A second exchange of a code would lose the private key.
+#[tokio::test]
+async fn a_connection_that_ends_without_an_answer_is_not_repeated() {
+    let (address, connections) = hangs_up().await;
+    let test = test_at(&address, &private_key()).await;
+    assert_eq!(test, failed(Reason::NoConnection, None));
+    assert_eq!(connections.load(Ordering::SeqCst), 1);
+
+    let code = Code::read("a-code".to_owned()).unwrap();
+    let exchange = Api::at(&address).unwrap().exchange(&code).await;
+    let stopped = exchange.err().unwrap();
+    let expected = (Reason::NoConnection, None);
+    assert_eq!((stopped.reason, stopped.status), expected);
+    assert_eq!(connections.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]

@@ -26,15 +26,17 @@ const OTHER_TEXTS: [&str; 6] = [
     "application/json",
 ];
 /// What sends a request, or makes a client that can.
-const SENDS: [&str; 5] = [
+const SENDS: [&str; 7] = [
     "reqwest",
     ".send(",
+    ".execute(",
+    "builder(",
     "secrets::client",
     "Octocrab",
     "::instance(",
 ];
-/// `calls.rs` has none of these: they can change something at GitHub, or hide which method goes out.
-const METHODS: [&str; 8] = [
+/// No file has one of these: they can change something at GitHub, or hide which method goes out.
+const METHODS: [&str; 11] = [
     "Method::PUT",
     "Method::PATCH",
     "Method::DELETE",
@@ -42,13 +44,20 @@ const METHODS: [&str; 8] = [
     ".patch(",
     ".delete(",
     "from_bytes",
+    "Method::from_str",
+    "Method::try_from",
+    "parse::<Method>",
     "graphql",
 ];
 
-/// The code without its comments.
+/// How a statement goes to the database.
+const SQL: &str = ".execute(&mut *transaction)";
+
+/// The code without its comments and its statements for the database.
 fn code_of(text: &str) -> String {
     let is_code = |line: &&str| !line.trim_start().starts_with("//");
-    text.lines().filter(is_code).collect::<Vec<_>>().join("\n")
+    let code: Vec<_> = text.lines().filter(is_code).collect();
+    code.join("\n").replace(SQL, "")
 }
 
 /// A text of the code with `{}` for each named value, and without the query.
@@ -73,12 +82,12 @@ fn problems(files: &[(String, String)]) -> Vec<String> {
             let texts = code.split('"').skip(1).step_by(2);
             let texts = texts.filter(|text| text.contains('/')).map(template);
             addresses.extend(texts.filter(|text| !OTHER_TEXTS.contains(&&**text)));
-            let found = METHODS.iter().filter(|method| code.contains(*method));
-            problems.extend(found.map(|method| format!("calls.rs has {method}")));
         } else {
             let found = SENDS.iter().filter(|sender| code.contains(*sender));
             problems.extend(found.map(|sender| format!("{file} has {sender}")));
         }
+        let found = METHODS.iter().filter(|method| code.contains(*method));
+        problems.extend(found.map(|method| format!("{file} has {method}")));
     }
     let expected = ADDRESSES.map(str::to_owned).into();
     for address in addresses.symmetric_difference(&expected) {
@@ -127,7 +136,7 @@ fn another_call_fails_the_same_check() {
         let file = |name: &str, text: &str| (name.to_owned(), text.to_owned());
         problems(&[file("calls.rs", calls), file("form.rs", form)])
     };
-    let form = "fn page() { \"<form>\" }\n";
+    let form = "fn page() { \"<form>\" }\nfn save() { statement.execute(&mut *transaction) }\n";
     assert_eq!(check(good, form), Vec::<String>::new());
 
     let more = |line: &str| format!("{good}{line}\n");
@@ -148,6 +157,11 @@ fn another_call_fails_the_same_check() {
             "calls.rs has Method::PATCH",
         ),
         (
+            more("fn change() { Method::try_from(word) }"),
+            form,
+            "calls.rs has Method::try_from",
+        ),
+        (
             good.replace("\"/installation/repositories\"", ""),
             form,
             "/installation/repositories is not in calls.rs",
@@ -161,6 +175,21 @@ fn another_call_fails_the_same_check() {
             good.to_owned(),
             "use reqwest::Client;",
             "form.rs has reqwest",
+        ),
+        (
+            good.to_owned(),
+            "fn go() { client::builder(address) }",
+            "form.rs has builder(",
+        ),
+        (
+            good.to_owned(),
+            "fn go() { http.execute(request) }",
+            "form.rs has .execute(",
+        ),
+        (
+            good.to_owned(),
+            "fn merge() { http.put(address) }",
+            "form.rs has .put(",
         ),
     ] {
         assert_eq!(check(&calls, form), [expected]);

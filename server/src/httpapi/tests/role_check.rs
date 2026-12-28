@@ -5,6 +5,7 @@ use axum::http::header::{CONTENT_TYPE, COOKIE as COOKIE_HEADER};
 
 use super::super::roles::{LowestRole, Rule};
 use super::contract::{PERSON, openapi, operations as declared, path_of};
+use super::github;
 use super::model::{self, CODE, KEY, SETTINGS, TESTS, good_body, model_change};
 use super::*;
 use crate::access::{Log, Session, log_everything};
@@ -206,6 +207,7 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         let export = format!("/api/v1/audit-entries/export?cursor={cursor}");
         requests.push(api_request(Method::GET, &export, &[], None));
         requests.extend(model::unreadable());
+        requests.extend(github::unreadable());
         requests
     };
     for (number, request) in requests().into_iter().enumerate() {
@@ -218,6 +220,7 @@ async fn an_input_that_fixes_cannot_read_is_refused_only_after_the_role() {
         "the log has each level"
     );
     assert!(!text.contains(KEY), "a refusal writes the key to the log");
+    assert!(!text.contains(CODE), "a refusal writes the code to the log");
     for (number, request) in requests().into_iter().enumerate() {
         let refused = refusal(call(without_a_role, 1, request).await).await;
         assert_eq!(refused, (403, "forbidden".to_owned()), "{number}");
@@ -303,7 +306,8 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
     let settings = api_request(Method::GET, SETTINGS, &[], None);
     let save = model_change(SETTINGS, good_body(SETTINGS));
     let test = model_change(TESTS, without_key);
-    for request in [list, change(good), nobody, settings, save, test] {
+    let of_others = [list, change(good), nobody, settings, save, test];
+    for request in of_others.into_iter().chain(github::readable()) {
         let start = tokio::time::Instant::now();
         assert_not_ready(read(call(as_admin, port, request).await).await);
         // The session check can need the same time before, and the page waits 5 s.

@@ -8,7 +8,7 @@ use tokio::time::sleep;
 
 use super::github::{CONVERSION, GitHub};
 use super::{APP_ROWS, CREDENTIAL_ROWS};
-use super::{connection, end, result, returned, send_return, until};
+use super::{connect, connection, end, result, returned, send_return, until};
 use crate::people_access::{GRACE, refusal, set_admin, signed_in};
 use crate::running_fixes::Browser;
 use crate::{ADA, TestResult, install};
@@ -117,15 +117,59 @@ async fn container_a_stop_waits_for_a_return_without_its_browser() -> TestResult
         }
         arrived = until("the exchange", async || Ok(!github.received().is_empty())) => arrived?,
     }
+    let log = install.fixes.log.clone();
     let answers_late = async {
-        // The server gets its stop signal before this.
-        sleep(Duration::from_secs(1)).await;
+        until("the stop signal", async || {
+            Ok(std::fs::read_to_string(&log)?.contains("Fixes got a stop signal"))
+        })
+        .await?;
+        // Nothing shows that the server waits, so it gets time for the mistake: to stop without the return.
+        sleep(Duration::from_millis(500)).await;
+        let is_stopped = std::fs::read_to_string(&log)?.contains("Fixes stopped");
+        assert!(!is_stopped, "the server stopped before GitHub answered");
         github.release();
+        Ok(())
     };
-    let (stopped, ()) = tokio::join!(install.fixes.start_again_with(&[]), answers_late);
-    stopped?;
+    tokio::try_join!(install.fixes.start_again_with(&[]), answers_late)?;
     assert_eq!(install.fixes.number(APP_ROWS).await?, 1);
     assert_eq!(install.fixes.number(ENTRIES).await?, 3);
+    end(install, &github, &[&ada], &[ADA]).await
+}
+
+/// A replacement can wait for another transaction, and its time is the one after the wait.
+#[tokio::test]
+async fn container_a_replacement_that_waits_for_a_lock_has_the_time_after_it() -> TestResult {
+    let install = install("github_late_time", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let github = GitHub::start().await?;
+    connect(&mut ada, &github).await?;
+    let returned = returned(&mut ada, &github).await?;
+
+    let mut lock = install.fixes.database.begin().await?;
+    // NOTE: a lock of the row, because a lock of the table would also hold back the time of the insert.
+    sqlx::query("SELECT 1 FROM github.app FOR UPDATE")
+        .execute(&mut *lock)
+        .await?;
+    let end_of_the_wait = async {
+        until("the lock", async || {
+            Ok(install.fixes.number(WAITING).await? == 1)
+        })
+        .await?;
+        let now: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
+            .fetch_one(&mut *lock)
+            .await?;
+        lock.commit().await?;
+        Ok(now)
+    };
+    let (saved, end_of_the_wait) =
+        tokio::try_join!(send_return(&mut ada, &returned), end_of_the_wait)?;
+    assert_eq!(result(&saved)?.0, None, "{saved:?}");
+    let is_later: bool =
+        sqlx::query_scalar("SELECT connected_at > $1::text::timestamptz FROM github.app")
+            .bind(end_of_the_wait)
+            .fetch_one(&install.fixes.database)
+            .await?;
+    assert!(is_later, "the time is the one before the wait");
     end(install, &github, &[&ada], &[ADA]).await
 }
 

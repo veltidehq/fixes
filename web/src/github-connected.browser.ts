@@ -58,6 +58,10 @@ test.describe('in a time zone that is not UTC', () => {
 		const connection = { ...connectedByMarta, connected_at: '2026-12-23T08:12:00.000000Z' };
 		server.github.connection = connection;
 		await openConnected(page, server);
+		// Each value belongs to its label.
+		await expect(panel(page).getByRole('term')).toHaveText(['Address', 'App', 'Owner']);
+		const values = [ADDRESS, connection.app_name, connection.owner];
+		await expect(panel(page).getByRole('definition')).toHaveText(values);
 		await expectSeen(panel(page).getByText(ADDRESS, { exact: true }));
 		await expect(appLink(page)).toHaveAttribute('href', app_url);
 		await expectSeen(appLink(page));
@@ -93,7 +97,7 @@ test('one repository is not in the plural', async ({ page, server }) => {
 	await expectSeen(panel(page).getByText(reaches('1'), { exact: true }));
 });
 
-test('the repositories after the first 25 are behind one button, which keeps the focus in the panel', async ({
+test('the repositories after the first 25 are behind one button, which gives the focus to the first new one', async ({
 	page,
 	server
 }) => {
@@ -109,9 +113,7 @@ test('the repositories after the first 25 are behind one button, which keeps the
 	await expect(repositories(page)).toHaveText(names);
 	await expect(moreButton(page)).toHaveCount(0);
 	// The button is gone, so the focus must have another place than the start of the page.
-	const isInPanel = () =>
-		panel(page).evaluate((element) => element.contains(document.activeElement));
-	await expect.poll(isInPanel).toBe(true);
+	await expect(repositories(page).nth(25)).toBeFocused();
 	expect(sent(server)).toEqual([tested]);
 });
 
@@ -160,6 +162,17 @@ test('the panel names each account for which GitHub suspended the App', async ({
 	await expectSeen(panel(page).getByText(suspended('old-acme'), { exact: true }));
 	await expectSeen(panel(page).getByText(suspended('ada-l'), { exact: true }));
 	await expect(repositories(page)).toHaveCount(2);
+});
+
+test('the panel names a suspended account also when the App can reach no repository', async ({
+	page,
+	server
+}) => {
+	// The usual case, because only one account can install the App.
+	server.github.testResult = { ...reachable(0), suspended_accounts: ['acme'] };
+	await openConnected(page, server);
+	await expectSeen(panel(page).getByText(suspended('acme'), { exact: true }));
+	await expect(installLink(page)).toBeVisible();
 });
 
 test('with a key that Fixes cannot open, the panel sends no test, and the Admin can connect a new App', async ({

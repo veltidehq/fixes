@@ -2,7 +2,8 @@
 
 use super::github::{APP, CONVERSION, GitHub, Planted};
 use super::{
-    APPS, RETURN_PATH, assert_no_secret_of, connect, result, returned, send_return, test, tested,
+    APPS, RETURN_PATH, assert_good_requests, assert_no_secret_of, connect, result, returned,
+    send_return, test, tested,
 };
 use crate::install_with_sign_in::install_with_log;
 use crate::people_access::{refusal, signed_in};
@@ -45,6 +46,7 @@ async fn container_no_log_line_of_any_level_has_a_secret_of_github() -> TestResu
         tested(&answer)?;
     }
 
+    assert_good_requests(&github);
     // The two parts of the key, the two secrets and the code of each App, and the signatures and tokens of the tests.
     assert!(github.secrets().len() > 12, "the stand-in has few secrets");
     let log = install.fixes.stop().await?;

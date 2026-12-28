@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::net::TcpListener;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use super::endpoint::{Endpoint, answer};
 use super::*;
@@ -19,12 +20,13 @@ impl Log {
     /// Each level of each library, because a library can log the headers of a request.
     fn everything(&self) -> tracing::subscriber::DefaultGuard {
         let writer = self.clone();
-        let subscriber = tracing_subscriber::fmt()
+        // NOTE: this `set_default` also takes the lines of the crate `log`, as `init` in `main.rs` does.
+        tracing_subscriber::fmt()
             .with_writer(move || writer.clone())
             .with_max_level(tracing::Level::TRACE)
             .with_ansi(false)
-            .finish();
-        tracing::subscriber::set_default(subscriber)
+            .finish()
+            .set_default()
     }
 
     fn assert_no_secret(&self) {

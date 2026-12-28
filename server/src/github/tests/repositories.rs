@@ -21,7 +21,8 @@ async fn github(counts: &'static [Option<usize>]) -> GitHub {
             let one = |number: usize| json!({
                 "id": number,
                 "account": {"login": format!("account-{number}")},
-                "permissions": rights(),
+                // A suspended account did not accept each right, and that is no failure.
+                "permissions": if counts[number].is_some() { rights() } else { json!({}) },
                 "suspended_at": counts[number].is_none().then_some("2026-12-01T08:00:00Z"),
             });
             return Reply::Json(200, of_page(counts.len()).map(one).collect());

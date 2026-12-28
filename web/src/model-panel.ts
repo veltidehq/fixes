@@ -57,11 +57,14 @@ export const save = (page: Page) => panel(page).getByRole('button', { name: /^Sa
 /** Also while the test runs, when the button says so. */
 export const testButton = (page: Page) => panel(page).getByRole('button', { name: /^Test/ });
 export const alert = (page: Page) => panel(page).getByRole('alert');
-/** A sentence that a screen reader says without a move of the focus. */
-export const news = (page: Page, words: string) =>
+/** The place of a sentence that a screen reader says without a move of the focus. */
+export const status = (page: Page, words: string) =>
 	panel(page).getByRole('status').filter({ hasText: words });
+/** The sentence itself, because it can be only for a screen reader in a place that a person sees. */
+export const news = (page: Page, words: string) =>
+	status(page, words).getByRole('paragraph').filter({ hasText: words });
 export const keySavedOn = (page: Page) => panel(page).getByText(/^Saved on /);
-export const loading = (page: Page) => news(page, 'Loading');
+export const loading = (page: Page) => status(page, 'Loading');
 
 /** The questions of the page as a test compares them, in their order. */
 export const read: Question = { method: 'GET', path: SETTINGS_PATH, body: null };
@@ -117,3 +120,9 @@ export async function expectNowhere(page: Page, secret: string) {
 /** Starts the fake clock of Playwright, which also moves the limit that the page gives to an answer. */
 export const useFakeClock = (page: Page) =>
 	page.clock.install({ time: new Date('2026-12-24T10:00:00Z') });
+
+/** The same clock, which moves only with `fastForward`. So a test can stand 1 ms before a limit. NOTE: `oneTurn` waits for ever. */
+export async function useStoppedClock(page: Page) {
+	await useFakeClock(page);
+	await page.clock.pauseAt(new Date('2026-12-24T10:01:00Z'));
+}

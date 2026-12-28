@@ -49,7 +49,8 @@ async fn container_the_form_gives_github_the_filled_in_app() -> TestResult {
     let (action, state) = split_state(&form.action)?;
     let expected = format!("https://github.com/organizations/{ORGANISATION}/settings/apps/new");
     assert_eq!(action, expected);
-    assert_eq!(URL_SAFE_NO_PAD.decode(&state)?.len(), 32, "256 bits");
+    let bytes = URL_SAFE_NO_PAD.decode(state)?;
+    assert_eq!(bytes.len(), 32, "256 bits");
     assert_eq!(form.button, "Continue to github.com");
 
     let mut manifest = form.manifest;
@@ -98,7 +99,9 @@ async fn container_the_form_gives_github_the_filled_in_app() -> TestResult {
     let form = read_form(&ada.get(&form_address(&answer)?).await?)?;
     let (action, other_state) = split_state(&form.action)?;
     assert_eq!(action, "https://github.com/settings/apps/new");
-    assert_ne!(state, other_state);
+    let other_bytes = URL_SAFE_NO_PAD.decode(other_state)?;
+    let same = bytes.iter().zip(&other_bytes).filter(|(a, b)| a == b);
+    assert!(same.count() < 8, "the whole `state` is random");
     // GitHub refuses a name with more than 34 signs.
     let long = "a".repeat(39);
     let answer = start(&mut ada, "https://github.com", Some(&long)).await?;
@@ -198,16 +201,20 @@ async fn container_a_form_is_only_for_the_person_who_started_it_and_for_one_hour
     assert_eq!(refusal(&ada.get(&unknown).await?), not_found);
 
     // 59 minutes are good, and 61 minutes are not.
-    for (minutes, status) in [("59 minutes", 200), ("61 minutes", 404)] {
+    for (minutes, rows, status) in [("59 minutes", 1, 200), ("61 minutes", 2, 404)] {
         let age = "UPDATE github.registrations SET created_at = now() - $1::text::interval";
         let aged = sqlx::query(age)
             .bind(minutes)
             .execute(&install.fixes.database)
             .await?;
-        assert_eq!(aged.rows_affected(), 1);
+        assert_eq!(aged.rows_affected(), rows);
+        // The start of another Admin ends no registration that is still good.
+        if status == 200 {
+            started(&mut grace, &github.address()).await?;
+        }
         assert_eq!(ada.get(&address).await?.status, status, "{minutes}");
     }
-    // The next start removes the old one.
+    // The next start removes the old ones.
     let later = started(&mut ada, &github.address()).await?;
     assert_ne!(address, later);
     assert_eq!(install.fixes.number(REGISTRATION_ROWS).await?, 1);

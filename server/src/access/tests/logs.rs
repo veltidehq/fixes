@@ -1,16 +1,19 @@
 //! What the log says about a failure, and what it never has.
 
+use tracing_subscriber::util::SubscriberInitExt;
+
 use super::*;
 use crate::access::{api_routes, require_session};
 
 /// Reads each log line of this test, also the ones of the libraries.
 pub fn log_everything(log: &Log) -> tracing::subscriber::DefaultGuard {
-    let subscriber = tracing_subscriber::fmt()
+    // NOTE: this `set_default` also takes the lines of the crate `log`, as `init` in `main.rs` does.
+    tracing_subscriber::fmt()
         .with_writer(log.clone())
         .with_max_level(tracing::Level::TRACE)
         .with_ansi(false)
-        .finish();
-    tracing::subscriber::set_default(subscriber)
+        .finish()
+        .set_default()
 }
 
 #[tokio::test]
@@ -104,12 +107,20 @@ async fn only_a_failure_that_an_operator_can_repair_is_a_warning() -> TestResult
         (None, "expired", "INFO"),
         (Some("access_denied"), "cancelled", "INFO"),
         (Some("server_error"), "provider", "WARN"),
+        // The provider gives a token of another sign-in in place of an error.
+        (Some(""), "refused", "WARN"),
     ] {
         let (address, cookie) = begin(&routes).await?;
         let log = Log::default();
         let _guard = tracing::subscriber::set_default(log.subscriber());
         match error {
             None => open(&routes, "/sign-in/callback?code=x&state=x", "").await?,
+            Some("") => {
+                let callback = peer.approve(address.as_str(), ADA, Token::WrongNonce)?;
+                let callback = Url::parse(&callback)?;
+                let query = callback.query().ok_or("no query")?;
+                open(&routes, &format!("/sign-in/callback?{query}"), &cookie).await?
+            }
             Some(error) => {
                 let state = state_of(&address)?;
                 let callback = format!("/sign-in/callback?error={error}&state={state}");
