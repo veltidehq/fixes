@@ -33,7 +33,7 @@ const SENDS: [&str; 5] = [
     "Octocrab",
     "::instance(",
 ];
-/// The only methods of the list. The others can change something at GitHub.
+/// `calls.rs` has none of these: they can change something at GitHub, or hide which method goes out.
 const METHODS: [&str; 8] = [
     "Method::PUT",
     "Method::PATCH",

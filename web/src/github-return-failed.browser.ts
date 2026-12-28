@@ -15,8 +15,10 @@ import {
 	appLink,
 	appOf,
 	connectedByMarta,
+	continueButton,
 	expectNoCode,
 	expectSeen,
+	failedTest,
 	inWords,
 	news,
 	oneTurn,
@@ -123,6 +125,31 @@ test('a registration that Fixes does not know shows its alert, when the key of t
 	expect(sent(server)).toEqual([returned]);
 });
 
+test('a registration that Fixes does not know shows its alert, when Fixes still has the App that it replaces', async ({
+	page,
+	server
+}) => {
+	// Somebody deleted this App at GitHub, but Fixes can still open its key.
+	server.github.connection = connectedByMarta;
+	server.github.testResult = failedTest('not_found', 404);
+	await page.goto(PATH);
+	await continueButton(page).click();
+	await expect(page).toHaveURL(/\/form$/);
+	// The person came back after more than one hour.
+	server.github.registrations.clear();
+	await page.goto(returnPath());
+	await expect(alert(page)).toHaveText(REGISTRATION_UNKNOWN);
+	await expect(startAgain(page)).toBeVisible();
+	await expectNoCode(page);
+
+	// Another App is the new one, for example after a reload during the wait.
+	server.github.connection = { ...connectedByMarta, connected_at: server.github.now };
+	await page.goto(returnPath());
+	await expect(page).toHaveURL(PATH);
+	await expectSeen(appLink(page));
+	await expectNoCode(page);
+});
+
 for (const { name, code, words } of [
 	{ name: 'a registration that Fixes does not know', code: CODE, words: REGISTRATION_UNKNOWN },
 	{ name: 'a code with another sign', code: 'a.code/of..GitHub', words: RETURN_NOT_READABLE }
@@ -159,6 +186,7 @@ for (const { name, answer } of [
 		await page.goto(returnPath());
 		await expect(alert(page)).toHaveText(NOT_CONFIRMED);
 		await expect(news(page, RETURN_RUNS)).toHaveCount(0);
+		await expectNoCode(page);
 		server.github.appAnswer = undefined;
 		await tryAgain(page).click();
 		await expect(page).toHaveURL(PATH);
@@ -178,6 +206,7 @@ test('a pass without an App is not from Fixes, so the page does not say that Git
 	await page.goto(returnPath());
 	await expect(alert(page)).toHaveText(NOT_CONFIRMED);
 	await expect(tryAgain(page)).toBeVisible();
+	await expectNoCode(page);
 	expect(sent(server)).toEqual([returned]);
 });
 

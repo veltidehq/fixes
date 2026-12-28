@@ -34,7 +34,7 @@ const OPERATIONS = [
 	`POST ${APPS_PATH}`,
 	`POST ${TESTS_PATH}`
 ];
-const THIS_MACHINE = ['localhost', '127.0.0.1', '[::1]'];
+const THIS_MACHINE = ['localhost', '127.0.0.1'];
 /** With these reasons, GitHub already took the code, and it gives the App only one time. */
 const AFTER_THE_CODE: (AppReason | null)[] = [
 	null,
@@ -54,14 +54,17 @@ function texts(body: unknown, known: string[]): Record<string, string> | undefin
 	return read;
 }
 
-/** The root of a GitHub server: `https`, or `http` only for this machine. */
+/** The root of a GitHub server: `https`, or `http` only for this machine. An IPv6 address is not permitted. */
 function isPermitted(address: string): boolean {
 	if (!URL.canParse(address) || /[?#]/.test(address)) return false;
 	const { protocol, hostname, username, password, pathname } = new URL(address);
 	const isProtected =
 		protocol === 'https:' || (protocol === 'http:' && THIS_MACHINE.includes(hostname));
 	const isOfGithub = /\.(github|ghe)\.com$/.test(hostname);
-	return isProtected && !isOfGithub && username === '' && password === '' && pathname === '/';
+	const isIpv6 = hostname.startsWith('[');
+	return (
+		isProtected && !isIpv6 && !isOfGithub && username === '' && password === '' && pathname === '/'
+	);
 }
 
 /** The GitHub operations of the real server for an Admin. It never calls GitHub. */
@@ -158,7 +161,8 @@ export class Github {
 			};
 			this.registrations.delete(state);
 		}
-		return this.#send(route, { connection: this.connection, ...result });
+		const connection = result.reason === null ? this.connection : null;
+		return this.#send(route, { connection, ...result });
 	};
 	readonly sendTest: Answer = (route) =>
 		this.connection?.is_key_usable

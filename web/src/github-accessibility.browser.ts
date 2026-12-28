@@ -4,6 +4,7 @@ import { expectNoFailure, expectNoSideScroll, nameOfVisibleFocus } from './acces
 import { answers, expect, held, test } from './built-interface';
 import {
 	DELETE_APP,
+	GONE,
 	INSTALL,
 	KEY_NOT_USABLE,
 	NOT_PERMITTED,
@@ -147,6 +148,15 @@ for (const theme of ['light', 'dark']) {
 				await expect(alert(page)).toHaveText(inWords('token_too_wide', 201));
 				expect(await nameOfVisibleFocus(page)).toBe('Test again');
 				await check(page, 'the test failed');
+
+				server.github.testResult = failedTest('not_found', 404);
+				await page.keyboard.press('Enter');
+				await expect(panel(page).getByText(GONE, { exact: true })).toBeVisible();
+				for (const control of ['Address', 'Organisation', 'Continue']) {
+					await page.keyboard.press('Tab');
+					expect(await nameOfVisibleFocus(page)).toBe(control);
+				}
+				await check(page, 'the App is gone at GitHub');
 
 				server.github.connection = { ...server.github.connection, is_key_usable: false };
 				await page.goto(PATH);

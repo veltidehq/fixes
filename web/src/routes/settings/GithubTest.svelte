@@ -14,7 +14,7 @@
 	/** What GitHub says when somebody deleted the App or its key there. Then only a new App helps. */
 	const GONE = ['key_refused', 'not_found'];
 
-	let { installAddress }: { installAddress: string } = $props();
+	let { installAddress, connectedAt }: { installAddress: string; connectedAt: string } = $props();
 	const session = getSession();
 	const words = text.github.test;
 	let isTesting = $state(false);
@@ -78,7 +78,7 @@
 
 {#if isGone}
 	<p class="mt-5 max-w-[58ch]">{words.gone}</p>
-	<GithubForm />
+	<GithubForm replaced={connectedAt} />
 {/if}
 
 {#if passed}

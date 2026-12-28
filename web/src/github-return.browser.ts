@@ -141,6 +141,7 @@ test('no answer from Fixes in 20 s shows an alert, and Try again finds the App t
 	await expect(alert(page)).toHaveText(NOT_CONFIRMED);
 	await expectSeen(alert(page));
 	await expect(news(page, RETURN_RUNS)).toHaveCount(0);
+	await expectNoCode(page);
 
 	// The first request went on in Fixes, which took the code and ended the registration.
 	server.github.registrations.clear();

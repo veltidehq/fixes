@@ -126,11 +126,12 @@ Fixes does not ask for the right to change workflows, so GitHub refuses a push o
 
 - **One account.** The App is private: only the account that owns it can install it. So one install of Fixes works with one organisation, or with one person.
 - **GitHub must reach Fixes.** GitHub sends events to `<FIXES_URL>/webhooks/github`. It can refuse the form when `FIXES_URL` is an address of your own machine. This version of Fixes does not answer these events yet, so GitHub shows failed deliveries in the settings of the App.
-- **Addresses.** An address must start with `https://`; `http://` works only for the machine on which the server runs. Fixes does not work with GitHub Enterprise Cloud at `*.ghe.com`. It calls only `https://api.github.com`, or `/api/v3` of your own server.
+- **Addresses.** An address must start with `https://`; `http://` works only for the machine on which the server runs. An IPv6 address does not work: use the name of the server. Fixes does not work with GitHub Enterprise Cloud at `*.ghe.com`. It calls only `https://api.github.com`, or `/api/v3` of your own server.
 - **The credentials.** Fixes saves the private key and the webhook secret encrypted, and nobody can read them again. It throws the client secret away.
 - **After a new encryption key,** Fixes cannot open the private key, and the panel shows the fields again. Register a new App, install it, and then delete the old one at GitHub.
-- **To replace an App that still works,** for example with one of another organisation, delete it at GitHub first. Test again then says that GitHub refuses the key or does not know the App, and the panel shows the fields for a new App.
-- **When Fixes could not save a new App,** the page says so. Delete this App at GitHub and start again, because GitHub gives the private key only one time.
+- **To replace an App that still works,** for example with one of another organisation, delete it at GitHub first. Test again then says that GitHub refuses the key or does not know the App, and the panel shows the fields for a new App. If nobody deleted the App, check the clock of the server first, because GitHub also refuses a key when the time is wrong.
+- **After a change of `FIXES_URL`,** open the settings of the App at GitHub and put the new address into the homepage, the setup and the webhook address. Fixes cannot change them.
+- **When Fixes could not save a new App,** the page says so. A stop of Fixes during the last step can have the same effect. Delete this App at GitHub and start again, because GitHub gives the private key only one time.
 - **A proxy or a certificate of your company:** see [the part about them](#a-company-certificate-or-an-outgoing-proxy).
 
 ### Connect a model

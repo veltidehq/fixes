@@ -162,7 +162,7 @@ async fn save(
              VALUES ($1, $2, $3, $4, $5, $6, $7)
              ON CONFLICT (is_only) DO UPDATE
              SET app_id = excluded.app_id, address = excluded.address, name = excluded.name,
-                 url = excluded.url, owner = excluded.owner, connected_at = excluded.connected_at,
+                 url = excluded.url, owner = excluded.owner, connected_at = clock_timestamp(),
                  connected_by_id = excluded.connected_by_id,
                  connected_by_name = excluded.connected_by_name",
         )

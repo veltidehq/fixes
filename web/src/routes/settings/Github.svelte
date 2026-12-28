@@ -29,7 +29,7 @@
 			{/if}
 			<!-- Only a new App helps when the key does not open. -->
 			{#if !connection?.is_key_usable}
-				<GithubForm />
+				<GithubForm replaced={connection?.connected_at} />
 			{/if}
 		{/snippet}
 	</LoadedPart>

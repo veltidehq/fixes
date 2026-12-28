@@ -1,4 +1,9 @@
 <!-- The start of a registration: the rights of the App, the GitHub address, the organisation and Continue. -->
+<script lang="ts" module>
+	/** Where this tab keeps the time of the App that the registration replaces, until GitHub sends the person back. */
+	export const REPLACED = 'fixes-github-replaced';
+</script>
+
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
@@ -8,6 +13,8 @@
 	import { Button } from '#lib/ui/button/index.js';
 	import { FIELD } from './field.js';
 
+	/** When Fixes connected the App that a new one replaces. */
+	let { replaced = '' }: { replaced?: string } = $props();
 	const session = getSession();
 	const id = $props.id();
 	const words = text.github.form;
@@ -36,7 +43,9 @@
 		});
 		if (answer && 'data' in answer) {
 			// The button stays busy until the browser shows the page of the server.
-			if (isAlive) location.assign(githubFormAddress(answer.data));
+			if (!isAlive) return;
+			sessionStorage.setItem(REPLACED, replaced);
+			location.assign(githubFormAddress(answer.data));
 			return;
 		}
 		await session.heed(answer?.refusal);

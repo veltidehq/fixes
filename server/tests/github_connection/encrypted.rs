@@ -5,11 +5,11 @@ use serde_json::{Value, json};
 use super::github::{CONVERSION, GitHub};
 use super::{APP_ROWS, CREDENTIAL_ROWS, ORGANISATION, REGISTRATION_ROWS, SETTINGS};
 use super::{
-    assert_no_secret_of, connect, connection, end, fields, result, returned, send_return, test,
-    tested,
+    assert_no_secret_of, confirm, connect, connection, end, fields, form_address, result, returned,
+    send_return, start, test, tested,
 };
 use crate::model_settings::all_rows;
-use crate::people_access::{refusal, signed_in};
+use crate::people_access::{GRACE, change_role, refusal, signed_in};
 use crate::running_fixes::other_encryption_key;
 use crate::{ADA, Install, TestResult, install};
 
@@ -172,4 +172,43 @@ async fn container_after_a_new_encryption_key_a_new_app_replaces_the_old_one() -
     let test = test(&mut ada).await?;
     assert_eq!(tested(&test)?["reason"], Value::Null, "{test:?}");
     end(install, &github, &[&ada], &[ADA]).await
+}
+
+/// Another Admin, another GitHub server and another organisation: no fact of the old App stays.
+#[tokio::test]
+async fn container_a_new_app_replaces_each_fact_of_the_old_one() -> TestResult {
+    let install = install("github_replaced", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let (mut grace, grace_id) = signed_in(&install, GRACE).await?;
+    let given = change_role(&mut ada, &grace_id, true).await?;
+    assert_eq!(given.status, 200, "{given:?}");
+    let old = GitHub::start().await?;
+    let new = GitHub::start().await?;
+    let first = connect(&mut ada, &old).await?;
+    let before = old.received().len();
+
+    let started = start(&mut grace, &new.address(), Some("other-corp")).await?;
+    let returned = confirm(&mut grace, &new, &form_address(&started)?).await?;
+    let (reason, second) = result(&send_return(&mut grace, &returned).await?)?;
+    assert_eq!(reason, None);
+    let at = second["connected_at"].as_str().ok_or("no time")?;
+    assert!(Some(at) > first["connected_at"].as_str(), "{at}");
+    let app_url = second["app_url"].as_str().ok_or("no page")?;
+    assert!(app_url.starts_with(&new.address()), "{app_url}");
+    let expected = json!({
+        "address": new.address(),
+        "app_name": "Fixes other-corp",
+        "app_url": app_url,
+        "owner": "other-corp",
+        "connected_at": at,
+        "connected_by": "Grace Hopper",
+        "is_key_usable": true,
+    });
+    assert_eq!(second, expected);
+    assert_eq!(connection(&mut ada).await?, expected);
+
+    let test = test(&mut ada).await?;
+    assert_eq!(tested(&test)?["reason"], Value::Null, "{test:?}");
+    assert_eq!(old.received().len(), before, "a request to the old server");
+    end(install, &new, &[&ada, &grace], &[ADA, GRACE]).await
 }

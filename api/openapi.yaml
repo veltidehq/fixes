@@ -614,7 +614,8 @@ components:
       description: >-
         `invalid_request`: Fixes cannot read the body. `address_not_permitted`:
         the address is not `https` (`http` only for this machine), it has more
-        than a server name and a port, or it is below `github.com` or `ghe.com`.
+        than a server name and a port, it is an IPv6 address, or it is below
+        `github.com` or `ghe.com`.
       content:
         application/json:
           schema:

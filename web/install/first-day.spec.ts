@@ -49,15 +49,30 @@ async function checkServerPage(page: Page, githubHost: string) {
 	await page.setViewportSize({ width: 1440, height: 900 });
 }
 
+/** The rights that GitHub gets, in the words of the panel, for example `Pull requests: write`. */
+async function rightsOfForm(page: Page): Promise<string[]> {
+	const manifest = await page.locator('input[name=manifest]').inputValue();
+	const { default_permissions: rights } = JSON.parse(manifest) as {
+		default_permissions: Record<string, string>;
+	};
+	const inWords = (name: string) =>
+		name.charAt(0).toUpperCase() + name.slice(1).replaceAll('_', ' ');
+	return Object.entries(rights)
+		.map(([name, right]) => `${inWords(name)}: ${right}`)
+		.toSorted();
+}
+
 async function connectGithub(page: Page, github: string) {
 	const githubHost = new URL(github).host;
 	await open(page, /^Settings/);
 	await open(page, /^GitHub/);
 	await panel(page).getByLabel('Address', { exact: true }).fill(github);
 	await panel(page).getByLabel('Organisation', { exact: true }).fill('acme');
+	const promised = await panel(page).getByRole('term').allTextContents();
 	await panel(page).getByRole('button', { name: 'Continue' }).click();
 	await expect(page.getByText(`Sign in to ${githubHost} first.`)).toBeVisible();
 	await checkServerPage(page, githubHost);
+	expect(await rightsOfForm(page)).toEqual(promised.toSorted());
 	await page.getByRole('button', { name: `Continue to ${githubHost}` }).click();
 
 	// Now the browser is at GitHub, which sends it back without the session cookie.

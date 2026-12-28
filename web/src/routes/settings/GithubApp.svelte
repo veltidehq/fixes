@@ -35,7 +35,10 @@
 	{words.connected(momentInWords(connection.connected_at), connection.connected_by)}
 </p>
 {#if connection.is_key_usable}
-	<GithubTest installAddress="{connection.app_url}/installations/new" />
+	<GithubTest
+		installAddress="{connection.app_url}/installations/new"
+		connectedAt={connection.connected_at}
+	/>
 {:else}
 	<p class="mt-5 max-w-[58ch] rounded-md bg-clay-wash px-4 py-3">{words.keyNotUsable}</p>
 {/if}

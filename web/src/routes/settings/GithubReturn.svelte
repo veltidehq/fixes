@@ -8,6 +8,7 @@
 	import { getSession } from '#lib/session.svelte.js';
 	import { githubReasonInWords, text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
+	import { REPLACED } from './GithubForm.svelte';
 	import RunningBand from './RunningBand.svelte';
 	import SettingsColumns from './SettingsColumns.svelte';
 
@@ -75,8 +76,9 @@
 
 	async function hasApp(): Promise<boolean> {
 		const answer = await getGithubSettings();
-		// The App of this code has a usable key. One without it is an older App.
-		return Boolean(answer && 'data' in answer && answer.data.connection?.is_key_usable);
+		const app = answer && 'data' in answer ? answer.data.connection : null;
+		// The App of this code has a usable key, and it is not the one that the registration replaces.
+		return Boolean(app?.is_key_usable && app.connected_at !== sessionStorage.getItem(REPLACED));
 	}
 
 	function sendAgain() {
