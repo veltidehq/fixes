@@ -15,7 +15,6 @@ type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 const OWNER: &str = "fixes_owner";
 const SERVER: &str = "fixes_server";
-const PASSWORD: &str = "do-not-log-me";
 /// 32 zero bytes in base64.
 const KEY: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 /// NOTE: three of these waits, and the build of the image, must fit into the 45 minutes of the CI job.
@@ -43,7 +42,7 @@ async fn run(database: &mut PgConnection, statement: String) -> TestResult {
 
 /// Makes the database `name` and one Secret for each user of it. Gives the values of an install with it.
 async fn new_database(cluster: &Cluster, name: &str) -> TestResult<Value> {
-    let mut postgres = cluster.connect("postgres", "postgres", "postgres").await?;
+    let mut postgres = cluster.connect("postgres", "postgres").await?;
     run(
         &mut postgres,
         format!("CREATE DATABASE {name} OWNER {OWNER}"),
@@ -51,7 +50,7 @@ async fn new_database(cluster: &Cluster, name: &str) -> TestResult<Value> {
     .await?;
     postgres.close().await?;
     for (kind, user) in [("owner", OWNER), ("server", SERVER)] {
-        let address = cluster.address_for_a_pod(user, PASSWORD, name)?;
+        let address = cluster.address_for_a_pod(user, name)?;
         cluster.secret(&format!("{name}-{kind}"), "url", &address)?;
     }
     Ok(json!({
@@ -140,7 +139,7 @@ async fn failed_migrate(cluster: &Cluster) -> TestResult<Value> {
 /// AC2: the failure stops the new version and names itself, and after the repair the data is still there.
 async fn upgrade_with_a_failure(cluster: &Cluster) -> TestResult<BTreeMap<String, Value>> {
     let values = new_database(cluster, "upgraded").await?;
-    let mut owner = cluster.connect(OWNER, PASSWORD, "upgraded").await?;
+    let mut owner = cluster.connect(OWNER, "upgraded").await?;
     sqlx::migrate!().run_to(3, &mut owner).await?;
     for row in OLD_ROWS {
         sqlx::query(row).execute(&mut owner).await?;
@@ -190,7 +189,7 @@ async fn restore(cluster: &Cluster, saved: &BTreeMap<String, Value>) -> TestResu
 
     cluster.helm("upgrade", &values, LONG)?;
     assert_runs(cluster, "the restore").await?;
-    let mut owner = cluster.connect(OWNER, PASSWORD, "restored").await?;
+    let mut owner = cluster.connect(OWNER, "restored").await?;
     assert_eq!(&rows(&mut owner).await?, saved);
     // The rows come from `pg_restore`, so only a connection of the server shows that the release uses them.
     let connections =
@@ -215,11 +214,11 @@ async fn restore(cluster: &Cluster, saved: &BTreeMap<String, Value>) -> TestResu
 #[tokio::test]
 async fn container_helm_installs_upgrades_and_restores_fixes() -> TestResult {
     let cluster = Cluster::start()?;
-    let mut postgres = cluster.connect("postgres", "postgres", "postgres").await?;
+    let mut postgres = cluster.connect("postgres", "postgres").await?;
     for user in [OWNER, SERVER] {
         run(
             &mut postgres,
-            format!("CREATE ROLE {user} LOGIN PASSWORD '{PASSWORD}'"),
+            format!("CREATE ROLE {user} LOGIN PASSWORD '{}'", cluster.password),
         )
         .await?;
     }

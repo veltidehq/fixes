@@ -8,6 +8,7 @@ use sqlx::postgres::PgPool;
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
 use tokio::time::sleep;
 use url::Url;
+use uuid::Uuid;
 
 use super::USUAL_LOG;
 
@@ -17,11 +18,6 @@ const START_LIMIT: Duration = Duration::from_secs(60);
 /// `migrate`, or a start that must stop, ends well before this.
 const END_LIMIT: Duration = Duration::from_secs(30);
 const CONTAINER_PASSWORD: &str = "fixes-test";
-/// The passwords of the two users, which no log may have.
-pub const PASSWORDS: [&str; 2] = [
-    "do-not-log-the-owner-password",
-    "do-not-log-the-server-password",
-];
 /// PostgreSQL cuts a longer name, and two cut names can be the same.
 const NAME_LIMIT: usize = 63;
 
@@ -117,10 +113,8 @@ pub fn ended_well(output: &Output) -> TestResult {
     }
 }
 
-/// The cause in the one error line of a log, which has no password of a database user.
-pub fn cause_of_the_stop(log: &str) -> TestResult<String> {
-    let is_absent = PASSWORDS.iter().all(|password| !log.contains(password));
-    assert!(is_absent, "the log has the password of a database user");
+/// The cause in the one error line of a log.
+fn cause_of_the_stop(log: &str) -> TestResult<String> {
     let lines = log.lines().map(serde_json::from_str::<serde_json::Value>);
     let lines = lines.collect::<Result<Vec<_>, _>>()?;
     let errors: Vec<_> = lines
@@ -135,13 +129,6 @@ pub fn cause_of_the_stop(log: &str) -> TestResult<String> {
     Ok(error["cause"].as_str().ok_or("no cause")?.to_owned())
 }
 
-/// The cause that a command gave when it ended with the exit code 1.
-pub fn refusal_of(output: &Output) -> TestResult<String> {
-    let text = text_of(output);
-    assert_eq!(output.status.code(), Some(1), "{text}");
-    cause_of_the_stop(&text)
-}
-
 /// One database that only this test uses. The program gets the two users and never the superuser.
 pub struct Database {
     /// A superuser, for the setup and the checks of a test.
@@ -153,6 +140,8 @@ pub struct Database {
     /// `DATABASE_URL` of `serve` and `FIXES_SERVER_DATABASE_URL` of `migrate`.
     pub server_url: String,
     pub name: String,
+    /// The passwords of the owner and of the server's user, which no log may have.
+    passwords: [String; 2],
     first_database: String,
     _server: DatabaseServer,
 }
@@ -174,16 +163,17 @@ impl Database {
             owner_url: String::new(),
             server_url: String::new(),
             name,
+            passwords: [(); 2].map(|()| Uuid::now_v7().to_string()),
             first_database,
             _server: server,
         };
         // Users belong to the whole PostgreSQL server, so their names come from the name of the database.
         let mut connection = connect(&made.first_database).await?;
         made.owner_url = made
-            .new_user(&mut connection, "owner", PASSWORDS[0])
+            .new_user(&mut connection, "owner", &made.passwords[0])
             .await?;
         made.server_url = made
-            .new_user(&mut connection, "server", PASSWORDS[1])
+            .new_user(&mut connection, "server", &made.passwords[1])
             .await?;
         let database = format!("CREATE DATABASE {} OWNER {}", made.name, made.owner());
         sqlx::query(AssertSqlSafe(database))
@@ -212,7 +202,27 @@ impl Database {
     /// The address of one more user of this database, which has no right until the test gives one.
     pub async fn add_user(&self, kind: &str) -> TestResult<String> {
         let mut connection = self.superuser.acquire().await?;
-        self.new_user(&mut connection, kind, PASSWORDS[1]).await
+        self.new_user(&mut connection, kind, &self.passwords[1])
+            .await
+    }
+
+    pub fn assert_no_password_in(&self, log: &str) {
+        let mut passwords = self.passwords.iter();
+        let is_absent = passwords.all(|password| !log.contains(password.as_str()));
+        assert!(is_absent, "the log has the password of a database user");
+    }
+
+    /// The cause in the one error line of a log, which has no password of a database user.
+    pub fn cause_of_the_stop(&self, log: &str) -> TestResult<String> {
+        self.assert_no_password_in(log);
+        cause_of_the_stop(log)
+    }
+
+    /// The cause that a command gave when it ended with the exit code 1.
+    pub fn refusal_of(&self, output: &Output) -> TestResult<String> {
+        let text = text_of(output);
+        assert_eq!(output.status.code(), Some(1), "{text}");
+        self.cause_of_the_stop(&text)
     }
 
     /// The address of a user that nobody made.

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 use tokio::time::sleep;
+use uuid::Uuid;
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -65,6 +66,8 @@ pub struct Cluster {
     /// NOTE: each command names this file, because the current context of a workstation can be a real system.
     kubeconfig: PathBuf,
     pub image: String,
+    /// The password of each user of the database, also of the superuser.
+    pub password: String,
 }
 
 impl Cluster {
@@ -73,6 +76,7 @@ impl Cluster {
         let cluster = Self {
             kubeconfig: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}.yaml")),
             image: format!("fixes-of-the-test:{name}"),
+            password: Uuid::now_v7().to_string(),
             name,
         };
         run(
@@ -104,8 +108,9 @@ impl Cluster {
         let place = ["--network", "kind", "--publish", "127.0.0.1::5432"];
         let named = ["run", "--detach", "--name", &database];
         let image = database_image()?;
-        let password = ["--env", "POSTGRES_PASSWORD=postgres", &image];
-        run("docker", &[&named[..], &place, &password].concat(), "")?;
+        let setting = format!("POSTGRES_PASSWORD={}", cluster.password);
+        let what = ["--env", &setting, &image];
+        run("docker", &[&named[..], &place, &what].concat(), "")?;
         Ok(cluster)
     }
 
@@ -167,7 +172,7 @@ impl Cluster {
     }
 
     /// The address at which a pod reaches the database `name`.
-    pub fn address_for_a_pod(&self, user: &str, password: &str, name: &str) -> TestResult<String> {
+    pub fn address_for_a_pod(&self, user: &str, name: &str) -> TestResult<String> {
         let format = "{{.NetworkSettings.Networks.kind.IPAddress}}";
         let host = run(
             "docker",
@@ -176,18 +181,15 @@ impl Cluster {
         )?;
         let host = host.trim();
         assert!(!host.is_empty(), "the database has no address");
+        let password = &self.password;
         Ok(format!("postgres://{user}:{password}@{host}:5432/{name}"))
     }
 
     /// Connects from the test to the database `name`, and waits for the start of PostgreSQL.
-    pub async fn connect(
-        &self,
-        user: &str,
-        password: &str,
-        name: &str,
-    ) -> TestResult<PgConnection> {
+    pub async fn connect(&self, user: &str, name: &str) -> TestResult<PgConnection> {
         let address = run("docker", &["port", &self.database(), "5432/tcp"], "")?;
         let address = address.lines().next().ok_or("the database has no port")?;
+        let password = &self.password;
         let url = format!("postgres://{user}:{password}@{address}/{name}");
         let begin = Instant::now();
         loop {

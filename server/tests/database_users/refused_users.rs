@@ -4,7 +4,7 @@ use sqlx::AssertSqlSafe;
 use sqlx::postgres::PgPool;
 
 use crate::TestResult;
-use crate::running_fixes::{Database, Fixes, ended_well, refusal_of};
+use crate::running_fixes::{Database, Fixes, ended_well};
 
 const SERVER_SETTING: &str = "FIXES_SERVER_DATABASE_URL";
 const CAN_CHANGE: &str = "can change the audit record";
@@ -100,7 +100,7 @@ async fn assert_migrate_refuses(
     problem: &str,
 ) -> TestResult {
     let stopped = made.migrate_as(&made.owner_url, server_user).await?;
-    let cause = refusal_of(&stopped)?;
+    let cause = made.refusal_of(&stopped)?;
     assert!(cause.contains(problem), "{case}: {cause}");
     assert!(cause.contains(SERVER_SETTING), "{case}: {cause}");
     assert!(!cause.contains(&made.name), "{case}: {cause}");

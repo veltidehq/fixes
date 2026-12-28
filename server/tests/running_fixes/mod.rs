@@ -18,8 +18,8 @@ use sqlx::postgres::PgPool;
 use tokio::time::sleep;
 
 pub use browser::{Answer, Browser};
-pub use database::{Database, ended_well, refusal_of};
-use database::{PASSWORDS, cause_of_the_stop, text_of};
+use database::text_of;
+pub use database::{Database, ended_well};
 
 type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -220,7 +220,7 @@ impl Fixes {
         };
         let log = self.log_so_far()?;
         assert_eq!(status.code(), Some(1), "{}", &log[before..]);
-        cause_of_the_stop(&log[before..])
+        self.made.cause_of_the_stop(&log[before..])
     }
 
     /// An upgrade as the chart does it: the old version stops, `migrate` runs, then the server starts.
@@ -258,8 +258,7 @@ impl Fixes {
         self.made.remove().await?;
         let log = std::fs::read_to_string(&self.log)?;
         assert!(log.contains("Fixes listens"), "the log is not complete");
-        let is_absent = PASSWORDS.iter().all(|password| !log.contains(password));
-        assert!(is_absent, "the log has the password of a database user");
+        self.made.assert_no_password_in(&log);
         Ok(log)
     }
 

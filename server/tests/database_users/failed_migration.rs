@@ -4,7 +4,7 @@ use sqlx::{Connection, PgConnection};
 
 use super::{applied, own_migrations, rows_of_each_table};
 use crate::TestResult;
-use crate::running_fixes::{Database, ended_well, refusal_of};
+use crate::running_fixes::{Database, ended_well};
 
 /// An install of the version with three migrations, with one person and one entry.
 const OLD_ROWS: [&str; 2] = [
@@ -34,7 +34,7 @@ async fn container_a_failed_migration_stops_with_its_number_and_changes_nothing(
 
     // A container that fails starts again, so the second try must say the same and change nothing either.
     for attempt in 1..=2 {
-        let cause = refusal_of(&made.migrate().await?)?;
+        let cause = made.refusal_of(&made.migrate().await?)?;
         assert!(cause.contains("migration 4"), "{attempt}: {cause}");
         let names_the_cause = cause.contains(r#"schema "agent" already exists"#);
         assert!(names_the_cause, "{attempt}: {cause}");

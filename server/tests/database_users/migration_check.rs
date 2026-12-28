@@ -2,7 +2,7 @@
 
 use super::own_migrations;
 use crate::TestResult;
-use crate::running_fixes::{Fixes, refusal_of};
+use crate::running_fixes::Fixes;
 
 const KEEP: &str = "CREATE TABLE public.kept_migrations AS SELECT * FROM _sqlx_migrations";
 const PUT_BACK: &str = "INSERT INTO _sqlx_migrations SELECT * FROM public.kept_migrations";
@@ -56,7 +56,7 @@ async fn container_serve_stops_when_the_migrations_are_not_its_own() -> TestResu
         let cause = fixes.start_again_refused(&[]).await?;
         assert!(cause.contains(names.as_str()), "{case}: {cause}");
         if *stops_migrate {
-            let cause = refusal_of(&fixes.made.migrate().await?)?;
+            let cause = fixes.made.refusal_of(&fixes.made.migrate().await?)?;
             assert!(cause.contains(names.as_str()), "migrate, {case}: {cause}");
         }
         let undo =
