@@ -1,0 +1,119 @@
+//! Tests of the GitHub module without a database: the form, each reason of a failure, and the tokens.
+
+mod form;
+mod limits;
+mod reasons;
+mod repositories;
+mod return_from_github;
+mod stand_in;
+mod tokens;
+
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::calls::{ANSWER_BYTES, NewApp, base};
+use super::connect::{Code, problem};
+use super::failure::{Reason, Stopped};
+use super::manifest::manifest;
+use super::registration::Start;
+use super::settings::{Connection, UsableApp};
+use super::*;
+use stand_in::{GitHub, Received, Reply, half_an_answer, private_key};
+
+/// Each reason in the order of the contract. The compiler refuses a new one that is not here.
+const OF_BOTH: [Reason; 11] = {
+    use Reason::*;
+    const fn is_listed(reason: Reason) {
+        match reason {
+            NoAnswerInTime | CertificateOrTls | NoConnection | Redirect | KeyRefused | NotFound
+            | TooManyRequests | RequestRefused | GithubFailed | AnswerNotReadable
+            | PermissionsMissing | NotSaved | TokenTooWide => {}
+        }
+    }
+    is_listed(PermissionsMissing);
+    [
+        NoAnswerInTime,
+        CertificateOrTls,
+        NoConnection,
+        Redirect,
+        KeyRefused,
+        NotFound,
+        TooManyRequests,
+        RequestRefused,
+        GithubFailed,
+        AnswerNotReadable,
+        PermissionsMissing,
+    ]
+};
+
+/// The fields of a request, as the operations read them.
+fn fields(body: &Value) -> Fields {
+    serde_json::from_value(body.clone()).unwrap()
+}
+
+fn rights() -> Value {
+    json!({"contents": "write", "issues": "write", "metadata": "read", "pull_requests": "write"})
+}
+
+/// The test of the panel for an App at `address`.
+async fn test_at(address: &str, private_key: &str) -> GithubTest {
+    let app = UsableApp {
+        id: 4101,
+        address: address.to_owned(),
+        private_key: private_key.to_owned(),
+    };
+    connection_test::run(&app).await.unwrap()
+}
+
+fn failed(reason: Reason, status: Option<u16>) -> GithubTest {
+    GithubTest {
+        reason: Some(reason),
+        status,
+        ..GithubTest::default()
+    }
+}
+
+/// One value of each answer for each schema of the contract, for the test that compares the fields.
+pub fn answer_examples() -> Vec<(&'static str, Value)> {
+    let connection = || Connection {
+        address: "https://github.com".to_owned(),
+        app_name: "Fixes acme".to_owned(),
+        app_url: "https://github.com/apps/fixes-acme".to_owned(),
+        owner: "acme".to_owned(),
+        connected_at: "2026-12-23T09:12:00.000000Z".to_owned(),
+        connected_by: "Ada Lovelace".to_owned(),
+        is_key_usable: true,
+    };
+    let status = |reason| (reason == Reason::NotFound).then_some(404);
+    let mut examples = vec![
+        ("GithubRegistration", json!(Started { id: Uuid::now_v7() })),
+        ("GithubSettings", json!(GithubSettings { connection: None })),
+        (
+            "GithubSettings",
+            json!(GithubSettings {
+                connection: Some(connection())
+            }),
+        ),
+    ];
+    for reason in OF_BOTH.into_iter().chain([Reason::NotSaved]) {
+        let result = AppResult::from(Stopped::by(reason, status(reason)));
+        examples.push(("GithubAppResult", json!(result)));
+    }
+    let connected = AppResult {
+        connection: Some(connection()),
+        reason: None,
+        status: None,
+    };
+    examples.push(("GithubAppResult", json!(connected)));
+    for reason in OF_BOTH.into_iter().chain([Reason::TokenTooWide]) {
+        examples.push(("GithubTest", json!(failed(reason, status(reason)))));
+    }
+    let passed = GithubTest {
+        repositories: vec!["acme/billing".to_owned()],
+        repository_count: 1,
+        suspended_accounts: vec!["old-account".to_owned()],
+        ..GithubTest::default()
+    };
+    examples.push(("GithubTest", json!(passed)));
+    examples
+}

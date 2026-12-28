@@ -8,9 +8,12 @@ pub(crate) mod saved_together;
 
 use std::collections::BTreeSet;
 
+use serde_json::json;
 use sqlx::FromRow;
 use uuid::Uuid;
 
+use crate::github_connection::github::GitHub;
+use crate::github_connection::returned;
 use crate::identity_provider::Person;
 use crate::model_settings::{KEY, MODEL, SETTINGS, TESTS, change};
 use crate::people_access::role_changes::until_waiting;
@@ -239,6 +242,13 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
     // Nothing listens at the address, so a test of the model ends at once.
     let model = change("http://127.0.0.1:1/v1", MODEL, Some(KEY));
     let model = Some(("application/json", model.as_str()));
+    // GitHub already sent the browser of Ada back, so the return connects an App, which the test after it can use.
+    let github = GitHub::start().await?;
+    let registration = json!({"address": github.address()}).to_string();
+    let registration = Some(("application/json", registration.as_str()));
+    let returned = returned(&mut ada, &github).await?;
+    let returned = json!({"code": returned.code, "state": returned.state}).to_string();
+    let returned = Some(("application/json", returned.as_str()));
 
     let mut checked = 0;
     for operation in operations.iter().filter(|one| one.method != "GET") {
@@ -251,6 +261,11 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
             ("PUT", "/api/v1/model-settings") => vec![(false, SETTINGS, model)],
             ("POST", "/api/v1/model-tests") => vec![(false, TESTS, model)],
             ("DELETE", "/api/v1/sessions/current") => vec![(true, CURRENT_SESSION, None)],
+            ("POST", "/api/v1/github-registrations") => {
+                vec![(false, "/api/v1/github-registrations", registration)]
+            }
+            ("POST", "/api/v1/github-apps") => vec![(false, "/api/v1/github-apps", returned)],
+            ("POST", "/api/v1/github-tests") => vec![(false, "/api/v1/github-tests", None)],
             other => return Err(format!("this test has no calls for {other:?}").into()),
         };
         let before = entries(&install).await?.len();
@@ -267,8 +282,8 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
         checked += 1;
     }
     assert!(
-        checked >= 4,
-        "the contract has the role change, the sign-out and the model"
+        checked >= 7,
+        "the contract has the role change, the sign-out, the model and GitHub"
     );
 
     // With the sign-in of the first Admin, no action of the contract is without an entry.

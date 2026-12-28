@@ -9,7 +9,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
-use crate::TestResult;
+use super::TestResult;
 
 /// The bytes before the PKCS#1 key in the PKCS#8 form of an RSA key with 2,048 bits.
 const PKCS8_START: usize = 26;

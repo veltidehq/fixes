@@ -74,8 +74,9 @@ async fn container_a_save_without_a_key_reads_the_key_only_after_the_save_before
     assert_eq!(saved.status, 200, "{saved:?}");
 
     // As another save does it: the lock first, and then the new address in both tables.
+    // NOTE: the mode that each write takes. With the mode of Fixes, a weaker lock in Fixes would pass this test.
     let mut earlier = install.fixes.database.begin().await?;
-    sqlx::query("LOCK TABLE agent.model_settings IN SHARE ROW EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE agent.model_settings IN ROW EXCLUSIVE MODE")
         .execute(&mut *earlier)
         .await?;
     let finish_earlier = async {

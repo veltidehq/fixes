@@ -53,7 +53,7 @@
 			</a>
 		{/if}
 		<div class="px-detail-cell-x py-detail-cell-y">
-			<h2 id="detail-title" class="text-detail-title">{detailTitle}</h2>
+			<h2 id="detail-title" tabindex="-1" class="rounded-sm text-detail-title">{detailTitle}</h2>
 			{@render children()}
 		</div>
 	</section>

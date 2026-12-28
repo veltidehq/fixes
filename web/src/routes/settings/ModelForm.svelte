@@ -12,6 +12,7 @@
 	import { getSession } from '#lib/session.svelte.js';
 	import { momentInWords, text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
+	import RunningBand from './RunningBand.svelte';
 	import { FIELD } from './field.js';
 
 	let { settings }: { settings: ModelSettings } = $props();
@@ -55,7 +56,7 @@
 	/** The words for an answer without data. Closes the panel when the role or the session is gone. */
 	async function wordsOf(answer: Answer<unknown>, other: string): Promise<string> {
 		const refusal = answer && 'refusal' in answer ? answer.refusal : '';
-		if (refusal === 'forbidden' || refusal === 'signed_out') await session.ask();
+		await session.heed(refusal);
 		// The saved key does not open, or belongs to another address now.
 		if (refusal === 'key_needed') connection = null;
 		return words.refusals[refusal] ?? other;
@@ -160,12 +161,7 @@
 		</Button>
 		<div role="status" class={['text-second-line', isTesting && 'basis-full']}>
 			{#if isTesting}
-				<div class="rounded-sm bg-paper px-4 py-3">
-					<p>{words.running}</p>
-					<div aria-hidden="true" class="mt-2.5 h-1 overflow-hidden rounded-pill bg-forest-wash">
-						<div class="h-full w-1/3 bg-forest-ink motion-safe:animate-pulse"></div>
-					</div>
-				</div>
+				<RunningBand sentence={words.running} />
 			{/if}
 			{#each results as { news }, position (position)}
 				{#if news}<p>{news}</p>{/if}

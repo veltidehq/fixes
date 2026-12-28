@@ -255,3 +255,35 @@ test('a file of an earlier filter is not announced when the filter changed and t
 	await expect(alert(page)).toHaveText(NO_FILE);
 	await expect(ready(page)).toHaveCount(0);
 });
+
+for (const { name, matching, words } of [
+	{ name: 'that failed', matching: 50_001, words: TOO_MANY },
+	{ name: 'that is ready', matching: undefined, words: 'The file is ready.' }
+]) {
+	test(`an export ${name} after the filter changed says nothing beside the new filter`, async ({
+		page,
+		server
+	}) => {
+		const files = savedFiles(page);
+		const file = held(server.audit.sendFile);
+		server.audit.exportAnswer = file.answer;
+		server.audit.matchingForExport = matching;
+		await openPanel(page);
+		await exportButton(page).click();
+		await expect.poll(() => server.audit.exportAsked).toEqual([{}]);
+		await action(page, TAKEN).check();
+		await show(page).click();
+		await expect(entryRows(page)).toHaveCount(1);
+		file.release();
+		await expect(exportButton(page)).toHaveText('Export');
+		await oneTurn(page);
+		await expect(alert(page)).toHaveCount(0);
+		await expect(ready(page)).toHaveCount(0);
+		// The person asked for the file, so the browser saves it all the same.
+		expect(files).toHaveLength(matching ? 0 : 1);
+
+		// The same export without a change of the filter says the words, so the change was the cause.
+		await exportButton(page).click();
+		await expect(panel(page).getByText(words)).toBeVisible();
+	});
+}

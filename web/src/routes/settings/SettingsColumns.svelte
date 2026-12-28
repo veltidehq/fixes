@@ -7,7 +7,7 @@
 	import { text } from '#lib/text.js';
 
 	interface Props {
-		panel: 'model' | 'access' | 'auditRecord' | 'personal';
+		panel: 'github' | 'model' | 'access' | 'auditRecord' | 'personal';
 		/** False at the address of Settings itself, which opens a panel only in a wide window. */
 		isDetailAddress: boolean;
 		children: Snippet;
@@ -26,6 +26,12 @@
 >
 	{#snippet list()}
 		{#if session.isAdmin}
+			<ListRow
+				path="settings/github"
+				title={text.github.title}
+				secondLine={text.github.summary}
+				isSelected={panel === 'github'}
+			/>
 			<ListRow
 				path="settings/model"
 				title={text.model.title}

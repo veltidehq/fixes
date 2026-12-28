@@ -9,6 +9,8 @@ use super::{
     KEY, LATER_KEY, MODEL, assert_no_secret, connection, key_and_bytes, key_needed, outcome,
     passed, save, test,
 };
+use crate::github_connection::github::GitHub;
+use crate::github_connection::{Returned, connect, read_form, send_return, started};
 use crate::people_access::{end, refusal, signed_in};
 use crate::running_fixes::{encryption_key, other_encryption_key};
 use crate::{ADA, TestResult, install};
@@ -211,19 +213,20 @@ async fn container_an_http_address_uses_no_proxy() -> TestResult {
     let endpoint = Endpoint::start(Behaviour::CallsTheTool).await?;
     let proxy = Endpoint::start(Behaviour::CallsTheTool).await?;
     let proxy_address = proxy.address().replace("/v1", "");
-    // The identity provider of the test is at 127.0.0.1, so only `localhost` could go through the proxy.
     let settings = [
         ("HTTP_PROXY", &*proxy_address),
         ("http_proxy", &*proxy_address),
-        ("NO_PROXY", "127.0.0.1"),
     ];
     install.fixes.start_again_with(&settings).await?;
+    // The identity provider and GitHub have an `http` address too.
     let (mut ada, _) = signed_in(&install, ADA).await?;
+    let github = GitHub::start().await?;
+    connect(&mut ada, &github).await?;
     let address = endpoint.address().replace("127.0.0.1", "localhost");
     let tested = test(&mut ada, &address, MODEL, Some(KEY)).await?;
     assert_eq!(outcome(&tested)?.0, passed());
     assert_eq!(endpoint.take_received().len(), 1);
-    assert!(proxy.take_received().is_empty(), "the proxy got the key");
+    assert!(proxy.take_received().is_empty(), "the proxy got a request");
     end(install, &[&ada], &[ADA]).await
 }
 
@@ -248,7 +251,7 @@ fn proxy_that_notes() -> TestResult<(String, Arc<Mutex<Vec<String>>>)> {
     Ok((address, noted))
 }
 
-/// The two HTTP clients of Fixes: for the identity provider and for the model endpoint.
+/// The three HTTP clients of Fixes: for the identity provider, for the model endpoint and for GitHub.
 #[tokio::test]
 async fn container_https_requests_go_through_the_proxy_except_to_the_named_hosts() -> TestResult {
     let mut install = install("https_proxy", "ada@example.com").await?;
@@ -271,6 +274,15 @@ async fn container_https_requests_go_through_the_proxy_except_to_the_named_hosts
     assert_eq!(take()?, ["CONNECT models.invalid:443 HTTP/1.1"]);
     install.fixes.browser().get("/sign-in").await?;
     assert_eq!(take()?, ["CONNECT accounts.invalid:443 HTTP/1.1"]);
+    let form = started(&mut ada, "https://github.invalid").await?;
+    let form = read_form(&ada.get(&form).await?)?;
+    let (_, state) = form.action.split_once("?state=").ok_or("no state")?;
+    let returned = Returned {
+        code: "a-code-of-the-test".to_owned(),
+        state: state.to_owned(),
+    };
+    send_return(&mut ada, &returned).await?;
+    assert_eq!(take()?, ["CONNECT github.invalid:443 HTTP/1.1"]);
 
     // Port 1 of this machine refuses each connection, so a request past the proxy ends at once.
     let past = test(&mut ada, "https://127.0.0.1:1/v1", MODEL, Some(KEY)).await?;

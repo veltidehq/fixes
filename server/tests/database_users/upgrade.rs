@@ -6,6 +6,8 @@ use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 
 use super::{NO_RIGHT, applied, attempt, own_migrations, refusal, rows_of_each_table};
+use crate::github_connection::github::GitHub;
+use crate::github_connection::{connect, connection, returned, send_return};
 use crate::metrics_port::{scrape, with_metrics};
 use crate::model_settings::endpoint::{Behaviour, Endpoint};
 use crate::model_settings::{KEY, MODEL, outcome, passed, save, test};
@@ -15,7 +17,7 @@ use crate::{ADA, ME, TestResult, install};
 
 /// Rows of an install of the version before this one, for each table that it had.
 /// NOTE: a story with a new migration moves this to the tables of the version before it.
-const OLD_ROWS: [&str; 3] = [
+const OLD_ROWS: [&str; 5] = [
     "INSERT INTO access.people (id, issuer, subject, name, email, is_admin)
      VALUES ('018f0000-0000-7000-8000-000000000001', 'https://accounts.example', 'subject-of-ada',
          'Ada Lovelace', 'ada@example.com', true)",
@@ -26,6 +28,10 @@ const OLD_ROWS: [&str; 3] = [
          (id, action, person_id, person_name, subject_id, subject_name, subject_email)
      VALUES (gen_random_uuid(), 'role_given', gen_random_uuid(), 'Ada Lovelace',
          gen_random_uuid(), 'Grace Hopper', 'grace@example.com')",
+    "INSERT INTO secrets.credentials (name, address, encrypted_value, saved_by_id, saved_by_name)
+     VALUES ('model_key', 'https://models.example/v1', 'not-a-real-value', gen_random_uuid(),
+         'Ada Lovelace')",
+    "INSERT INTO agent.model_settings (address, model) VALUES ('https://models.example/v1', 'm')",
 ];
 
 /// A row after an upgrade has each value of the row from before it. A new column is permitted.
@@ -100,7 +106,7 @@ async fn container_a_start_without_a_command_upgrades_and_starts_again_with_the_
 }
 
 #[tokio::test]
-async fn container_an_upgrade_keeps_the_people_the_model_key_and_the_protected_entries()
+async fn container_an_upgrade_keeps_the_people_the_credentials_and_the_protected_entries()
 -> TestResult {
     let mut install = install("upgrade_same_version", "ada@example.com").await?;
     let (mut ada, _) = signed_in(&install, ADA).await?;
@@ -110,8 +116,12 @@ async fn container_an_upgrade_keeps_the_people_the_model_key_and_the_protected_e
     let endpoint = Endpoint::start(Behaviour::CallsTheTool).await?;
     let saved = save(&mut ada, &endpoint.address(), MODEL, Some(KEY)).await?;
     assert_eq!(saved.status, 200, "{saved:?}");
+    let github = GitHub::start().await?;
+    let connected = connect(&mut ada, &github).await?;
+    // This one waits for GitHub during the upgrade.
+    let waiting = returned(&mut ada, &github).await?;
     let before = rows_of_each_table(&install.fixes.database).await?;
-    assert!(before.len() >= 5, "{:?}", before.keys());
+    assert!(before.len() >= 7, "{:?}", before.keys());
     for (table, rows) in &before {
         // NOTE: a story with a new table gives it a row above, so that an upgrade is proven for it.
         assert!(!rows.is_empty(), "{table} has no row in this test");
@@ -130,6 +140,11 @@ async fn container_an_upgrade_keeps_the_people_the_model_key_and_the_protected_e
         .map(|one| one.authorization.clone())
         .collect();
     assert_eq!(keys, [Some(format!("Bearer {KEY}"))]);
+
+    // The key of the App opens too, and the registration still takes its return.
+    assert_eq!(connection(&mut ada).await?, connected);
+    let later = send_return(&mut ada, &waiting).await?;
+    assert_eq!(later.json()?["reason"], Value::Null, "{later:?}");
 
     // The entries are still protected: the server's user has no right, and the trigger refuses the owner.
     let made = &install.fixes.made;

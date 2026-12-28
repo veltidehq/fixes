@@ -12,7 +12,7 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, Model an Admin connects a model and tests it, but Fixes does not use it for work yet. You can run Fixes with Compose or, with the Helm chart, on Kubernetes.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, GitHub an Admin registers a GitHub App and tests it. In Settings, Model an Admin connects a model and tests it. Fixes does not use the two for work yet. You can run Fixes with Compose or, with the Helm chart, on Kubernetes.
 
 ## Start Fixes
 
@@ -59,7 +59,7 @@ The program has two commands, which the Helm chart uses with two database users.
 
 ### The encryption key
 
-Fixes encrypts each credential that an Admin saves, for example the key of the model, before it goes to the database. The encryption key is 32 random bytes in base64. `openssl rand -base64 32` makes one. Give it to Fixes in one of two ways:
+Fixes encrypts each credential that an Admin saves, for example the key of the model or the private key of the GitHub App, before it goes to the database. The encryption key is 32 random bytes in base64. `openssl rand -base64 32` makes one. Give it to Fixes in one of two ways:
 
 - `FIXES_ENCRYPTION_KEY` has the key itself. The Compose file uses this one.
 - `FIXES_ENCRYPTION_KEY_FILE` has the path of a file with the key, for example a secret of Kubernetes.
@@ -67,7 +67,7 @@ Fixes encrypts each credential that an Admin saves, for example the key of the m
 Without a key, with both settings, or with a key that is not usable, the server stops and its log names the setting.
 
 - **Keep the key apart from the database** and from its backups. A person who has both can read the credentials.
-- **Without this key,** Fixes cannot open the saved credentials. After you lose or change it, Settings, Model says so. Enter the key of the model there again.
+- **Without this key,** Fixes cannot open the saved credentials. After you lose or change it, Settings, Model and Settings, GitHub say so. Enter the key of the model there again, and [connect a new GitHub App](#connect-github).
 - **An upgrade** from a version without this setting needs it before the first start.
 
 ## Set up sign-in
@@ -103,6 +103,36 @@ The person signs in one time. Then an Admin opens Settings, Access and uses Make
 - One Admin who can sign in must stay, so Fixes refuses to remove the last one. An Admin of an earlier provider does not count here.
 - Have two Admins. Then you do not need the database when one of them leaves.
 
+### Connect GitHub
+
+Fixes works with GitHub as a GitHub App of your company, and not with a token of a person. An Admin of Fixes registers this App from Settings, GitHub.
+
+1. Sign in to GitHub as a person who may register an App: for an organisation, one of its owners or a person who may manage its GitHub Apps.
+2. In Settings, GitHub enter the address: `https://github.com`, or the address of your GitHub Enterprise Server without a path. Enter the organisation that will own the App. Without one, the App belongs to your own GitHub account.
+3. Continue opens a page of Fixes, which sends GitHub a form that is already filled in. Read the form and confirm it at GitHub. You can change the name there, for example when another App has it.
+4. GitHub sends you back, and Fixes saves the App. Do the steps from Continue to here in one hour, in the same browser and with the same account of Fixes.
+5. Install the App with the link in the panel, and choose the repositories that Fixes may reach. Then use Test again: the panel lists these repositories.
+
+The App asks for these rights. Each token that Fixes uses for work is for one repository and has only the rights of its task.
+
+| Right | Reason |
+| --- | --- |
+| Metadata: read | To see which repositories the App can reach |
+| Contents: write | To read the code, and to push a fix to a branch of its own |
+| Issues: write | To read issues and to comment on them |
+| Pull requests: write | To open Fix PRs and to follow them |
+
+Fixes does not ask for the right to change workflows, so GitHub refuses a push of Fixes that changes a file in `.github/workflows`.
+
+- **One account.** The App is private: only the account that owns it can install it. So one install of Fixes works with one organisation, or with one person.
+- **GitHub must reach Fixes.** GitHub sends events to `<FIXES_URL>/webhooks/github`. It can refuse the form when `FIXES_URL` is an address of your own machine. This version of Fixes does not answer these events yet, so GitHub shows failed deliveries in the settings of the App.
+- **Addresses.** An address must start with `https://`; `http://` works only for the machine on which the server runs. Fixes does not work with GitHub Enterprise Cloud at `*.ghe.com`. It calls only `https://api.github.com`, or `/api/v3` of your own server.
+- **The credentials.** Fixes saves the private key and the webhook secret encrypted, and nobody can read them again. It throws the client secret away.
+- **After a new encryption key,** Fixes cannot open the private key, and the panel shows the fields again. Register a new App, install it, and then delete the old one at GitHub.
+- **To replace an App that still works,** for example with one of another organisation, delete it at GitHub first. Test again then says that GitHub refuses the key or does not know the App, and the panel shows the fields for a new App.
+- **When Fixes could not save a new App,** the page says so. Delete this App at GitHub and start again, because GitHub gives the private key only one time.
+- **A proxy or a certificate of your company:** see [the part about them](#a-company-certificate-or-an-outgoing-proxy).
+
 ### Connect a model
 
 In Settings, Model an Admin enters the address, the model name and the key of a model endpoint. Fixes needs an endpoint with the Chat Completions API of OpenAI and a model that can call tools. Later versions send code of your company to this address, so choose an endpoint that may have it.
@@ -116,7 +146,7 @@ Nobody can read a saved key again. The panel says who saved it and when. The key
 
 ### See who changed what
 
-In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. A change of the model settings and each new key have an entry too, without a changed person and without the values. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
+In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. A change of the model settings, a new GitHub App and each new credential have an entry too, without a changed person and without the values. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
 
 - **The filter** has the person who made the change, the action, and the first and the last day. Days and times are in the time zone of your browser.
 - **Export** saves the entries that match as `fixes-audit-record.csv`, with times in UTC. A file has at most 50,000 entries. If more match, there is no file: choose a shorter time.
@@ -135,7 +165,7 @@ The port is open only on your own machine. Put a proxy with HTTPS in front of it
 
 ### A company certificate or an outgoing proxy
 
-Fixes calls the provider and the model endpoint directly. If that needs a proxy or the certificate authority of your company, add a second Compose file, and start with `-f deploy/compose.yaml -f <your file>`:
+Fixes calls the provider, GitHub and the model endpoint directly. If that needs a proxy or the certificate authority of your company, add a second Compose file, and start with `-f deploy/compose.yaml -f <your file>`:
 
 ```yaml
 services:
@@ -176,7 +206,7 @@ Back up two things, and keep them in two places. A person who has both can read 
 | What | How often | Without it |
 | --- | --- | --- |
 | The database | Each day, and before each upgrade | People, settings and the audit record are lost |
-| The [encryption key](#the-encryption-key) | One time, when you make it, in your password store | The rest works, but Fixes asks for the key of the model again |
+| The [encryption key](#the-encryption-key) | One time, when you make it, in your password store | The rest works, but Fixes asks for the key of the model again, and needs a new [GitHub App](#connect-github) |
 
 Use `pg_dump` and `pg_restore` of the same PostgreSQL version as the server, or a later one. Give each backup a name of its own, as below, so that a backup that fails does not replace the last good one. A backup has names, email addresses and the audit record. If other people use the same machine, run `umask 077` first, so that only you can read the file. Try a restore before you need one. After a restore, the changes since the backup are lost, also the entries of the audit record.
 

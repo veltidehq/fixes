@@ -1,0 +1,147 @@
+// The first day of an install in a real browser: sign in, connect GitHub, a second Admin, the model, the audit record.
+import { type Browser, type Download, type Page, expect } from '@playwright/test';
+import {
+	expectNoFailure,
+	expectNoSideScroll,
+	nameOfVisibleFocus
+} from '../src/accessibility-checks';
+import { type StandIns, test } from './stand-ins';
+
+const panel = (page: Page) => page.locator('section[aria-labelledby=detail-title]');
+const open = (page: Page, name: RegExp) => page.getByRole('link', { name }).click();
+
+/** Each error of a page, also when its policy refuses something. The browser itself reports a refused request. */
+function collectProblems(page: Page): string[] {
+	const problems: string[] = [];
+	page.on('pageerror', (error) => problems.push(String(error)));
+	page.on('console', (message) => {
+		const isRefusal = message.location().url.includes('/api/v1/');
+		if (message.type() === 'error' && !isRefusal) problems.push(message.text());
+	});
+	return problems;
+}
+
+async function signIn(browser: Browser, name: string) {
+	const page = await (await browser.newContext()).newPage();
+	const problems = collectProblems(page);
+	await page.goto('/');
+	await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+	await page.getByRole('link', { name }).click();
+	await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+	return { page, problems };
+}
+
+/** The page of the server has no script and its own style, so these checks run here and not on the built files. */
+async function checkServerPage(page: Page, githubHost: string) {
+	for (const colorScheme of ['light', 'dark'] as const) {
+		await page.emulateMedia({ colorScheme });
+		for (const width of [1440, 320]) {
+			await page.setViewportSize({ width, height: 800 });
+			const state = `the page of the server, ${colorScheme}, ${String(width)} px`;
+			await expectNoFailure(page, state);
+			await expectNoSideScroll(page, state);
+		}
+		// The next stop after the text is the button.
+		await page.getByRole('heading').click();
+		await page.keyboard.press('Tab');
+		expect(await nameOfVisibleFocus(page)).toBe(`Continue to ${githubHost}`);
+	}
+	await page.setViewportSize({ width: 1440, height: 900 });
+}
+
+async function connectGithub(page: Page, github: string) {
+	const githubHost = new URL(github).host;
+	await open(page, /^Settings/);
+	await open(page, /^GitHub/);
+	await panel(page).getByLabel('Address', { exact: true }).fill(github);
+	await panel(page).getByLabel('Organisation', { exact: true }).fill('acme');
+	await panel(page).getByRole('button', { name: 'Continue' }).click();
+	await expect(page.getByText(`Sign in to ${githubHost} first.`)).toBeVisible();
+	await checkServerPage(page, githubHost);
+	await page.getByRole('button', { name: `Continue to ${githubHost}` }).click();
+
+	// Now the browser is at GitHub, which sends it back without the session cookie.
+	await page.waitForURL((url) => url.origin === github);
+	await page.getByRole('button', { name: 'Create GitHub App' }).click();
+	await expect(page).toHaveURL('/settings/github');
+	await expect(panel(page).getByRole('link', { name: 'Fixes acme' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'GitHub' })).toBeFocused();
+	await expect(panel(page).getByText('The connection works.')).toBeVisible();
+	await expect(panel(page).getByRole('listitem')).toHaveText(['acme/billing']);
+
+	await page.reload();
+	await expect(panel(page).getByRole('link', { name: 'Fixes acme' })).toBeVisible();
+	await expect(panel(page).getByRole('alert')).toHaveCount(0);
+}
+
+async function changeRole(page: Page, button: string, news: string) {
+	await open(page, /^Access/);
+	await panel(page)
+		.getByRole('button', { name: `${button} (Grace Hopper)` })
+		.click();
+	await panel(page).getByRole('button', { name: 'Confirm (Grace Hopper)' }).click();
+	await expect(panel(page).getByRole('status').filter({ hasText: news })).toHaveCount(1);
+}
+
+async function connectModel(page: Page, { model, modelKey }: Omit<StandIns, 'github'>) {
+	await open(page, /^Model/);
+	await panel(page).getByLabel('Address', { exact: true }).fill(model);
+	await panel(page).getByLabel('Model name', { exact: true }).fill('team-model-high');
+	await panel(page).getByLabel('Key', { exact: true }).fill(modelKey);
+	await panel(page).getByRole('button', { name: 'Test' }).click();
+	await expect(panel(page).getByText('The connection works.')).toBeVisible();
+	await panel(page).getByRole('button', { name: 'Save' }).click();
+	await expect(panel(page).getByText('Saved.', { exact: true })).toBeVisible();
+}
+
+async function textOf(file: Download): Promise<string> {
+	const decoder = new TextDecoder();
+	const chunks: AsyncIterable<Uint8Array> = await file.createReadStream();
+	let text = '';
+	for await (const chunk of chunks) text += decoder.decode(chunk, { stream: true });
+	return text + decoder.decode();
+}
+
+async function exportAuditRecord(page: Page, modelKey: string) {
+	await open(page, /^Audit record/);
+	await expect(panel(page).getByRole('listitem')).toHaveCount(7);
+	await expect(panel(page).getByText('GitHub App connected').last()).toBeVisible();
+	const saved = page.waitForEvent('download');
+	await panel(page).getByRole('button', { name: 'Export' }).click();
+	const file = await textOf(await saved);
+	// The names of the columns, then the newest entry.
+	const actions = file.split('\r\n').map((row) => row.split('","')[2]);
+	expect(actions.slice(0, 4)).toEqual([
+		'action',
+		expect.any(String),
+		expect.any(String),
+		'role_given'
+	]);
+	expect(actions.filter((action) => action?.startsWith('github_'))).toHaveLength(3);
+	expect(file).not.toContain(modelKey);
+}
+
+test('the first Admin sets Fixes up, and a second Admin comes and goes', async ({
+	browser,
+	github,
+	model,
+	modelKey
+}) => {
+	const ada = await signIn(browser, 'Ada Lovelace');
+	await connectGithub(ada.page, github);
+
+	const grace = await signIn(browser, 'Grace Hopper');
+	await grace.page.goto('/settings/github');
+	const notFound = grace.page.getByRole('heading', { name: 'This page does not exist.' });
+	await expect(notFound).toBeVisible();
+	await changeRole(ada.page, 'Make Admin', 'Grace Hopper is now an Admin.');
+	await grace.page.reload();
+	await expect(panel(grace.page).getByText('Connected on', { exact: false })).toBeVisible();
+
+	await connectModel(ada.page, { model, modelKey });
+	await exportAuditRecord(ada.page, modelKey);
+	await changeRole(ada.page, 'Remove Admin', 'Grace Hopper is no longer an Admin.');
+	await grace.page.reload();
+	await expect(notFound).toBeVisible();
+	expect([...ada.problems, ...grace.problems]).toEqual([]);
+});

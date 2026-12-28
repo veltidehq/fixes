@@ -32,6 +32,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+use audit::limits::Failure;
 use people::Person;
 pub use people::Session;
 use provider::Provider;
@@ -110,6 +111,18 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        Self::Database(failure.0)
+    }
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        Failure::from(error).into()
+    }
+}
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {

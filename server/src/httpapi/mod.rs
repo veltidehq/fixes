@@ -25,6 +25,7 @@ use tower_http::set_header::{SetResponseHeader, SetResponseHeaderLayer};
 
 use crate::access::{self, Access};
 use crate::agent::{self, Agent};
+use crate::github::{self, Github};
 use metrics::Counts;
 use roles::{RULES, check_roles};
 
@@ -35,9 +36,10 @@ const CAUSE_LIMIT: Duration = Duration::from_millis(500);
 const BODY_LIMIT: Duration = Duration::from_secs(5);
 const BODY_BYTES: usize = 2 * 1024 * 1024;
 
-/// On each answer. The page itself has a stricter policy, which cannot say who may put it in a frame.
-const PROTECTION: [(HeaderName, &str); 3] = [
-    (CONTENT_SECURITY_POLICY, "frame-ancestors 'none'"),
+/// The web interface has a stricter policy in its page, which cannot say who may put it in a frame.
+const POLICY: HeaderValue = HeaderValue::from_static("frame-ancestors 'none'");
+/// On each answer.
+const PROTECTION: [(HeaderName, &str); 2] = [
     (X_CONTENT_TYPE_OPTIONS, "nosniff"),
     (REFERRER_POLICY, "same-origin"),
 ];
@@ -91,7 +93,13 @@ impl IntoResponse for Error {
     }
 }
 
-pub fn router(pool: PgPool, access: Access, agent: Agent, web: &Path, counts: Counts) -> Router {
+pub fn router(
+    pool: PgPool,
+    access: Access,
+    operations: Router<Access>,
+    web: &Path,
+    counts: Counts,
+) -> Router {
     let assets = ServeDir::new(web.join("_app")).append_index_html_on_directories(false);
     let page = ServeDir::new(web).fallback(ServeFile::new(web.join("index.html")));
     // The browser asks each time, so that it does not show an old page after an upgrade.
@@ -105,13 +113,18 @@ pub fn router(pool: PgPool, access: Access, agent: Agent, web: &Path, counts: Co
         .fallback_service(page)
         .with_state(pool)
         .merge(access::sign_in_routes().with_state(access.clone()))
-        .merge(api(operations(agent), access, require_sessions));
+        .merge(api(operations, access, require_sessions));
     PROTECTION
         .into_iter()
         .fold(router, |router, (name, value)| {
             let value = HeaderValue::from_static(value);
             router.layer(SetResponseHeaderLayer::overriding(name, value))
         })
+        // NOTE: only the page that posts to GitHub brings a policy of its own, which is stricter than this one.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            CONTENT_SECURITY_POLICY,
+            POLICY,
+        ))
         .layer(middleware::from_fn_with_state(
             counts,
             metrics::count_answer,
@@ -119,8 +132,10 @@ pub fn router(pool: PgPool, access: Access, agent: Agent, web: &Path, counts: Co
 }
 
 /// The operations of all modules. The tests without a database use them too, so that no test misses one.
-fn operations(agent: Agent) -> Router<Access> {
-    access::api_routes().merge(agent::api_routes().with_state(agent))
+pub fn operations(agent: Agent, github: Github) -> Router<Access> {
+    access::api_routes()
+        .merge(agent::api_routes().with_state(agent))
+        .merge(github::api_routes().with_state(github))
 }
 
 /// Puts the session of a request before the operations.

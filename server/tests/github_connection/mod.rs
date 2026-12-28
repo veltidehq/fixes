@@ -4,7 +4,7 @@ mod connection_test;
 mod encrypted;
 mod failures;
 mod form;
-mod github;
+pub(crate) mod github;
 mod log;
 mod returned;
 mod saved_together;
@@ -27,6 +27,8 @@ const SETTINGS: &str = "/api/v1/github-settings";
 const REGISTRATIONS: &str = "/api/v1/github-registrations";
 const APPS: &str = "/api/v1/github-apps";
 const TESTS: &str = "/api/v1/github-tests";
+/// The page to which GitHub sends the browser.
+const RETURN_PATH: &str = "/settings/github/registered";
 const ORGANISATION: &str = "acme-corp";
 const REGISTRATION_ROWS: &str = "SELECT count(*) FROM github.registrations";
 const APP_ROWS: &str = "SELECT count(*) FROM github.app";
@@ -47,7 +49,7 @@ async fn start(
 }
 
 /// Starts a registration and gives the address of its form.
-async fn started(browser: &mut Browser, address: &str) -> TestResult<String> {
+pub(crate) async fn started(browser: &mut Browser, address: &str) -> TestResult<String> {
     let answer = start(browser, address, Some(ORGANISATION)).await?;
     assert_eq!(answer.status, 201, "{answer:?}");
     form_address(&answer)
@@ -61,9 +63,9 @@ fn form_address(answer: &Answer) -> TestResult<String> {
 }
 
 /// The form of the server page as a browser reads it.
-struct Form {
+pub(crate) struct Form {
     /// The address at GitHub that gets the manifest.
-    action: String,
+    pub(crate) action: String,
     manifest: Value,
     button: String,
 }
@@ -97,7 +99,7 @@ fn attribute(page: &str, name: &str, attribute: &str) -> TestResult<String> {
     Ok(plain)
 }
 
-fn read_form(answer: &Answer) -> TestResult<Form> {
+pub(crate) fn read_form(answer: &Answer) -> TestResult<Form> {
     assert_eq!(answer.status, 200, "{answer:?}");
     let page = &answer.body;
     let method = attribute(page, "form", "method")?.to_lowercase();
@@ -114,9 +116,9 @@ fn read_form(answer: &Answer) -> TestResult<Form> {
 
 /// What GitHub puts into the address of the return.
 #[derive(Clone)]
-struct Returned {
-    code: String,
-    state: String,
+pub(crate) struct Returned {
+    pub(crate) code: String,
+    pub(crate) state: String,
 }
 
 /// Opens the form and confirms it at GitHub, as a person does it.
@@ -145,19 +147,19 @@ async fn confirm(browser: &mut Browser, github: &GitHub, address: &str) -> TestR
 }
 
 /// A whole registration until the moment before the page of the return sends its request.
-async fn returned(browser: &mut Browser, github: &GitHub) -> TestResult<Returned> {
+pub(crate) async fn returned(browser: &mut Browser, github: &GitHub) -> TestResult<Returned> {
     let address = started(browser, &github.address()).await?;
     confirm(browser, github, &address).await
 }
 
 /// What the page of the return sends.
-async fn send_return(browser: &mut Browser, returned: &Returned) -> TestResult<Answer> {
+pub(crate) async fn send_return(browser: &mut Browser, returned: &Returned) -> TestResult<Answer> {
     let body = json!({"code": returned.code, "state": returned.state}).to_string();
     browser.send_json("POST", APPS, &body).await
 }
 
 /// Connects a new App. Gives the connection.
-async fn connect(browser: &mut Browser, github: &GitHub) -> TestResult<Value> {
+pub(crate) async fn connect(browser: &mut Browser, github: &GitHub) -> TestResult<Value> {
     let returned = returned(browser, github).await?;
     let answer = send_return(browser, &returned).await?;
     let (reason, connection) = result(&answer)?;
@@ -208,7 +210,7 @@ fn tested(answer: &Answer) -> TestResult<Value> {
 }
 
 /// The connection that Fixes names now, which is `null` without an App.
-async fn connection(browser: &mut Browser) -> TestResult<Value> {
+pub(crate) async fn connection(browser: &mut Browser) -> TestResult<Value> {
     let settings = browser.get(SETTINGS).await?;
     assert_eq!(settings.status, 200, "{settings:?}");
     let settings = settings.json()?;

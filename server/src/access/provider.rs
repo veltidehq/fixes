@@ -1,6 +1,5 @@
 //! The identity provider: discovery, the authorization code flow with PKCE, and the check of the ID token.
 
-use std::error::Error as _;
 use std::time::Duration;
 
 use openidconnect::core::{
@@ -17,6 +16,7 @@ use url::Url;
 use super::cookies::Attempt;
 use super::settings::SignIn;
 use super::{Error, SignInSettings};
+use crate::secrets::client::{self, is_tls};
 use crate::secrets::is_protected;
 
 const ANSWER_LIMIT: Duration = Duration::from_secs(10);
@@ -83,8 +83,7 @@ pub struct Provider {
 impl Provider {
     pub fn new(settings: SignIn, fixes: &Url) -> Result<Self, Error> {
         let callback = fixes.join("/sign-in/callback").map_err(|_| Error::Client)?;
-        let http = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
+        let http = client::builder(settings.issuer.url())
             .timeout(ANSWER_LIMIT)
             .build()
             .map_err(|_| Error::Client)?;
@@ -246,22 +245,6 @@ impl From<reqwest::Error> for Error {
             "broken_answer"
         })
     }
-}
-
-fn is_tls(error: &reqwest::Error) -> bool {
-    let mut next = error.source();
-    while let Some(cause) = next {
-        if cause.is::<rustls::Error>() {
-            return true;
-        }
-        // `source` of an I/O error skips the error inside it.
-        let inside = cause.downcast_ref().and_then(std::io::Error::get_ref);
-        next = match inside {
-            Some(inside) => Some(inside),
-            None => cause.source(),
-        };
-    }
-    false
 }
 
 impl From<DiscoveryError<Error>> for Error {

@@ -1,6 +1,7 @@
 //! The credentials of Fixes. Only this module encrypts and decrypts them.
 
 mod address;
+pub mod client;
 mod encryption;
 
 #[cfg(test)]
@@ -49,12 +50,18 @@ impl From<sqlx::Error> for Error {
 #[derive(Clone, Copy, Debug)]
 pub enum Credential {
     ModelKey,
+    /// Signs as the GitHub App. It goes to no address.
+    GithubPrivateKey,
+    /// Proves that a webhook is from GitHub. It goes to no address.
+    GithubWebhookSecret,
 }
 
 impl Credential {
     fn name(self) -> &'static str {
         match self {
             Self::ModelKey => "model_key",
+            Self::GithubPrivateKey => "github_private_key",
+            Self::GithubWebhookSecret => "github_webhook_secret",
         }
     }
 
@@ -62,6 +69,8 @@ impl Credential {
     fn saved(self) -> Action {
         match self {
             Self::ModelKey => Action::ModelKeySaved,
+            Self::GithubPrivateKey => Action::GithubPrivateKeySaved,
+            Self::GithubWebhookSecret => Action::GithubWebhookSecretSaved,
         }
     }
 }

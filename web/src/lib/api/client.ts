@@ -31,7 +31,10 @@ export const auditActions = Object.keys({
 	role_given: true,
 	role_taken: true,
 	model_changed: true,
-	model_key_saved: true
+	model_key_saved: true,
+	github_app_connected: true,
+	github_private_key_saved: true,
+	github_webhook_secret_saved: true
 } satisfies Record<AuditAction, true>) as AuditAction[];
 const modelTestReasons = Object.keys({
 	no_answer_in_time: true,
@@ -47,14 +50,14 @@ const modelTestReasons = Object.keys({
 	no_tool_call: true
 } satisfies Record<ModelTestReason, true>);
 
-const client = createClient<paths>({ cache: 'no-store' });
+export const client = createClient<paths>({ cache: 'no-store' });
 
 /** The data, or the code of a refusal. An answer that is late, or that is not from Fixes, is `undefined`. */
 export type Answer<T> = { data: T } | { refusal: string } | undefined;
 
 type RawAnswer = { data?: unknown; error?: components['schemas']['Error'] };
 
-async function ask<T>(
+export async function ask<T>(
 	question: (signal: AbortSignal) => Promise<RawAnswer>,
 	isFromFixes: (data: unknown) => data is T,
 	limit = ANSWER_LIMIT_MS
@@ -70,7 +73,7 @@ async function ask<T>(
 	return undefined;
 }
 
-const isObject = (data: unknown): data is Record<string, unknown> =>
+export const isObject = (data: unknown): data is Record<string, unknown> =>
 	typeof data === 'object' && data !== null;
 const isTextOrNull = (data: unknown) => data === null || typeof data === 'string';
 
@@ -99,13 +102,15 @@ const isParty = (data: unknown): data is Party =>
 	typeof data.name === 'string' &&
 	isTextOrNull(data.email);
 
-const isTime = (data: unknown) => typeof data === 'string' && !Number.isNaN(Date.parse(data));
+export const isTime = (data: unknown) =>
+	typeof data === 'string' && !Number.isNaN(Date.parse(data));
 
+/** The action can be one that this page does not know: an old tab gets the entries of a newer server. */
 const isAuditEntry = (data: unknown): data is AuditEntry =>
 	isObject(data) &&
 	typeof data.id === 'string' &&
 	isTime(data.created_at) &&
-	auditActions.some((action) => action === data.action) &&
+	typeof data.action === 'string' &&
 	isParty(data.person) &&
 	(data.subject === null || isParty(data.subject));
 

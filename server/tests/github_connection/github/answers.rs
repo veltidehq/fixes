@@ -10,17 +10,14 @@ use axum::http::header::{CONTENT_TYPE, LOCATION};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
-use url::Url;
 use url::form_urlencoded::parse;
 
 use super::{
     APP, CONVERSION, GITHUB_TEXT, INSTALLATIONS, Installation, Planted, REPOSITORIES, Received,
-    Shared, TOKEN, Token, random_text,
+    Shared, TOKEN, Token, pages, random_text,
 };
-use crate::TestResult;
 
 const API: &str = "/api/v3";
-const PERSON: &str = "ada-at-github";
 
 pub(super) async fn answer(
     State(shared): State<Arc<Shared>>,
@@ -30,10 +27,7 @@ pub(super) async fn answer(
     body: Bytes,
 ) -> Response {
     let Some(path) = uri.path().strip_prefix(API) else {
-        return match take_manifest(&shared, &method, &uri, &body) {
-            Ok(return_address) => redirect(&return_address),
-            Err(problem) => (StatusCode::BAD_REQUEST, problem.to_string()).into_response(),
-        };
+        return pages::answer(&shared, &method, &uri, &headers, &body);
     };
     let parts: Vec<_> = path.trim_start_matches('/').split('/').collect();
     let operation = match (method.as_str(), &parts[..]) {
@@ -82,7 +76,11 @@ pub(super) async fn answer(
         .into_owned()
         .collect();
     let answer = match (&*operation, &parts[..]) {
-        (CONVERSION, [_, code, _]) => exchange(&shared, code),
+        (CONVERSION, [_, code, _]) => {
+            // The name that Fixes used, because a browser test uses another one than the other tests.
+            let host = headers.get("host").map_or("", String::as_str);
+            exchange(&shared, code, &format!("http://{host}"))
+        }
         (APP, _) => described(&shared, &credential),
         (INSTALLATIONS, _) => installations(&shared, &credential, &query),
         (TOKEN, [_, _, installation, _]) => token(&shared, &credential, installation, &asked),
@@ -92,7 +90,7 @@ pub(super) async fn answer(
     answer.unwrap_or_else(|status| refusal(status, &credential))
 }
 
-fn redirect(address: &str) -> Response {
+pub(super) fn redirect(address: &str) -> Response {
     (StatusCode::FOUND, [(LOCATION, address)], GITHUB_TEXT).into_response()
 }
 
@@ -119,43 +117,13 @@ fn planted_answer(planted: Planted, credential: &str) -> Response {
     }
 }
 
-/// The person confirms the form. Gives the address of the return to Fixes with a new code.
-fn take_manifest(shared: &Shared, method: &Method, uri: &Uri, body: &[u8]) -> TestResult<String> {
-    if method != Method::POST {
-        return Err("not a POST of a form".into());
-    }
-    let parts: Vec<_> = uri.path().trim_start_matches('/').split('/').collect();
-    let owner = match &parts[..] {
-        ["settings", "apps", "new"] => PERSON,
-        ["organizations", organization, "settings", "apps", "new"] => organization,
-        _ => return Err("not the page that takes a manifest".into()),
-    };
-    let value = |text: &[u8], name: &str| {
-        let mut values = parse(text).into_owned();
-        let found = values.find(|(field, _)| field == name);
-        found.map(|(_, value)| value).ok_or(format!("no {name}"))
-    };
-    let state = value(uri.query().unwrap_or("").as_bytes(), "state")?;
-    let manifest: Value = serde_json::from_str(&value(body, "manifest")?)?;
-    let mut address = Url::parse(manifest["redirect_url"].as_str().ok_or("no redirect_url")?)?;
-    let code = random_text("")?;
-    address
-        .query_pairs_mut()
-        .append_pair("code", &code)
-        .append_pair("state", &state);
-    let mut data = shared.state();
-    data.secrets.push(code.clone());
-    data.codes.insert(code, (manifest, owner.to_owned()));
-    Ok(address.into())
-}
-
 type Outcome = Result<Response, StatusCode>;
 
 /// GitHub gives the credentials one time for each code.
-fn exchange(shared: &Shared, code: &str) -> Outcome {
+fn exchange(shared: &Shared, code: &str, address: &str) -> Outcome {
     let mut state = shared.state();
     let (manifest, owner) = state.codes.remove(code).ok_or(StatusCode::NOT_FOUND)?;
-    let app = state.make_app(&shared.address, &manifest, &owner);
+    let app = state.make_app(address, &manifest, &owner);
     let app = app.map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     Ok((StatusCode::CREATED, Json(app)).into_response())
 }

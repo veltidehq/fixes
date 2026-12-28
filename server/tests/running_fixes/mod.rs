@@ -181,13 +181,16 @@ impl Fixes {
     }
 
     /// Sends the stop signal, when the program still runs, and waits for its end.
-    fn end_program(&mut self) -> TestResult {
+    async fn end_program(&mut self) -> TestResult {
         if self.program.try_wait()?.is_none() {
             let sent = Command::new("kill")
                 .arg(self.program.id().to_string())
                 .status()?;
             assert!(sent.success(), "the program got no stop signal");
-            self.program.wait()?;
+            // Without `wait`, so that the stand-ins of the test can answer the program until its end.
+            while self.program.try_wait()?.is_none() {
+                sleep(Duration::from_millis(20)).await;
+            }
         }
         Ok(())
     }
@@ -198,14 +201,14 @@ impl Fixes {
 
     /// Stops the program and starts it with more or other settings. The database, the address and the log stay.
     pub async fn start_again_with(&mut self, settings: &[(&str, &str)]) -> TestResult {
-        self.end_program()?;
+        self.end_program().await?;
         self.program = self.command.envs(settings.iter().copied()).spawn()?;
         self.wait_until_ready().await
     }
 
     /// The same as `start_again_with`, for a start that must stop. Gives the cause that its one error line names.
     pub async fn start_again_refused(&mut self, settings: &[(&str, &str)]) -> TestResult<String> {
-        self.end_program()?;
+        self.end_program().await?;
         let before = self.log_so_far()?.len();
         self.program = self.command.envs(settings.iter().copied()).spawn()?;
         let begin = Instant::now();
@@ -225,7 +228,7 @@ impl Fixes {
 
     /// An upgrade as the chart does it: the old version stops, `migrate` runs, then the server starts.
     pub async fn upgrade(&mut self) -> TestResult {
-        self.end_program()?;
+        self.end_program().await?;
         migrate(
             &self.made,
             &OpenOptions::new().append(true).open(&self.log)?,
@@ -254,7 +257,7 @@ impl Fixes {
 
     /// Stops the program and gives its log. Removes the database, which a test that fails keeps for the search.
     pub async fn stop(mut self) -> TestResult<String> {
-        self.end_program()?;
+        self.end_program().await?;
         self.made.remove().await?;
         let log = std::fs::read_to_string(&self.log)?;
         assert!(log.contains("Fixes listens"), "the log is not complete");

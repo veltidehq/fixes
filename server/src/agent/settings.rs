@@ -1,21 +1,13 @@
 //! The settings of the model in PostgreSQL. `secrets` has the key.
 
-use std::time::Duration;
-
 use serde::Serialize;
-use sqlx::{PgPool, Postgres, Transaction};
-use tokio::time::timeout;
+use sqlx::{Postgres, Transaction};
 
 use super::change::ModelChange;
 use super::{Agent, Error};
+use crate::access::audit::limits::{begin, in_time};
 use crate::access::audit::{self, Action, Actor};
 use crate::secrets::Credential;
-
-// The page waits 5 s for an answer, and the check of the session can need 2 s before this.
-const ANSWER_LIMIT: Duration = Duration::from_secs(2);
-// NOTE: PostgreSQL waits on for a lock after Fixes gave up, and that keeps a connection. So this limit ends first.
-const LOCK_LIMIT: Duration = Duration::from_millis(1500);
-const _: () = assert!(LOCK_LIMIT.as_millis() < ANSWER_LIMIT.as_millis());
 
 /// What an Admin sees of the connection. The key stays in `secrets`.
 #[derive(Debug, Serialize)]
@@ -41,7 +33,7 @@ pub async fn read(agent: &Agent) -> Result<ModelSettings, Error> {
         let mut transaction = begin(&agent.pool, start).await?;
         read_in(agent, &mut transaction).await
     })
-    .await
+    .await?
 }
 
 /// Saves each part that is different, with its entry in the audit record. Gives the settings after the change.
@@ -93,7 +85,7 @@ pub async fn save(
         transaction.commit().await?;
         Ok(settings)
     })
-    .await
+    .await?
 }
 
 /// The key that an Admin saved for exactly this address.
@@ -102,7 +94,7 @@ pub async fn saved_key(agent: &Agent, address: &str) -> Result<String, Error> {
         let mut transaction = begin(&agent.pool, "BEGIN READ ONLY").await?;
         open_key(agent, &mut transaction, address).await
     })
-    .await
+    .await?
 }
 
 async fn open_key(
@@ -143,23 +135,4 @@ async fn read_in(
     Ok(ModelSettings {
         connection: Some(connection),
     })
-}
-
-/// `start` is the statement that begins the transaction.
-async fn begin(
-    pool: &PgPool,
-    start: &'static str,
-) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
-    let mut transaction = pool.begin_with(start).await?;
-    // As SET LOCAL, which takes no parameter.
-    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
-        .bind(format!("{}ms", LOCK_LIMIT.as_millis()))
-        .execute(&mut *transaction)
-        .await?;
-    Ok(transaction)
-}
-
-async fn in_time<T>(answer: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
-    let answer = timeout(ANSWER_LIMIT, answer).await;
-    answer.unwrap_or_else(|_| Err(Error::Database("no answer in time".to_owned())))
 }

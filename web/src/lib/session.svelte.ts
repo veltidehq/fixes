@@ -6,6 +6,9 @@ import type { Cause } from '#lib/server-status.svelte.js';
 /** Why the page shows no data: `new` is a first visit, `ended` and `left` had a session before. */
 type Closed = 'new' | 'ended' | 'left' | 'notSetUp';
 
+/** The refusals after which this person cannot use the panel. */
+const CLOSING = ['forbidden', 'signed_out', 'sign_in_not_set_up'];
+
 /** Knows who uses the page. The server decides again at each request what this person may do. */
 export class Session {
 	person = $state<Person>();
@@ -33,6 +36,14 @@ export class Session {
 	ask(): Promise<void> {
 		this.#request ??= this.#ask().finally(() => (this.#request = undefined));
 		return this.#request;
+	}
+
+	/**
+	 * Looks at the refusal of an operation. When the role or the session is gone, it asks who uses the page,
+	 * and the answer closes the panel.
+	 */
+	async heed(refusal: string | undefined): Promise<void> {
+		if (refusal !== undefined && CLOSING.includes(refusal)) await this.ask();
 	}
 
 	/** Takes the person of this session as a role change gave it back. */

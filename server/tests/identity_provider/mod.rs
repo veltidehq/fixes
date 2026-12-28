@@ -9,9 +9,10 @@ use aws_lc_rs::rand::SystemRandom;
 use aws_lc_rs::rsa::{KeyPair, KeySize};
 use aws_lc_rs::signature::{KeyPair as _, RSA_PKCS1_SHA256};
 use aws_lc_rs::{digest, hmac, rand};
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::header::AUTHORIZATION;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, Uri};
+use axum::response::{Html, Redirect};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use base64::Engine;
@@ -51,6 +52,22 @@ pub struct Person {
     pub email_verified: Option<bool>,
     pub name: Option<&'static str>,
 }
+
+/// The people that a real browser can choose at the provider.
+const PEOPLE: [Person; 2] = [
+    Person {
+        subject: "subject-of-ada",
+        email: Some("ada@example.com"),
+        email_verified: Some(true),
+        name: Some("Ada Lovelace"),
+    },
+    Person {
+        subject: "subject-of-grace",
+        email: Some("grace@example.com"),
+        email_verified: Some(true),
+        name: Some("Grace Hopper"),
+    },
+];
 
 struct Grant {
     challenge: String,
@@ -92,6 +109,8 @@ impl Provider {
             .route("/.well-known/openid-configuration", get(discovery))
             .route("/keys", get(keys))
             .route("/token", post(token))
+            .route("/authorize", get(people_page))
+            .route("/agree/{person}", get(agree))
             .with_state(shared.clone());
         tokio::spawn(async move { axum::serve(listener, router).await });
         Ok(Self { shared })
@@ -103,36 +122,7 @@ impl Provider {
 
     /// The person agrees at the address to which Fixes sent the browser. Gives the address of the return to Fixes.
     pub fn approve(&self, authorization: &str, person: Person, token: Token) -> TestResult<String> {
-        let authorization = Url::parse(authorization)?;
-        let asked: HashMap<_, _> = authorization.query_pairs().into_owned().collect();
-        let value = |name: &str| asked.get(name).cloned().ok_or(format!("no {name}"));
-        let endpoint = format!("{}/authorize", self.shared.issuer);
-        if !authorization.as_str().starts_with(&format!("{endpoint}?")) {
-            return Err(format!("{authorization} is not the provider").into());
-        }
-        if value("response_type")? != "code" || value("client_id")? != CLIENT_ID {
-            return Err("not a code request of this client".into());
-        }
-        if value("code_challenge_method")? != "S256" {
-            return Err("no PKCE with S256".into());
-        }
-        let (code, state) = (random_text()?, value("state")?);
-        let grant = Grant {
-            challenge: value("code_challenge")?,
-            redirect_uri: value("redirect_uri")?,
-            nonce: value("nonce")?,
-            person,
-            token,
-        };
-        let mut callback = Url::parse(&grant.redirect_uri)?;
-        callback
-            .query_pairs_mut()
-            .append_pair("code", &code)
-            .append_pair("state", &state);
-        let mut secrets = locked(&self.shared.secrets);
-        secrets.extend([code.clone(), state, grant.nonce.clone()]);
-        locked(&self.shared.grants).insert(code, grant);
-        Ok(callback.into())
+        self.shared.approve(authorization, person, token)
     }
 
     /// How many times Fixes read the metadata, which it does first in each call of the provider.
@@ -205,6 +195,31 @@ async fn keys(State(shared): State<Arc<Shared>>) -> Json<Value> {
     }]}))
 }
 
+/// The page of the provider in a real browser. Each link has the whole question of Fixes.
+async fn people_page(uri: Uri) -> Html<String> {
+    let query = uri.query().unwrap_or("").replace('&', "&amp;");
+    let links = PEOPLE.iter().enumerate().map(|(number, person)| {
+        let name = person.name.unwrap_or(person.subject);
+        format!("<p><a href=\"/agree/{number}?{query}\">{name}</a></p>")
+    });
+    let links: String = links.collect();
+    Html(format!(
+        "<!doctype html><html lang=\"en\"><title>Provider</title><h1>Who are you?</h1>{links}</html>"
+    ))
+}
+
+async fn agree(
+    State(shared): State<Arc<Shared>>,
+    Path(person): Path<usize>,
+    uri: Uri,
+) -> Result<Redirect, StatusCode> {
+    let person = PEOPLE.get(person).ok_or(StatusCode::NOT_FOUND)?;
+    let question = format!("{}/authorize?{}", shared.issuer, uri.query().unwrap_or(""));
+    let callback = shared.approve(&question, *person, Token::Good);
+    let callback = callback.map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Redirect::to(&callback))
+}
+
 async fn token(
     State(shared): State<Arc<Shared>>,
     headers: HeaderMap,
@@ -225,6 +240,39 @@ async fn token(
 }
 
 impl Shared {
+    fn approve(&self, authorization: &str, person: Person, token: Token) -> TestResult<String> {
+        let authorization = Url::parse(authorization)?;
+        let asked: HashMap<_, _> = authorization.query_pairs().into_owned().collect();
+        let value = |name: &str| asked.get(name).cloned().ok_or(format!("no {name}"));
+        let endpoint = format!("{}/authorize", self.issuer);
+        if !authorization.as_str().starts_with(&format!("{endpoint}?")) {
+            return Err(format!("{authorization} is not the provider").into());
+        }
+        if value("response_type")? != "code" || value("client_id")? != CLIENT_ID {
+            return Err("not a code request of this client".into());
+        }
+        if value("code_challenge_method")? != "S256" {
+            return Err("no PKCE with S256".into());
+        }
+        let (code, state) = (random_text()?, value("state")?);
+        let grant = Grant {
+            challenge: value("code_challenge")?,
+            redirect_uri: value("redirect_uri")?,
+            nonce: value("nonce")?,
+            person,
+            token,
+        };
+        let mut callback = Url::parse(&grant.redirect_uri)?;
+        callback
+            .query_pairs_mut()
+            .append_pair("code", &code)
+            .append_pair("state", &state);
+        let mut secrets = locked(&self.secrets);
+        secrets.extend([code.clone(), state, grant.nonce.clone()]);
+        locked(&self.grants).insert(code, grant);
+        Ok(callback.into())
+    }
+
     /// Gives a token only to the right client, for a code that was not used, with the verifier of its challenge.
     fn redeem(&self, headers: &HeaderMap, form: &HashMap<String, String>) -> TestResult<Value> {
         let field = |name: &str| {

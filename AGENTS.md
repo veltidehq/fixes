@@ -13,6 +13,7 @@ reason and the proof for each check.
 | `mise run check:<step>` | One step: `pins`, `workflows`, `structure`, `secrets`, `tasks`, `rust`, `web` |
 | `mise run dev` | The dev loop: Fixes on Okteto at `http://127.0.0.1:8081`, with each change of the server and the interface |
 | `mise run e2e` | The end-to-end tests of `web/e2e/` against the dev loop |
+| `mise run codeql` | The analysis of the CI job `codeql`. Run it before the push of a story. It needs about 4 GB of memory |
 | `gh run view --log-failed` | Read a failed CI run |
 
 - Run Cargo and npm with the pinned tools: `mise x -- cargo ...`. `npm run format` in `web/` repairs the format.
@@ -24,6 +25,7 @@ reason and the proof for each check.
   Exception: `container_sign_in` also runs here, with `FIXES_TEST_DATABASE_URL` set to a PostgreSQL server.
   Its user must be a superuser, because each test makes a database and two users:
   `mise x -- cargo nextest run --locked --profile containers -E 'binary(container_sign_in)'`.
+  `container_browser` runs in the same way after `npm run build` in `web/`. Its steps in Chromium are in `web/install/`.
 
 ## Dev loop
 

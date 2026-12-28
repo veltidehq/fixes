@@ -31,6 +31,14 @@ fn access(pool: PgPool, is_set_up: bool) -> Access {
     Access::new(pool, settings.unwrap()).unwrap()
 }
 
+/// The operations of all modules with an encryption key that only tests have.
+fn all_operations(pool: &PgPool) -> Router<Access> {
+    operations(
+        Agent::of_a_test(pool.clone()),
+        Github::of_a_test(pool.clone()),
+    )
+}
+
 /// A web folder of its own for each test, and a database at `port` of this machine.
 async fn send(test: &str, port: u16, is_set_up: bool, request: Request) -> Response {
     send_counted(test, port, is_set_up, request, &Counts::default()).await
@@ -52,8 +60,8 @@ async fn send_counted(
     let url = format!("postgres://fixes:hidden@127.0.0.1:{port}/fixes");
     let pool = PgPool::connect_lazy(&url).unwrap();
     let access = access(pool.clone(), is_set_up);
-    let agent = Agent::of_a_test(pool.clone());
-    let router = router(pool, access, agent, &web, counts.clone());
+    let operations = all_operations(&pool);
+    let router = router(pool, access, operations, &web, counts.clone());
     let response = router.oneshot(request).await.unwrap();
     std::fs::remove_dir_all(web).unwrap();
     response
@@ -263,8 +271,7 @@ async fn a_later_operation_is_closed_too() {
     ];
     for (sessions, (status, code)) in sessions {
         let pool = PgPool::connect_lazy("postgres://fixes@127.0.0.1:1/fixes").unwrap();
-        let later =
-            operations(Agent::of_a_test(pool.clone())).route("/later", get(async || "data"));
+        let later = all_operations(&pool).route("/later", get(async || "data"));
         let request = api_request(Method::GET, "/api/v1/later", &[], None);
         let router = api(later, access(pool, true), sessions);
         let refused = refusal(router.oneshot(request).await.unwrap()).await;

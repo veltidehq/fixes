@@ -2,6 +2,7 @@
 import type { TestReason } from './built-github';
 import { type Answer, answers, expect, held, test } from './built-interface';
 import {
+	GONE,
 	NOT_CONNECTED,
 	NOT_TESTED,
 	PASSED,
@@ -9,6 +10,7 @@ import {
 	REASONS,
 	TESTING,
 	TEST_RUNS,
+	address,
 	alert,
 	appLink,
 	connectedByMarta,
@@ -16,9 +18,11 @@ import {
 	failedTest,
 	inWords,
 	installLink,
+	limeActions,
 	news,
 	oneTurn,
 	openConnected,
+	panel,
 	reachable,
 	read,
 	repositories,
@@ -124,6 +128,11 @@ for (const { reason, status } of failures) {
 		await expectSeen(appLink(page));
 		// Fixes does not know the repositories, so the page does not say that there are none.
 		await expect(installLink(page)).toHaveCount(0);
+		// Only with these two, the App or its key is gone at GitHub, and a new App helps.
+		const isGone = ['key_refused', 'not_found'].includes(reason);
+		await expect(panel(page).getByText(GONE)).toHaveCount(isGone ? 1 : 0);
+		await expect(address(page)).toHaveCount(isGone ? 1 : 0);
+		expect(await limeActions(page)).toEqual(isGone ? ['Continue'] : []);
 		await oneTurn(page);
 		expect(server.github.asked).toEqual([read, tested]);
 	});

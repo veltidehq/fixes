@@ -8,6 +8,7 @@ use std::time::Duration;
 use jiff::Timestamp;
 use serde_json::Value;
 
+use crate::identity_provider::Token;
 use crate::people_access::{GRACE, PEOPLE_LIST, change_role, end, signed_in};
 use crate::running_fixes::{Browser, Fixes, free_address};
 use crate::{ADA, Install, TestResult, failure, install};
@@ -17,7 +18,7 @@ const REQUESTS: &str = "fixes_http_requests_total";
 const JOBS: &str = "fixes_jobs_total";
 const ERRORS: &str = "fixes_errors_total";
 const PERSON_ROUTE: &str = "/api/v1/people/{person_id}";
-/// A request that Fixes refuses with a warning in its log.
+/// Anybody can send it, so its line in the log is no warning.
 const RETURN_WITHOUT_SIGN_IN: &str = "/sign-in/callback?code=a-code&state=a-state";
 const METHODS: [&str; 10] = [
     "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "CONNECT", "TRACE", "other",
@@ -148,9 +149,15 @@ async fn container_a_slow_scrape_does_not_make_the_stop_longer() -> TestResult {
     Ok(())
 }
 
-async fn sign_in_fails(install: &Install) -> TestResult {
-    let back = install.fixes.browser().get(RETURN_WITHOUT_SIGN_IN).await?;
-    failure(&back)?;
+/// A sign-in with a token that Fixes refuses with a warning, and a return that Fixes did not start.
+async fn sign_ins_fail(install: &Install) -> TestResult {
+    let mut browser = install.fixes.browser();
+    let refused = install
+        .sign_in(&mut browser, ADA, Token::WrongSignature, "/")
+        .await?;
+    assert_eq!(failure(&refused)?.0, "refused");
+    let expired = install.fixes.browser().get(RETURN_WITHOUT_SIGN_IN).await?;
+    assert_eq!(failure(&expired)?.0, "expired");
     Ok(())
 }
 
@@ -243,7 +250,7 @@ async fn container_each_answer_is_counted_under_the_template_of_its_route() -> T
 #[tokio::test]
 async fn container_a_warning_is_counted_also_when_the_log_hides_it() -> TestResult {
     let mut install = install("metrics_warnings", "ada@example.com").await?;
-    sign_in_fails(&install).await?;
+    sign_ins_fail(&install).await?;
     let shown = install.fixes.log_so_far()?;
     assert!(
         shown.contains("a sign-in failed"),
@@ -253,10 +260,11 @@ async fn container_a_warning_is_counted_also_when_the_log_hides_it() -> TestResu
     let mut prometheus = with_metrics(&mut install.fixes, &[("RUST_LOG", "error")]).await?;
     let (_, before) = scrape(&mut prometheus).await?;
     for _ in 0..3 {
-        sign_in_fails(&install).await?;
+        sign_ins_fail(&install).await?;
     }
     let (_, after) = scrape(&mut prometheus).await?;
     let warnings = |samples| count(samples, ERRORS, &[("level", "warn")]);
+    // Six sign-ins failed, and only the three refused tokens are a warning.
     assert_eq!((warnings(&before), warnings(&after)), (Some(0), Some(3)));
     let errors = count(&after, ERRORS, &[("level", "error")]);
     assert_eq!(errors, Some(0), "a warning is not an error");

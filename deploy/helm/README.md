@@ -226,7 +226,7 @@ scrape_configs:
 
 ## A company certificate or an outgoing proxy
 
-If your provider or model endpoint has a certificate of your company, put the certificate authorities in a ConfigMap with the key `ca.pem`:
+If your provider, GitHub Enterprise Server or model endpoint has a certificate of your company, put the certificate authorities in a ConfigMap with the key `ca.pem`:
 
 ```sh
 kubectl create configmap company-authorities --namespace fixes --from-file=ca.pem
@@ -236,7 +236,7 @@ Then set `certificateAuthorities: company-authorities`. The file replaces the us
 
 Both containers have the file at `/etc/fixes/ca.pem`. The connection to PostgreSQL does not use it by itself. If the certificate of PostgreSQL comes from your company, or from an authority of its own as in some managed services, put that authority in the same file, and add `&sslrootcert=/etc/fixes/ca.pem` to both database addresses.
 
-`httpsProxy` and `noProxy` are only for the requests of the server to the provider and the model endpoint, not for the database.
+`httpsProxy` and `noProxy` are only for the requests of the server to the provider, GitHub and the model endpoint, not for the database.
 
 ## Remove Fixes
 

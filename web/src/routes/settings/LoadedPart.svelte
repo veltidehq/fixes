@@ -55,8 +55,7 @@
 		isLoading = true;
 		const answer = await ask();
 		const refusal = answer && 'refusal' in answer ? answer.refusal : undefined;
-		// The role or the session is gone: the answer closes this panel.
-		if (refusal === 'forbidden' || refusal === 'signed_out') await session.ask();
+		await session.heed(refusal);
 		isAsking = false;
 		if (!isAlive) return;
 		isLoading = false;

@@ -62,6 +62,27 @@ test('Continue without an organisation sends only the address, and then the tab 
 	await expect(continueButton(page)).toHaveText('Continue');
 });
 
+test('a page that the browser kept while the form was open can start a registration again', async ({
+	page,
+	server
+}) => {
+	// With this status, the browser stays on the page, as it is when the person comes back to it.
+	server.github.formAnswer = (route) => route.fulfill({ status: 204 });
+	await openPanel(page);
+	await continueButton(page).click();
+	const once = [registrationOf({ address: ADDRESS }), formOf(ID)];
+	await expect.poll(() => server.github.asked).toEqual([read, ...once]);
+	await expect(continueButton(page)).toHaveAttribute('aria-disabled', 'true');
+
+	// NOTE: Playwright switches off the page cache of Chromium, so the test sends the event of a return from it.
+	await page.evaluate(() => {
+		window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+	});
+	await expect(continueButton(page)).toHaveText('Continue');
+	await continueButton(page).click();
+	await expect.poll(() => server.github.asked).toHaveLength(5);
+});
+
 test('Continue sends the address of a GitHub Enterprise Server and the organisation', async ({
 	page,
 	server

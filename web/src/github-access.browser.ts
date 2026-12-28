@@ -4,16 +4,20 @@ import { type Server, answers, expect, people, test } from './built-interface';
 import {
 	ADDRESS,
 	CODE,
+	NOT_CONFIRMED,
 	PATH,
 	RETURN_PATH,
+	RETURN_RUNS,
 	STATE,
 	address,
+	alert,
 	appLink,
 	appOf,
 	connectedByMarta,
 	continueButton,
 	expectNoCode,
 	githubLink,
+	news,
 	oneTurn,
 	openConnected,
 	panel,
@@ -23,7 +27,8 @@ import {
 	startRegistration,
 	testButton,
 	tested,
-	title
+	title,
+	tryAgain
 } from './github-panel';
 
 const NOT_FOUND = 'This page does not exist.';
@@ -104,6 +109,19 @@ for (const { step, button, open } of steps) {
 	}
 }
 
+test('Continue at an install that lost its sign-in settings closes the panel too', async ({
+	page,
+	server
+}) => {
+	await page.goto(PATH);
+	await expect(address(page)).toHaveValue(ADDRESS);
+	server.github.registrationAnswer = answers.notSetUp;
+	server.sessionAnswer = answers.notSetUp;
+	await continueButton(page).click();
+	await expect(page.getByRole('heading', { name: 'Sign-in is not set up' })).toBeVisible();
+	await expect(panel(page)).toHaveCount(0);
+});
+
 test('a session that ends before the test that runs by itself leads to the sign-in and back to the panel', async ({
 	page,
 	server
@@ -159,6 +177,23 @@ test('a session that ends at the return keeps the code in the address for the ti
 	await expect(page.getByText(ENDED)).toBeVisible();
 	server.github.appAnswer = undefined;
 	await signInAndConnect(page, server);
+	await expect.poll(() => sent(server)).toEqual([returned, returned, tested]);
+});
+
+test('a return without a session shows an alert, when the page then finds a session', async ({
+	page,
+	server
+}) => {
+	// As after a new sign-in in another tab.
+	startRegistration(server);
+	server.github.appAnswer = answers.signedOut;
+	await page.goto(returnPath());
+	await expect(alert(page)).toHaveText(NOT_CONFIRMED);
+	await expect(news(page, RETURN_RUNS)).toHaveCount(0);
+	server.github.appAnswer = undefined;
+	await tryAgain(page).click();
+	await expect(appLink(page)).toBeVisible();
+	await expectNoCode(page);
 	await expect.poll(() => sent(server)).toEqual([returned, returned, tested]);
 });
 

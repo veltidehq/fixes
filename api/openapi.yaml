@@ -343,6 +343,184 @@ paths:
           $ref: "#/components/responses/ForbiddenOrWrongOrigin"
         "503":
           $ref: "#/components/responses/Unavailable"
+  /api/v1/github-settings:
+    get:
+      operationId: getGithubSettings
+      summary: The GitHub App that Fixes uses
+      description: The private key and the webhook secret are in no answer.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      responses:
+        "200":
+          description: The connected App.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GithubSettings"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/github-registrations:
+    post:
+      operationId: startGithubRegistration
+      summary: Start the registration of a GitHub App
+      description: >-
+        Saves the address for the return from GitHub. It is good for one hour,
+        one time, and only for this person. Then the browser opens the form of
+        the registration.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      x-audit: none
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GithubRegistrationStart"
+      responses:
+        "201":
+          description: The registration waits for GitHub.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GithubRegistration"
+        "400":
+          $ref: "#/components/responses/GithubAddressRefused"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrWrongOrigin"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/github-registrations/{registration_id}/form:
+    get:
+      operationId: openGithubRegistrationForm
+      summary: The page that sends the filled-in form to GitHub
+      description: >-
+        The browser opens it as a page. Only this page may post to GitHub. Its
+        button sends the manifest of the App, and GitHub asks the person to
+        confirm it.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      parameters:
+        - name: registration_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: A page with one form.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+            Content-Security-Policy:
+              description: >-
+                Permits one style of the page, and a form only to the GitHub
+                server of the registration.
+              schema:
+                type: string
+          content:
+            text/html:
+              schema:
+                type: string
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NoRegistration"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/github-apps:
+    post:
+      operationId: connectGithubApp
+      summary: Finish the registration of a GitHub App
+      description: >-
+        Exchanges the code of GitHub for the App and saves it in place of an
+        earlier one. The answer can take 20 seconds. Fixes goes on when the
+        browser leaves, because GitHub gives the private key only one time.
+        After a 503, the same request again is safe.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      x-audit:
+        - github_app_connected
+        - github_private_key_saved
+        - github_webhook_secret_saved
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GithubReturn"
+      responses:
+        "200":
+          description: >-
+            The result, also when GitHub gave no App that Fixes can use.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GithubAppResult"
+        "400":
+          $ref: "#/components/responses/GithubReturnRefused"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrWrongOrigin"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/github-tests:
+    post:
+      operationId: testGithub
+      summary: Test the connection to GitHub
+      description: >-
+        Reads the App and the repositories that it can reach, and asks for a
+        token that can only read the code of the first one. Saves nothing. The
+        answer can take 40 seconds.
+      x-access:
+        lowest_role: admin
+        project_scope: none
+        below: forbidden
+      x-audit: none
+      responses:
+        "200":
+          description: The result of the test, also when the test failed.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GithubTest"
+        "400":
+          $ref: "#/components/responses/GithubNotConnected"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/ForbiddenOrWrongOrigin"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 components:
   parameters:
     AuditPerson:
@@ -432,6 +610,41 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    GithubAddressRefused:
+      description: >-
+        `invalid_request`: Fixes cannot read the body. `address_not_permitted`:
+        the address is not `https` (`http` only for this machine), it has more
+        than a server name and a port, or it is below `github.com` or `ghe.com`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    GithubReturnRefused:
+      description: >-
+        `invalid_request`: Fixes cannot read the body, or the code has other
+        signs than letters, digits, `-` and `_`. `registration_unknown`: the
+        state is unknown, older than one hour, used already, or of another
+        person.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    GithubNotConnected:
+      description: >-
+        `not_connected`: there is no App, or Fixes cannot open its private key.
+        `invalid_request`: Fixes cannot read the body.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NoRegistration:
+      description: >-
+        `not_found`: the registration is unknown, older than one hour, used
+        already, or of another person.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     WrongOrigin:
       description: "`wrong_origin`: the header `Origin` is missing or is not the address of Fixes."
       content:
@@ -507,7 +720,15 @@ components:
           description: The email address or the subject of the person who becomes Admin while Fixes has none.
     AuditAction:
       type: string
-      enum: [first_admin_named, role_given, role_taken, model_changed, model_key_saved]
+      enum:
+        - first_admin_named
+        - role_given
+        - role_taken
+        - model_changed
+        - model_key_saved
+        - github_app_connected
+        - github_private_key_saved
+        - github_webhook_secret_saved
     Party:
       description: A person as an audit entry keeps it. A later change of the name or the address does not change it.
       type: object
@@ -636,6 +857,181 @@ components:
         status:
           description: The HTTP status of the endpoint. `null` when there was no complete answer.
           type: [integer, "null"]
+    GithubConnection:
+      type: object
+      required:
+        - address
+        - app_name
+        - app_url
+        - owner
+        - connected_at
+        - connected_by
+        - is_key_usable
+      properties:
+        address:
+          type: string
+          description: The address of the GitHub server.
+        app_name:
+          type: string
+        app_url:
+          type: string
+          description: The page of the App. It is always at `address`.
+        owner:
+          type: string
+          description: The account that owns the App.
+        connected_at:
+          type: string
+          format: date-time
+          description: In UTC, with 6 digits after the second.
+        connected_by:
+          type: string
+          description: The name of the person at that time.
+        is_key_usable:
+          type: boolean
+          description: >-
+            `false` when Fixes cannot open the private key, because its
+            encryption key is another one now. Then it needs a new App.
+    GithubSettings:
+      type: object
+      required: [connection]
+      properties:
+        connection:
+          description: "`null` before the first connection."
+          oneOf:
+            - $ref: "#/components/schemas/GithubConnection"
+            - type: "null"
+    GithubRegistrationStart:
+      type: object
+      required: [address]
+      additionalProperties: false
+      properties:
+        address:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: >-
+            `https://github.com`, or the address of a GitHub Enterprise Server.
+            Fixes removes spaces around it and each `/` at its end.
+        organization:
+          type: string
+          minLength: 1
+          maxLength: 100
+          pattern: "^[A-Za-z0-9_-]+$"
+          description: >-
+            The account that will own the App. Without it, the person who
+            confirms the form owns the App.
+    GithubRegistration:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+    GithubReturn:
+      type: object
+      required: [code, state]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 200
+          pattern: "^[A-Za-z0-9_-]+$"
+          description: >-
+            From the address to which GitHub sent the browser. With it, anybody
+            can get the private key.
+        state:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: From the same address. It names the registration.
+    GithubAppResult:
+      type: object
+      required: [connection, reason, status]
+      properties:
+        connection:
+          description: >-
+            The new connection. `null` when there is a reason, also when an
+            earlier App stays connected.
+          oneOf:
+            - $ref: "#/components/schemas/GithubConnection"
+            - type: "null"
+        reason:
+          description: >-
+            Why Fixes did not connect the App. `null` is a pass. After
+            `answer_not_readable`, `permissions_missing` and `not_saved`, GitHub
+            already made the App. No text of GitHub is in the answer.
+          type: [string, "null"]
+          enum:
+            - no_answer_in_time
+            - certificate_or_tls
+            - no_connection
+            - redirect
+            - key_refused
+            - not_found
+            - too_many_requests
+            - request_refused
+            - github_failed
+            - answer_not_readable
+            - permissions_missing
+            - not_saved
+            - null
+        status:
+          description: >-
+            The HTTP status of GitHub. `null` for a pass, and when there was no
+            complete answer.
+          type: [integer, "null"]
+    GithubTest:
+      type: object
+      required:
+        - reason
+        - status
+        - repositories
+        - repository_count
+        - suspended_accounts
+      properties:
+        reason:
+          description: >-
+            Why the test failed. `null` is a pass. No text of GitHub is in the
+            answer.
+          type: [string, "null"]
+          enum:
+            - no_answer_in_time
+            - certificate_or_tls
+            - no_connection
+            - redirect
+            - key_refused
+            - not_found
+            - too_many_requests
+            - request_refused
+            - github_failed
+            - answer_not_readable
+            - permissions_missing
+            - token_too_wide
+            - null
+        status:
+          description: >-
+            The HTTP status of GitHub. `null` for a pass, and when there was no
+            complete answer.
+          type: [integer, "null"]
+        repositories:
+          type: array
+          maxItems: 1000
+          description: >-
+            The full name of each repository that the App can reach, for example
+            `acme/billing`. Empty when the test failed.
+          items:
+            type: string
+        repository_count:
+          type: integer
+          description: >-
+            How many repositories the App can reach, also the ones that are not
+            in the list.
+        suspended_accounts:
+          type: array
+          description: The accounts for which GitHub suspended the App.
+          items:
+            type: string
     Error:
       type: object
       required: [error]

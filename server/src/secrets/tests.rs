@@ -39,21 +39,20 @@ fn a_value_opens_only_with_its_key_and_its_address() {
     }
 }
 
-/// This story has one credential, so the test plants a value with the bytes of another name.
+/// So nobody can move a value in the database to the place of another credential.
 #[test]
 fn a_value_of_another_credential_does_not_open() {
-    use aws_lc_rs::aead::{AES_256_GCM, Aad, RandomizedNonceKey};
+    use Credential::{GithubPrivateKey, GithubWebhookSecret, ModelKey};
 
-    let planted = |name: &str| {
-        let key = RandomizedNonceKey::new(&AES_256_GCM, &[1; 32]).unwrap();
-        let place = Aad::from(format!("{name}\n{ADDRESS}").into_bytes());
-        let mut value = VALUE.as_bytes().to_vec();
-        let nonce = key.seal_in_place_append_tag(place, &mut value).unwrap();
-        [nonce.as_ref().as_slice(), &value].concat()
-    };
-    let of_the_model = open(&key(1), ADDRESS, &planted("model_key"));
-    assert_eq!(of_the_model.as_deref(), Some(VALUE));
-    assert_eq!(open(&key(1), ADDRESS, &planted("github_key")), None);
+    let all = [ModelKey, GithubPrivateKey, GithubWebhookSecret];
+    for sealed_as in all {
+        let sealed = key(1).seal(sealed_as, ADDRESS, VALUE).unwrap();
+        for opened_as in all {
+            let is_open = key(1).open(opened_as, ADDRESS, &sealed).is_some();
+            let is_same = sealed_as.name() == opened_as.name();
+            assert_eq!(is_open, is_same, "{sealed_as:?} as {opened_as:?}");
+        }
+    }
 }
 
 #[test]

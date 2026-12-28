@@ -8,7 +8,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::github::GitHub;
-use super::{ORGANISATION, REGISTRATION_ROWS, REGISTRATIONS};
+use super::{ORGANISATION, REGISTRATION_ROWS, REGISTRATIONS, RETURN_PATH};
 use super::{end, form_address, read_form, start, started};
 use crate::people_access::{GRACE, refusal, set_admin, signed_in};
 use crate::running_fixes::Answer;
@@ -60,7 +60,7 @@ async fn container_the_form_gives_github_the_filled_in_app() -> TestResult {
         "name": format!("Fixes {ORGANISATION}"),
         "url": own,
         "hook_attributes": {"url": format!("{own}/webhooks/github")},
-        "redirect_url": format!("{own}/settings/github/registered"),
+        "redirect_url": format!("{own}{RETURN_PATH}"),
         "setup_url": format!("{own}/settings/github"),
         "public": false,
         "default_permissions": {

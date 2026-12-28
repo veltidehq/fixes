@@ -45,17 +45,18 @@ test('a change of a field while the test runs ends the band, and the late result
 	await modelName(page).fill('team-model-low');
 	await expect(news(page, RUNNING)).toHaveCount(0);
 	await expect(testButton(page)).toHaveText('Test');
-
-	// The new values have a test of their own, and the answer to the earlier one says nothing about them.
-	server.model.testAnswer = undefined;
-	await testButton(page).click();
-	await expectSeen(news(page, PASSED));
 	const answered = page.waitForResponse('**/api/v1/model-tests');
 	old.release();
 	await (await answered).finished();
 	await oneTurn(page);
+	// The answer is about the earlier values, also when nobody starts a new test.
 	await expect(alert(page)).toHaveCount(0);
+	await expect(news(page, PASSED)).toHaveCount(0);
+
+	server.model.testAnswer = undefined;
+	await testButton(page).click();
 	await expectSeen(news(page, PASSED));
+	await expect(alert(page)).toHaveCount(0);
 	const second = testOf({ ...values, model: 'team-model-low' });
 	expect(server.model.asked).toEqual([read, testOf(values), second]);
 });
@@ -81,6 +82,35 @@ test('a save while the test runs keeps the band, and each of the two has its res
 	await expect(alert(page)).toContainText('HTTP status 404.');
 	await expectSeen(news(page, SAVED));
 	await expect(news(page, RUNNING)).toHaveCount(0);
+});
+
+test('a save takes the result of an earlier test away', async ({ page }) => {
+	await openPanel(page);
+	await fill(page, values);
+	await testButton(page).click();
+	await expectSeen(news(page, PASSED));
+	await save(page).click();
+	await expectSeen(news(page, SAVED));
+	await expect(news(page, PASSED)).toHaveCount(0);
+});
+
+test('a save that ends after a test failed keeps the alert of the test', async ({
+	page,
+	server
+}) => {
+	const saved = held((route) => server.model.sendSettings(route));
+	server.model.saveAnswer = saved.answer;
+	server.model.testResult = { reason: 'not_found', status: 404 };
+	await openPanel(page);
+	await fill(page, values);
+	await save(page).click();
+	await expect.poll(() => server.model.asked).toHaveLength(2);
+	await testButton(page).click();
+	await expect(alert(page)).toContainText('HTTP status 404.');
+	server.model.connection = savedByMarta;
+	saved.release();
+	await expectSeen(news(page, SAVED));
+	await expect(alert(page)).toContainText('HTTP status 404.');
 });
 
 test('a test that passes does not hide that the save failed', async ({ page, server }) => {
@@ -152,6 +182,24 @@ test('a field that changes while the save is on its way keeps its new value', as
 	// The sentence is about the values of that save.
 	await modelName(page).fill('team-model-low');
 	await expect(news(page, SAVED)).toHaveCount(0);
+});
+
+test('an address that changes while the save is on its way keeps its new value', async ({
+	page,
+	server
+}) => {
+	const answer = held((route) => server.model.sendSettings(route));
+	server.model.saveAnswer = answer.answer;
+	await openPanel(page);
+	await fill(page, values);
+	await save(page).click();
+	await expect.poll(() => server.model.asked).toHaveLength(2);
+	await address(page).fill('https://models.example/v2');
+	server.model.connection = savedByMarta;
+	answer.release();
+	await expectSeen(news(page, SAVED));
+	await expect(address(page)).toHaveValue('https://models.example/v2');
+	await expect(modelName(page)).toHaveValue(MODEL);
 });
 
 test('without an address or a model name, the browser asks for it and the page sends nothing', async ({

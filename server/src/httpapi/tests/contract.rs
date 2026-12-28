@@ -2,16 +2,27 @@
 
 use super::super::roles::{LowestRole, RULES};
 use super::*;
+// NOTE: by its name, because a module of these tests has the same one.
+use crate::github;
 
 #[path = "../../../tests/contract/mod.rs"]
 pub mod openapi;
 
 pub const PERSON: &str = "019b4f2a-7c1e-7d3a-9a55-0d1c6f3b8e21";
+const REGISTRATION: &str = "019b6000-0000-7000-8000-000000000099";
 const COOKIE: Option<&str> = Some("__Host-fixes-session=a-secret");
 const ADMIN_ONLY: Option<(u16, &str)> = Some((403, "forbidden"));
 
 pub fn operations() -> Vec<openapi::Operation> {
     openapi::read(openapi::FILE).unwrap()
+}
+
+/// The address of an operation with a value for each name in it.
+pub fn path_of(template: &str) -> String {
+    let path = template.replace("{person_id}", PERSON);
+    let path = path.replace("{registration_id}", REGISTRATION);
+    assert!(!path.contains('{'), "the tests have no value for {path}");
+    path
 }
 
 /// A contract with one operation, whose `x-access` is the text of `access`.
@@ -40,6 +51,15 @@ fn each_operation_declares_its_role_and_scope() {
         ("GET", "/api/v1/model-settings", ADMIN_ONLY),
         ("PUT", "/api/v1/model-settings", ADMIN_ONLY),
         ("POST", "/api/v1/model-tests", ADMIN_ONLY),
+        ("GET", "/api/v1/github-settings", ADMIN_ONLY),
+        ("POST", "/api/v1/github-registrations", ADMIN_ONLY),
+        (
+            "GET",
+            "/api/v1/github-registrations/{registration_id}/form",
+            ADMIN_ONLY,
+        ),
+        ("POST", "/api/v1/github-apps", ADMIN_ONLY),
+        ("POST", "/api/v1/github-tests", ADMIN_ONLY),
     ] {
         assert!(declared.contains(&expected), "{expected:?} in {declared:?}");
     }
@@ -262,8 +282,7 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
 async fn each_operation_of_the_contract_is_closed_as_the_contract_says() {
     let operations = operations();
     for operation in &operations {
-        let path = operation.path.replace("{person_id}", PERSON);
-        assert!(!path.contains('{'), "this test has no value for {path}");
+        let path = path_of(&operation.path);
         let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
         for (is_set_up, cookie, expected) in [
             (false, COOKIE, (503, "sign_in_not_set_up")),
@@ -328,6 +347,27 @@ async fn the_contract_names_each_refusal_after_the_role_check() {
             let (status, code) = refusal(error.into_response()).await;
             assert!(named(operation, status, &code), "{operation:?}: {code}");
         }
+    }
+    let start = ("POST", "/api/v1/github-registrations");
+    let form = ("GET", "/api/v1/github-registrations/{registration_id}/form");
+    let connect = ("POST", "/api/v1/github-apps");
+    let test_github = ("POST", "/api/v1/github-tests");
+    for (operation, error) in [
+        (start, github::Error::InvalidRequest),
+        (start, github::Error::AddressNotPermitted),
+        (start, github::Error::Random),
+        (form, github::Error::NotFound),
+        (connect, github::Error::InvalidRequest),
+        (connect, github::Error::RegistrationUnknown),
+        (connect, github::Error::Forbidden),
+        (connect, github::Error::Client),
+        (connect, github::Error::Task),
+        (test_github, github::Error::NotConnected),
+        (test_github, github::Error::Encryption),
+        (test_github, github::Error::Database("a cause".to_owned())),
+    ] {
+        let (status, code) = refusal(error.into_response()).await;
+        assert!(named(operation, status, &code), "{operation:?}: {code}");
     }
     for (operation, error, expected) in [
         (

@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::http::header::CONTENT_TYPE;
 use hyper::body::Frame;
 
-use super::contract::{PERSON, openapi, operations};
+use super::contract::{openapi, operations, path_of};
 use super::role_check::{as_admin, call, json_request};
 use super::*;
 use crate::access::{Log, log_everything};
@@ -18,12 +18,18 @@ pub const KEY: &str = "do-not-show-this-model-key";
 pub const SETTINGS: &str = "/api/v1/model-settings";
 pub const TESTS: &str = "/api/v1/model-tests";
 
+/// The code of GitHub in `GITHUB_RETURN`, which no log line may have.
+pub const CODE: &str = "do-not-show-this-code-of-github";
+const GITHUB_RETURN: &str = r#"{"code": "do-not-show-this-code-of-github", "state": "a-state"}"#;
+
 /// The body of a change that Fixes can read. Nothing listens at the address, so a test of it ends at once.
 pub fn good_body(path: &str) -> &'static str {
     match path {
         SETTINGS | TESTS => {
             r#"{"address": "http://127.0.0.1:1/v1", "model": "m", "key": "do-not-show-this-model-key"}"#
         }
+        "/api/v1/github-registrations" => r#"{"address": "http://127.0.0.1:1"}"#,
+        "/api/v1/github-apps" => GITHUB_RETURN,
         _ => r#"{"is_admin": true}"#,
     }
 }
@@ -169,7 +175,7 @@ impl hyper::body::Body for Endless {
 #[tokio::test(start_paused = true)]
 async fn a_body_that_does_not_end_is_refused_in_time() {
     for operation in operations() {
-        let path = &operation.path.replace("{person_id}", PERSON);
+        let path = &path_of(&operation.path);
         let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
         let body = Body::new(Endless(Some(&good_body(path)[..10])));
         let request = json_request(method, path, Some("application/json"), body);

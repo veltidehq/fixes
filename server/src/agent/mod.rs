@@ -20,6 +20,7 @@ use serde_json::json;
 use sqlx::PgPool;
 
 use crate::access::audit::Actor;
+use crate::access::audit::limits::Failure;
 use crate::secrets::{self, Secrets};
 use change::{Fields, ModelChange};
 use connection_test::ModelTest;
@@ -57,15 +58,15 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl From<Failure> for Error {
+    fn from(failure: Failure) -> Self {
+        Self::Database(failure.0)
+    }
+}
+
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        Self::Database(match error {
-            sqlx::Error::Database(error) => {
-                format!("SQLSTATE {}", error.code().unwrap_or_default())
-            }
-            sqlx::Error::RowNotFound => "a row that must exist is missing".to_owned(),
-            _ => "the connection failed".to_owned(),
-        })
+        Failure::from(error).into()
     }
 }
 

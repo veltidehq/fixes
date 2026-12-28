@@ -4,6 +4,7 @@ mod access;
 mod agent;
 #[path = "main/database.rs"]
 mod database;
+mod github;
 mod httpapi;
 #[path = "main/ports.rs"]
 mod ports;
@@ -31,7 +32,7 @@ use httpapi::metrics::Counts;
 
 // The other crates of the stack: later stories call them, and Cargo warns about an unused dependency.
 use {
-    bollard as _, k8s_openapi as _, kube as _, oci_client as _, octocrab as _, oi_kit_agent as _,
+    bollard as _, k8s_openapi as _, kube as _, oci_client as _, oi_kit_agent as _,
     oi_kit_providers as _, riverqueue as _, wasmtime as _, wasmtime_wasi as _, wit_bindgen as _,
 };
 
@@ -124,13 +125,21 @@ async fn run(counts: Counts) -> Result<()> {
     };
 
     let access = access::Access::new(pool.clone(), config.access)?;
+    let github = github::Github::new(pool.clone(), config.secrets.clone(), access.origin());
     let agent = agent::Agent::new(pool.clone(), config.secrets);
     let listener = TcpListener::bind(config.listen)
         .await
         .with_context(|| format!("cannot listen on {}", config.listen))?;
     tracing::info!(address = %listener.local_addr()?, "Fixes listens");
     let (begin_stop, stop_begins) = oneshot::channel::<()>();
-    let router = httpapi::router(pool.clone(), access, agent, &config.web, counts.clone());
+    let operations = httpapi::operations(agent, github.clone());
+    let router = httpapi::router(
+        pool.clone(),
+        access,
+        operations,
+        &config.web,
+        counts.clone(),
+    );
     let stop = async { stop_begins.await.unwrap_or_default() };
     let mut server = pin!(ports::serve(listener, router, stop));
     let metrics = async {
@@ -148,6 +157,8 @@ async fn run(counts: Counts) -> Result<()> {
     drop(begin_stop);
     let finish = async {
         server.await;
+        // ponytail: `STOP_LIMIT` also ends this wait, and GitHub may take 10 s. A longer limit needs more time from the engine.
+        github.finish_returns().await;
         pool.close().await;
     };
     if timeout(STOP_LIMIT, finish).await.is_err() {

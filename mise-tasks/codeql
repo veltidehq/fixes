@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#MISE description="The analysis of the CI job codeql, before a push. It needs about 4 GB of memory and some minutes"
+# NOTE: keep the languages and the ignored paths equal to those of the job in .github/workflows/ci.yml.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+version=2.27.4
+languages=(rust javascript-typescript actions)
+# On the disk, because a RAM disk for temporary files has no space for this.
+work="${XDG_CACHE_HOME:-$HOME/.cache}/fixes-codeql"
+rm -rf "$work"
+mkdir -p "$work/source" "$work/results"
+
+# Only the files of the repository, as CI has them: no build output and no private plans.
+jj file list | tar -cf - -T - | tar -xf - -C "$work/source"
+printf 'paths-ignore: [_bmad, .agents, .pi]\n' >"$work/config.yml"
+codeql() { mise x "codeql@$version" -- codeql "$@"; }
+
+# The analysis of Rust runs Cargo in the copy, which needs the pinned toolchain.
+mise trust --quiet "$work/source/mise.toml"
+codeql database create "$work/databases" --db-cluster --build-mode=none --source-root="$work/source" \
+	--codescanning-config="$work/config.yml" --threads=0 "${languages[@]/#/--language=}"
+shopt -s failglob
+for marker in "$work"/databases/*/codeql-database.yml; do
+	database=$(dirname "$marker")
+	codeql database analyze "$database" --format=sarif-latest --threads=0 \
+		--output="$work/results/$(basename "$database").sarif"
+done
+
+results=("$work"/results/*.sarif)
+jq --raw-output '.runs[].results[] | "\(.ruleId) \(.locations[0].physicalLocation | "\(.artifactLocation.uri):\(.region.startLine)"): \(.message.text)"' "${results[@]}"
+if ! jq --slurp --exit-status 'length >= 3 and all(.[].runs[]; .results == [])' "${results[@]}" >/dev/null; then
+	echo "codeql: repair each result above; the job of CI fails on it too" >&2
+	exit 1
+fi
+echo "codeql: no result"
+rm -rf "$work"

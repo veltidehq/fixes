@@ -110,6 +110,19 @@ test('a registration that Fixes does not know leads to the App, when Fixes has o
 	await expect.poll(() => sent(server)).toEqual([returned, tested]);
 });
 
+test('a registration that Fixes does not know shows its alert, when the key of the App does not open', async ({
+	page,
+	server
+}) => {
+	// Only an older App can have such a key, so the new one is not connected.
+	server.github.connection = { ...connectedByMarta, is_key_usable: false };
+	await page.goto(returnPath());
+	await expect(alert(page)).toHaveText(REGISTRATION_UNKNOWN);
+	await expect(startAgain(page)).toBeVisible();
+	await expectNoCode(page);
+	expect(sent(server)).toEqual([returned]);
+});
+
 for (const { name, code, words } of [
 	{ name: 'a registration that Fixes does not know', code: CODE, words: REGISTRATION_UNKNOWN },
 	{ name: 'a code with another sign', code: 'a.code/of..GitHub', words: RETURN_NOT_READABLE }

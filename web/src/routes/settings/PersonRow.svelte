@@ -83,8 +83,7 @@
 			return;
 		}
 		const refusal = answer?.refusal;
-		// The role or the session is gone: the answer closes this panel.
-		if (refusal === 'forbidden' || refusal === 'signed_out') await session.ask();
+		await session.heed(refusal);
 		isSending = false;
 		failure = refusal === 'last_admin' ? words.lastAdmin : words.failed;
 		failures += 1;

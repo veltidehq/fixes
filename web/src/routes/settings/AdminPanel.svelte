@@ -7,7 +7,7 @@
 	import SettingsColumns from './SettingsColumns.svelte';
 
 	interface Props {
-		panel: 'model' | 'access' | 'auditRecord';
+		panel: 'github' | 'model' | 'access' | 'auditRecord';
 		/** Only an Admin gets it. For everybody else, the address does not exist. */
 		children: Snippet;
 	}

@@ -7,8 +7,9 @@ use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Error;
+use super::audit::limits::{begin, in_time};
 use super::audit::{self, Action};
-use super::people::{Person, begin, in_time, lock_people};
+use super::people::{Person, lock_people};
 
 const PAGE_SIZE: usize = 25;
 
@@ -66,7 +67,7 @@ pub async fn list(pool: &PgPool, after: Option<Cursor>) -> Result<PeoplePage, Er
     .bind(after.map(|cursor| cursor.id))
     .bind(limit)
     .fetch_all(pool);
-    let mut people: Vec<Person> = in_time(people).await?;
+    let mut people: Vec<Person> = in_time(people).await??;
     let has_next = people.len() > PAGE_SIZE;
     people.truncate(PAGE_SIZE);
     let last = people.last().filter(|_| has_next);
@@ -90,13 +91,11 @@ pub struct Change<'a> {
 /// Gives or takes the role Admin. Gives the person after the change.
 pub async fn change(pool: &PgPool, change: Change<'_>) -> Result<Person, Error> {
     let in_transaction = async {
-        let mut transaction = begin(pool).await?;
-        let outcome = change_in(&mut transaction, change).await?;
+        let mut transaction = begin(pool, "BEGIN").await?;
         // A refusal wrote nothing, so the end of `transaction` only gives the lock back.
-        if outcome.is_ok() {
-            transaction.commit().await?;
-        }
-        Ok(outcome)
+        let changed = change_in(&mut transaction, change).await?;
+        transaction.commit().await?;
+        Ok(changed)
     };
     in_time(in_transaction).await?
 }
@@ -104,12 +103,12 @@ pub async fn change(pool: &PgPool, change: Change<'_>) -> Result<Person, Error> 
 async fn change_in(
     transaction: &mut Transaction<'_, Postgres>,
     change: Change<'_>,
-) -> Result<Result<Person, Error>, sqlx::Error> {
+) -> Result<Person, Error> {
     // The lock of the sign-in: two changes at the same time must not both see the other Admin.
     lock_people(transaction).await?;
     // This request perhaps waited for the lock while another one took the role.
     if !audit::is_still_admin(transaction, change.by).await? {
-        return Ok(Err(Error::Forbidden));
+        return Err(Error::Forbidden);
     }
     let person: Option<Person> =
         sqlx::query_as("SELECT id, name, email, is_admin FROM access.people WHERE id = $1")
@@ -117,10 +116,10 @@ async fn change_in(
             .fetch_optional(&mut **transaction)
             .await?;
     let Some(person) = person else {
-        return Ok(Err(Error::NotFound));
+        return Err(Error::NotFound);
     };
     if person.is_admin == change.is_admin {
-        return Ok(Ok(person));
+        return Ok(person);
     }
     if !change.is_admin {
         let has_another: bool = sqlx::query_scalar(
@@ -131,7 +130,7 @@ async fn change_in(
         .fetch_one(&mut **transaction)
         .await?;
         if !has_another {
-            return Ok(Err(Error::LastAdmin));
+            return Err(Error::LastAdmin);
         }
     }
     let changed = sqlx::query_as(
@@ -147,7 +146,7 @@ async fn change_in(
         Action::RoleTaken
     };
     audit::record(transaction, action, change.by, Some(person.id)).await?;
-    Ok(Ok(changed))
+    Ok(changed)
 }
 
 #[cfg(test)]

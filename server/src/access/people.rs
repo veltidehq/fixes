@@ -1,24 +1,16 @@
 //! People and their sessions in PostgreSQL.
 
-use std::time::Duration;
-
 use aws_lc_rs::{digest, rand};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Serialize;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
-use tokio::time::timeout;
 use uuid::Uuid;
 
 use super::Error;
+use super::audit::limits::{begin, in_time};
 use super::audit::{self, Action, Actor};
 use super::provider::Identity;
-
-// The web interface waits 5 s for an answer, and a request asks two times: for the session, then for its own data.
-pub const ANSWER_LIMIT: Duration = Duration::from_secs(2);
-// NOTE: PostgreSQL waits on for a lock after Fixes gave up, and that keeps a connection. So this limit ends first.
-pub const LOCK_LIMIT: Duration = Duration::from_millis(1500);
-const _: () = assert!(LOCK_LIMIT.as_millis() < ANSWER_LIMIT.as_millis());
 
 /// A person as the API shows it.
 #[derive(Clone, Debug, FromRow, Serialize)]
@@ -81,7 +73,7 @@ pub async fn sign_in(
     rand::fill(&mut secret).map_err(|_| Error::Random)?;
     let secret = URL_SAFE_NO_PAD.encode(secret);
     let is_named = is_first_admin(identity, first_admin);
-    in_time(save(pool, identity, is_named, hash(&secret))).await?;
+    in_time(save(pool, identity, is_named, hash(&secret))).await??;
     Ok(secret)
 }
 
@@ -106,7 +98,8 @@ async fn save(
     is_named: bool,
     token_hash: Vec<u8>,
 ) -> Result<(), sqlx::Error> {
-    let mut transaction = begin(pool).await?;
+    // Each sign-in needs the limit of a lock, because a new row waits for `lock_people` too.
+    let mut transaction = begin(pool, "BEGIN").await?;
     if is_named {
         // Two people who match at the same time must not both become Admin.
         // ponytail: this locks the whole table also when an Admin exists. Ask for one first if sign-ins wait.
@@ -158,17 +151,6 @@ async fn save(
     transaction.commit().await
 }
 
-/// Starts a transaction that writes people. Each sign-in needs its limit, because a new row waits for `lock_people` too.
-pub async fn begin(pool: &PgPool) -> Result<Transaction<'static, Postgres>, sqlx::Error> {
-    let mut transaction = pool.begin().await?;
-    // As SET LOCAL, which takes no parameter.
-    sqlx::query("SELECT set_config('lock_timeout', $1, true)")
-        .bind(format!("{}ms", LOCK_LIMIT.as_millis()))
-        .execute(&mut *transaction)
-        .await?;
-    Ok(transaction)
-}
-
 /// Until the end of the transaction, no other one that needs this lock goes on.
 pub async fn lock_people(transaction: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     sqlx::query("LOCK TABLE access.people IN SHARE ROW EXCLUSIVE MODE")
@@ -187,7 +169,7 @@ pub async fn find_session(pool: &PgPool, secret: &str) -> Result<Option<Session>
     )
     .bind(&token_hash)
     .fetch_optional(pool);
-    let person: Option<Person> = in_time(person).await?;
+    let person: Option<Person> = in_time(person).await??;
     Ok(person.map(|person| Session { person, token_hash }))
 }
 
@@ -195,81 +177,14 @@ pub async fn end_session(pool: &PgPool, session: &Session) -> Result<(), Error> 
     let delete = sqlx::query("DELETE FROM access.sessions WHERE token_hash = $1")
         .bind(&session.token_hash)
         .execute(pool);
-    in_time(delete).await?;
+    in_time(delete).await??;
     Ok(())
-}
-
-pub async fn in_time<T>(answer: impl Future<Output = Result<T, sqlx::Error>>) -> Result<T, Error> {
-    within(ANSWER_LIMIT, answer).await
-}
-
-/// Keeps the SQLSTATE and not the text of an error, because that text can have data of a person.
-pub async fn within<T>(
-    limit: Duration,
-    answer: impl Future<Output = Result<T, sqlx::Error>>,
-) -> Result<T, Error> {
-    match timeout(limit, answer).await {
-        Ok(Ok(value)) => Ok(value),
-        Ok(Err(sqlx::Error::Database(error))) => {
-            let state = error.code().unwrap_or_default();
-            Err(Error::Database(format!("SQLSTATE {state}")))
-        }
-        Ok(Err(sqlx::Error::RowNotFound)) => Err(Error::Database(
-            "a row that must exist is missing".to_owned(),
-        )),
-        Ok(Err(_)) => Err(Error::Database("the connection failed".to_owned())),
-        Err(_) => Err(Error::Database("no answer in time".to_owned())),
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::borrow::Cow;
-    use std::error::Error as StdError;
-    use std::fmt;
-
-    use sqlx::error::{DatabaseError, ErrorKind};
-
     use super::super::tests::Log;
     use super::*;
-
-    /// What PostgreSQL says when it refuses a statement, with data of a person in the text.
-    #[derive(Debug)]
-    struct Refusal;
-
-    impl fmt::Display for Refusal {
-        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str(self.message())
-        }
-    }
-
-    impl StdError for Refusal {}
-
-    impl DatabaseError for Refusal {
-        fn message(&self) -> &str {
-            "Key (subject)=(subject-of-ada) already exists."
-        }
-
-        fn code(&self) -> Option<Cow<'_, str>> {
-            Some("23505".into())
-        }
-
-        fn as_error(&self) -> &(dyn StdError + Send + Sync + 'static) {
-            self
-        }
-
-        fn as_error_mut(&mut self) -> &mut (dyn StdError + Send + Sync + 'static) {
-            self
-        }
-
-        fn into_error(self: Box<Self>) -> Box<dyn StdError + Send + Sync + 'static> {
-            self
-        }
-
-        fn kind(&self) -> ErrorKind {
-            ErrorKind::UniqueViolation
-        }
-    }
 
     #[test]
     fn the_database_gets_the_sha_256_of_a_session_secret() {
@@ -280,30 +195,6 @@ mod tests {
             0xf2, 0x00, 0x15, 0xad,
         ];
         assert_eq!(hash("abc"), expected);
-    }
-
-    #[tokio::test]
-    async fn a_refusal_of_the_database_keeps_only_its_code() {
-        let refused = async { Err::<(), _>(sqlx::Error::Database(Box::new(Refusal))) };
-        let error = in_time(refused).await.unwrap_err();
-        assert_eq!(error.to_string(), "server: SQLSTATE 23505");
-    }
-
-    #[tokio::test]
-    async fn a_broken_connection_keeps_no_text_of_the_library() {
-        let broken = async { Err::<(), _>(sqlx::Error::Protocol("text of a library".into())) };
-        let error = in_time(broken).await.unwrap_err();
-        assert_eq!(error.to_string(), "server: the connection failed");
-    }
-
-    #[tokio::test]
-    async fn a_missing_row_is_not_a_broken_connection() {
-        let missing = async { Err::<(), _>(sqlx::Error::RowNotFound) };
-        let error = in_time(missing).await.unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "server: a row that must exist is missing"
-        );
     }
 
     #[test]

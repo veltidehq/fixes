@@ -94,3 +94,33 @@ async fn the_secret_of_a_session_stays_out_of_the_log() -> TestResult {
     assert!(!log.contains(SECRET), "{log}");
     Ok(())
 }
+
+/// Anybody can cause the first two at any time, so an operator who watches the warnings must not see them.
+#[tokio::test]
+async fn only_a_failure_that_an_operator_can_repair_is_a_warning() -> TestResult {
+    let peer = Peer::start().await?;
+    let routes = routes(peer.issuer())?;
+    for (error, reason, level) in [
+        (None, "expired", "INFO"),
+        (Some("access_denied"), "cancelled", "INFO"),
+        (Some("server_error"), "provider", "WARN"),
+    ] {
+        let (address, cookie) = begin(&routes).await?;
+        let log = Log::default();
+        let _guard = tracing::subscriber::set_default(log.subscriber());
+        match error {
+            None => open(&routes, "/sign-in/callback?code=x&state=x", "").await?,
+            Some(error) => {
+                let state = state_of(&address)?;
+                let callback = format!("/sign-in/callback?error={error}&state={state}");
+                open(&routes, &callback, &cookie).await?
+            }
+        };
+        let text = log.text();
+        let line = text.lines().find(|line| line.contains("a sign-in failed"));
+        let line = line.ok_or("no line")?;
+        assert!(line.contains(&format!("reason=\"{reason}\"")), "{line}");
+        assert!(line.contains(level), "{level}: {line}");
+    }
+    Ok(())
+}

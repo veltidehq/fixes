@@ -4,8 +4,8 @@ use axum::extract::Extension;
 use axum::http::header::{CONTENT_TYPE, COOKIE as COOKIE_HEADER};
 
 use super::super::roles::{LowestRole, Rule};
-use super::contract::{PERSON, openapi, operations as declared};
-use super::model::{self, KEY, SETTINGS, TESTS, good_body, model_change};
+use super::contract::{PERSON, openapi, operations as declared, path_of};
+use super::model::{self, CODE, KEY, SETTINGS, TESTS, good_body, model_change};
 use super::*;
 use crate::access::{Log, Session, log_everything};
 
@@ -37,7 +37,7 @@ pub fn without_a_role(v1: Router<Access>, _: &Access) -> Router<Access> {
 pub async fn call(sessions: Sessions, port: u16, request: Request) -> Response {
     let url = format!("postgres://fixes@127.0.0.1:{port}/fixes");
     let pool = PgPool::connect_lazy(&url).unwrap();
-    let operations = operations(Agent::of_a_test(pool.clone()));
+    let operations = all_operations(&pool);
     let router = api(operations, access(pool, true), sessions);
     router.oneshot(request).await.unwrap()
 }
@@ -70,7 +70,7 @@ fn good_cursor(path: &str) -> String {
 #[tokio::test(start_paused = true)]
 async fn a_call_below_the_role_gets_the_declared_refusal() {
     for operation in declared() {
-        let path = operation.path.replace("{person_id}", PERSON);
+        let path = path_of(&operation.path);
         let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
         let request = |method: &Method| {
             let body = Body::from(good_body(&path));
@@ -105,7 +105,7 @@ async fn a_call_below_the_role_gets_the_declared_refusal() {
 fn planted(sessions: Sessions) -> Router {
     let pool = PgPool::connect_lazy("postgres://fixes@127.0.0.1:1/fixes").unwrap();
     let access = access(pool.clone(), true);
-    let v1 = operations(Agent::of_a_test(pool.clone()))
+    let v1 = all_operations(&pool)
         .route("/hidden/{id}", get(async || "data"))
         .route("/open", get(async || "data").post(async || "data"));
     let v1 = sessions(check_roles(v1, &PLANTED), &access);
@@ -261,6 +261,11 @@ async fn fixes_reads_each_query_parameter_that_the_contract_declares() {
             let shared = shared.and_then(|address| contract.pointer(address.strip_prefix('#')?));
             let parameter = shared.unwrap_or(declared);
             let name = parameter["name"].as_str().unwrap();
+            // `path_of` has a value for each name in an address.
+            if parameter["in"] == "path" {
+                assert!(path.contains(&format!("{{{name}}}")), "{path} {name}");
+                continue;
+            }
             assert_eq!(parameter["in"], "query", "{path} {name}");
             let schema = &parameter["schema"];
             let value = match (schema["type"].as_str(), schema["format"].as_str()) {
@@ -333,7 +338,7 @@ async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
     let closed: Vec<_> = closed.collect();
     assert!(closed.len() >= 8);
     for operation in closed {
-        let path = operation.path.replace("{person_id}", PERSON);
+        let path = path_of(&operation.path);
         let method = Method::from_bytes(operation.method.as_bytes()).unwrap();
         for sessions in [as_admin as Sessions, without_a_role] {
             let mut request = change(good_body(&path));
@@ -352,6 +357,9 @@ async fn no_operation_writes_a_secret_or_a_person_to_the_log() {
         "the-client-secret",
         COOKIE,
         KEY,
+        CODE,
+        // The encryption key of `Agent::of_a_test`.
+        &"A".repeat(43),
         "Ada Lovelace",
         "ada@example.com",
     ];

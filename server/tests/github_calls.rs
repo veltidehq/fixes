@@ -16,13 +16,14 @@ const ADDRESSES: [&str; 5] = [
     "/app/installations/{}/access_tokens",
     "/installation/repositories",
 ];
-/// Other texts with a `/`: the two forms of the API address and the type of the answer.
-const OTHER_TEXTS: [&str; 5] = [
+/// Other texts with a `/`: the two forms of the API address, and the types of the answer and the body.
+const OTHER_TEXTS: [&str; 6] = [
     "https://api.github.com",
     "https://github.com",
     "/api/v3",
     "{}/api/v3",
     "application/vnd.github+json",
+    "application/json",
 ];
 /// What sends a request, or makes a client that can.
 const SENDS: [&str; 5] = [

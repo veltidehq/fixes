@@ -1,5 +1,8 @@
 // All text of the interface.
 import type { AuditAction, ModelTestReason } from '#lib/api/client.js';
+import type { GithubReason } from '#lib/api/github.js';
+
+const number = new Intl.NumberFormat('en-GB');
 
 /** All text of the interface, in one place for a later translation. */
 export const text = {
@@ -14,7 +17,7 @@ export const text = {
 		summary: 'Nothing is ready to review.',
 		detailTitle: 'Nothing to show yet',
 		detail:
-			'An Admin can connect a model in Settings. This version of Fixes cannot connect to GitHub or a Source yet. So it finds no Problems and opens no Fix PRs.'
+			'An Admin can connect GitHub and a model in Settings. This version of Fixes cannot connect to a Source yet. So it finds no Problems and opens no Fix PRs.'
 	},
 	problems: {
 		title: 'Problems',
@@ -40,8 +43,103 @@ export const text = {
 	settings: {
 		title: 'Settings',
 		summary: 'Your own settings are here.',
-		adminSummary: 'The model, who can use Fixes, who changed what, and your own settings.',
+		adminSummary: 'GitHub, the model, who can use Fixes, who changed what, and your own settings.',
 		personUnknown: 'Fixes does not know yet who you are, so it shows nothing here.'
+	},
+	github: {
+		title: 'GitHub',
+		summary: 'App and repositories',
+		detail:
+			'Fixes works with GitHub as an App of your company. You choose at GitHub which repositories it can reach.',
+		loading: 'Loading',
+		connection: {
+			title: 'Connection',
+			detail: 'One App of one account, for example of your organisation.',
+			failed: 'Fixes did not get the GitHub settings.'
+		},
+		tryAgain: 'Try again',
+		trying: 'Trying…',
+		startAgain: 'Start again',
+		httpStatus: (status: number) => `HTTP status ${status}.`,
+		form: {
+			rightsTitle: 'What the App may do',
+			/** Each right that the server puts into the form, with its reason. */
+			rights: [
+				{ name: 'Metadata: read', reason: 'To see which repositories the App can reach.' },
+				{
+					name: 'Contents: write',
+					reason: 'To read the code, and to push a fix to a branch of its own.'
+				},
+				{ name: 'Issues: write', reason: 'To read issues and to comment on them.' },
+				{ name: 'Pull requests: write', reason: 'To open Fix PRs and to follow them.' }
+			],
+			thisMachine:
+				'Fixes runs at an address of this machine. GitHub must reach the address of Fixes, and can refuse the form without that.',
+			address: 'Address',
+			defaultAddress: 'https://github.com',
+			organisation: 'Organisation',
+			organisationHint: 'Leave it empty for an App of your own GitHub account.',
+			continue: 'Continue',
+			continuing: 'Continuing…',
+			notStarted: 'Fixes did not start the registration. Try again.',
+			refusals: {
+				invalid_request: 'Fixes cannot use these values. Check each field.',
+				address_not_permitted:
+					'Fixes does not permit this address. Use https://github.com or the https address of your GitHub Enterprise Server, without a path.'
+			} as Record<string, string>
+		},
+		app: {
+			address: 'Address',
+			name: 'App',
+			owner: 'Owner',
+			connected: (moment: string, person: string) => `Connected on ${moment} by ${person}`,
+			keyNotUsable:
+				'Fixes cannot open the private key of this App, because its encryption key is another one now. Connect a new App, then delete this one at GitHub.'
+		},
+		test: {
+			title: 'Repositories',
+			again: 'Test again',
+			testing: 'Testing…',
+			running: 'Fixes tests the connection. It can take up to 40 seconds.',
+			passed: 'The connection works.',
+			failed: 'Fixes did not test the connection. Try again.',
+			notConnected: 'Fixes has no App that it can use now. Reload the page.',
+			gone: 'If somebody deleted the App or its private key at GitHub, connect a new App here. Then delete the old one at GitHub, if it is still there.',
+			noRepository: 'The App can reach no repository yet. Install it at GitHub.',
+			install: 'Install the App',
+			reaches: (count: number) =>
+				`The App can reach ${number.format(count)} ${count === 1 ? 'repository' : 'repositories'}.`,
+			listEnds: (count: number) => `The list has only the first ${number.format(count)}.`,
+			showMore: (hidden: number) => `Show ${number.format(hidden)} more`,
+			suspended: (account: string) => `GitHub suspended the App for ${account}.`
+		},
+		return: {
+			running: 'Fixes gets the App from GitHub. It can take up to 20 seconds.',
+			notConfirmed: 'Fixes did not confirm the connection. Try again.',
+			deleteApp: 'Delete the new App at GitHub, then start again.',
+			refusals: {
+				registration_unknown:
+					'Fixes does not know this registration. It is older than one hour, used already, or of another person.',
+				invalid_request: 'Fixes cannot read the code in this address.'
+			} as Record<string, string>
+		},
+		reasons: {
+			no_answer_in_time: 'GitHub did not answer in time.',
+			certificate_or_tls:
+				'Fixes could not make a safe connection. Check the certificate of GitHub.',
+			no_connection: 'Fixes could not connect to GitHub.',
+			redirect: 'GitHub sends Fixes to another address. Fixes does not follow it.',
+			key_refused: 'GitHub refused the key of the App.',
+			not_found: 'GitHub does not know this App or its code.',
+			too_many_requests: 'GitHub got too many requests. Try again later.',
+			request_refused: 'GitHub refused the request of Fixes.',
+			github_failed: 'GitHub failed.',
+			answer_not_readable: 'Fixes cannot read the answer of GitHub.',
+			permissions_missing: 'The App does not have each right that Fixes needs.',
+			not_saved: 'Fixes could not save the App.',
+			token_too_wide:
+				'GitHub gave a token with more access than Fixes asked for. Fixes did not use it.'
+		} satisfies Record<GithubReason, string>
 	},
 	model: {
 		title: 'Model',
@@ -67,7 +165,7 @@ export const text = {
 		save: 'Save',
 		saving: 'Saving…',
 		saved: 'Saved.',
-		notSaved: 'Fixes did not save the model settings. Try again.',
+		notSaved: 'Fixes did not confirm this change. Try again.',
 		test: 'Test',
 		testing: 'Testing…',
 		running: 'The test runs. It can take up to 50 seconds.',
@@ -158,7 +256,7 @@ export const text = {
 		title: 'Audit record',
 		summary: 'Who changed what',
 		detail:
-			'Each change of a role or of the model settings, with the person who made it. Nobody can change or delete an entry in Fixes.',
+			'Each change of a role, of the model settings or of the GitHub connection, with the person who made it. Nobody can change or delete an entry in Fixes.',
 		loading: 'Loading',
 		changedBy: 'Changed by',
 		everybody: 'Everybody',
@@ -171,8 +269,12 @@ export const text = {
 			role_given: 'Role Admin given',
 			role_taken: 'Role Admin taken',
 			model_changed: 'Model settings changed',
-			model_key_saved: 'Model key saved'
+			model_key_saved: 'Model key saved',
+			github_app_connected: 'GitHub App connected',
+			github_private_key_saved: 'GitHub private key saved',
+			github_webhook_secret_saved: 'GitHub webhook secret saved'
 		} satisfies Record<AuditAction, string>,
+		unknownAction: 'A change that this page does not know. Reload the page.',
 		from: 'From',
 		to: 'To',
 		show: 'Show',
@@ -253,6 +355,12 @@ export const text = {
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
 const moment = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' });
+
+/** The sentence for a reason of GitHub, with the HTTP status when there is one. */
+export function githubReasonInWords(reason: GithubReason, status: number | null): string {
+	const sentence = text.github.reasons[reason];
+	return status === null ? sentence : `${sentence} ${text.github.httpStatus(status)}`;
+}
 
 /** "24 Dec 2026, 09:12" for a time in RFC 3339, in the time zone of the browser. */
 export function momentInWords(time: string): string {

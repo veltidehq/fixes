@@ -2,8 +2,10 @@
 
 mod answers;
 mod app_key;
+mod pages;
 
 use std::collections::HashMap;
+use std::error::Error;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use aws_lc_rs::rand;
@@ -12,22 +14,23 @@ use serde_json::{Value, json};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
-use crate::TestResult;
 use app_key::AppKey;
 
+type TestResult<T = ()> = Result<T, Box<dyn Error>>;
+
 /// A text that only GitHub has. Fixes must not show or log it, because such a text can repeat a credential.
-pub(crate) const GITHUB_TEXT: &str = "internal-text-of-the-stand-in-github-5e2b";
-pub(crate) const CONVERSION: &str = "POST /app-manifests/{code}/conversions";
-pub(crate) const APP: &str = "GET /app";
-pub(crate) const INSTALLATIONS: &str = "GET /app/installations";
-pub(crate) const TOKEN: &str = "POST /app/installations/{installation_id}/access_tokens";
-pub(crate) const REPOSITORIES: &str = "GET /installation/repositories";
+pub const GITHUB_TEXT: &str = "internal-text-of-the-stand-in-github-5e2b";
+pub const CONVERSION: &str = "POST /app-manifests/{code}/conversions";
+pub const APP: &str = "GET /app";
+pub const INSTALLATIONS: &str = "GET /app/installations";
+pub const TOKEN: &str = "POST /app/installations/{installation_id}/access_tokens";
+pub const REPOSITORIES: &str = "GET /installation/repositories";
 /// Each call that Fixes may do. None of them can merge, approve or write a branch.
-pub(crate) const PERMITTED: [&str; 5] = [CONVERSION, APP, INSTALLATIONS, TOKEN, REPOSITORIES];
+pub const PERMITTED: [&str; 5] = [CONVERSION, APP, INSTALLATIONS, TOKEN, REPOSITORIES];
 
 /// What GitHub does in place of its good answer.
 #[derive(Clone, Debug)]
-pub(crate) enum Planted {
+pub enum Planted {
     /// This status, with a body that repeats the credential of the request.
     Status(u16),
     /// This status with one more header.
@@ -39,11 +42,11 @@ pub(crate) enum Planted {
 }
 
 /// Changes a good answer of GitHub before it goes out.
-pub(crate) type Change = fn(&mut Value);
+pub type Change = fn(&mut Value);
 
 /// A request to the API as GitHub got it.
 #[derive(Clone, Debug)]
-pub(crate) struct Received {
+pub struct Received {
     /// The method and the path with names in place of values, for example `POST /app-manifests/{code}/conversions`.
     pub operation: String,
     /// Without `/api/v3`.
@@ -78,6 +81,8 @@ struct Token {
 
 #[derive(Default)]
 struct State {
+    /// The return address of each manifest that waits for a person in a browser.
+    unconfirmed: Vec<String>,
     /// The manifest and the owner that belong to each code that nobody used.
     codes: HashMap<String, (Value, String)>,
     app: Option<App>,
@@ -105,7 +110,7 @@ impl Shared {
     }
 }
 
-pub(crate) struct GitHub {
+pub struct GitHub {
     shared: Arc<Shared>,
 }
 
@@ -118,7 +123,7 @@ fn random_text(start: &str) -> TestResult<String> {
 }
 
 impl GitHub {
-    pub(crate) async fn start() -> TestResult<Self> {
+    pub async fn start() -> TestResult<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let shared = Arc::new(Shared {
             address: format!("http://{}", listener.local_addr()?),
@@ -134,17 +139,17 @@ impl GitHub {
     }
 
     /// The address that an Admin enters. The API is below `/api/v3` of it.
-    pub(crate) fn address(&self) -> String {
+    pub fn address(&self) -> String {
         self.shared.address.clone()
     }
 
     /// The same GitHub with `https`, which it does not speak.
-    pub(crate) fn address_with_tls(&self) -> String {
+    pub fn address_with_tls(&self) -> String {
         self.shared.address.replace("http://", "https://")
     }
 
     /// The account installs the App for repositories with these full names. Gives the ID of the first one.
-    pub(crate) fn install(&self, account: &str, is_suspended: bool, names: &[String]) -> u64 {
+    pub fn install(&self, account: &str, is_suspended: bool, names: &[String]) -> u64 {
         let mut state = self.shared.state();
         let number = state.installations.len() as u64 + 1;
         let first = number * 10_000;
@@ -157,26 +162,26 @@ impl GitHub {
         first
     }
 
-    pub(crate) fn plant(&self, operation: &'static str, answer: Planted) {
+    pub fn plant(&self, operation: &'static str, answer: Planted) {
         self.shared.state().planted.insert(operation, answer);
     }
 
-    pub(crate) fn remove_planted(&self) {
+    pub fn remove_planted(&self) {
         self.shared.state().planted.clear();
     }
 
     /// Changes each later answer that has the credentials of a new App.
-    pub(crate) fn change_new_app(&self, change: Option<Change>) {
+    pub fn change_new_app(&self, change: Option<Change>) {
         self.shared.state().new_app_change = change;
     }
 
     /// Changes each later token for named repositories.
-    pub(crate) fn change_token(&self, change: Option<Change>) {
+    pub fn change_token(&self, change: Option<Change>) {
         self.shared.state().token_change = change;
     }
 
     /// Changes the App that exists, as somebody does it at GitHub.
-    pub(crate) fn change_app(&self, change: Change) -> TestResult {
+    pub fn change_app(&self, change: Change) -> TestResult {
         let mut state = self.shared.state();
         let app = state.app.as_mut().ok_or("GitHub has no App")?;
         change(&mut app.description);
@@ -184,28 +189,28 @@ impl GitHub {
     }
 
     /// Holds each exchange of a code back until `release`.
-    pub(crate) fn hold(&self) {
+    pub fn hold(&self) {
         self.shared.is_held.send_replace(true);
     }
 
-    pub(crate) fn release(&self) {
+    pub fn release(&self) {
         self.shared.is_held.send_replace(false);
     }
 
     /// Each request to the API since the start, the oldest first.
-    pub(crate) fn received(&self) -> Vec<Received> {
+    pub fn received(&self) -> Vec<Received> {
         self.shared.state().received.clone()
     }
 
     /// The requests with this operation.
-    pub(crate) fn received_for(&self, operation: &str) -> Vec<Received> {
+    pub fn received_for(&self, operation: &str) -> Vec<Received> {
         let mut received = self.received();
         received.retain(|one| one.operation == operation);
         received
     }
 
     /// Each credential that GitHub made or got, and its own text. No answer, row or log line may have one.
-    pub(crate) fn secrets(&self) -> Vec<String> {
+    pub fn secrets(&self) -> Vec<String> {
         self.shared.state().secrets.clone()
     }
 }

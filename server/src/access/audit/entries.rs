@@ -9,8 +9,8 @@ use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::filter::{Cursor, Filter};
+use super::limits::{LOCK_LIMIT, in_time, within};
 use crate::access::Error;
-use crate::access::people::{ANSWER_LIMIT, LOCK_LIMIT, within};
 
 const PAGE_SIZE: usize = 25;
 /// The largest number of entries in one file, which Fixes makes in memory.
@@ -92,9 +92,9 @@ pub async fn list(
         let mut transaction = begin_reading(pool, LOCK_LIMIT).await?;
         // One row more than the page has, which says whether there is a next page.
         let rows = matching(&mut transaction, filter, after, PAGE_SIZE + 1).await?;
-        Ok((rows, people(&mut transaction).await?))
+        Ok::<_, sqlx::Error>((rows, people(&mut transaction).await?))
     };
-    let (mut rows, people) = within(ANSWER_LIMIT, question).await?;
+    let (mut rows, people) = in_time(question).await??;
     let has_next = rows.len() > PAGE_SIZE;
     rows.truncate(PAGE_SIZE);
     let next_cursor = rows.last().filter(|_| has_next).map(|row| {
@@ -114,7 +114,7 @@ pub async fn all(pool: &PgPool, filter: &Filter) -> Result<Vec<AuditEntry>, Erro
         let mut transaction = begin_reading(pool, FILE_QUESTION_LIMIT).await?;
         matching(&mut transaction, filter, None, FILE_SIZE + 1).await
     };
-    let rows = within(FILE_LIMIT, question).await?;
+    let rows = within(FILE_LIMIT, question).await??;
     if rows.len() > FILE_SIZE {
         return Err(Error::TooManyEntries);
     }

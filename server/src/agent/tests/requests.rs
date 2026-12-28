@@ -28,6 +28,9 @@ async fn a_test_is_one_request_with_the_key_the_exact_model_and_one_tool() {
         let same = headers.iter().filter(|header| *header == expected);
         assert_eq!(same.count(), 1, "one header of each kind");
     }
+    // Some endpoints know the word only with this capital letter.
+    let authorization = format!("Bearer {KEY}");
+    assert!(head.lines().any(|line| line.ends_with(&authorization)));
     // The whole body, so that a forced tool, a limit of tokens or data of the install cannot come in.
     let expected = json!({
         "model": MODEL,

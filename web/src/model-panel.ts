@@ -22,7 +22,7 @@ export const savedOn = (moment: string, person: string) => `Saved on ${moment} b
 
 // The spec does not fix these sentences. They are only here, so Build can change one in one place.
 export const NO_SETTINGS = 'Fixes did not get the model settings.';
-export const NOT_SAVED = 'Fixes did not save the model settings. Try again.';
+export const NOT_SAVED = 'Fixes did not confirm this change. Try again.';
 export const NOT_TESTED = 'Fixes did not test the connection. Try again.';
 export const NOT_READABLE = 'Fixes cannot use these values. Check each field.';
 export const NOT_PERMITTED =

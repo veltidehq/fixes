@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::contract::openapi;
 use super::*;
+// NOTE: by its name, because a module of these tests has the same one.
+use crate::github;
 
 const SCHEMAS: &str = "#/components/schemas/";
 
@@ -111,6 +113,7 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
     let contract = contract();
     let mut examples = access::answer_examples();
     examples.extend(agent::answer_examples());
+    examples.extend(github::answer_examples());
     let mut seen = BTreeMap::new();
     for (name, example) in &examples {
         compare(&contract, &schema_of(name), example, name, &mut seen).unwrap();
@@ -120,29 +123,36 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
         let Some((name, field)) = place.split_once('.') else {
             continue;
         };
-        let schema = &contract["components"]["schemas"][name]["properties"][field];
+        let fields = &contract["components"]["schemas"][name]["properties"];
+        let schema = match field.strip_suffix("[]") {
+            Some(list) => &fields[list]["items"],
+            None => &fields[field],
+        };
         assert_eq!(*seen, types(schema), "{place}");
     }
 
     // The page has words for each reason of the contract, and the server gives no other one.
-    let reasons: Vec<_> = examples
-        .iter()
-        .filter(|(name, _)| *name == "ModelTest")
-        .map(|(_, example)| &example["reason"])
-        .collect();
-    let declared = &contract["components"]["schemas"]["ModelTest"]["properties"]["reason"]["enum"];
-    assert_eq!(json!(reasons), *declared);
+    for schema in ["ModelTest", "GithubAppResult", "GithubTest"] {
+        let reasons: Vec<_> = examples
+            .iter()
+            .filter(|(name, _)| *name == schema)
+            .map(|(_, example)| &example["reason"])
+            .collect();
+        let declared = &contract["components"]["schemas"][schema]["properties"]["reason"]["enum"];
+        assert_eq!(json!(reasons), *declared, "{schema}");
+    }
 
     let (mut answers, mut files) = (0, 0);
     for (path, item) in contract["paths"].as_object().unwrap() {
         for (method, operation) in item.as_object().unwrap() {
-            let Some(answer) = operation["responses"].get("200") else {
+            let answers_of = &operation["responses"];
+            let Some(answer) = answers_of.get("200").or(answers_of.get("201")) else {
                 continue;
             };
             let content = answer["content"].as_object().unwrap();
             assert_eq!(content.len(), 1, "{method} {path} has one kind of answer");
-            // A file is one text without fields. The tests of `access::audit::file` have its rows.
-            if let Some(file) = content.get("text/csv") {
+            // A file or a page is one text without fields. `access::audit::file` and `github::form` have their own tests.
+            if let Some(file) = content.get("text/csv").or(content.get("text/html")) {
                 assert_eq!(file["schema"], json!({"type": "string"}), "{path}");
                 files += 1;
                 continue;
@@ -154,7 +164,7 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
             answers += 1;
         }
     }
-    assert_eq!((answers, files), (8, 1));
+    assert_eq!((answers, files), (12, 2));
 }
 
 #[test]
@@ -229,10 +239,21 @@ async fn each_refusal_has_the_fields_of_the_error_schema() {
         agent::Error::Client,
         agent::Error::Database("a cause for the log".to_owned()),
     ];
+    let of_github = [
+        github::Error::InvalidRequest,
+        github::Error::Forbidden,
+        github::Error::AddressNotPermitted,
+        github::Error::NotFound,
+        github::Error::RegistrationUnknown,
+        github::Error::NotConnected,
+        github::Error::Database("a cause for the log".to_owned()),
+    ];
     let of_httpapi = of_httpapi.map(Error::into_response).into_iter();
     let of_access = of_access.map(access::Error::into_response).into_iter();
     let of_agent = of_agent.map(agent::Error::into_response).into_iter();
-    for answer in of_httpapi.chain(of_access).chain(of_agent) {
+    let of_github = of_github.map(github::Error::into_response).into_iter();
+    let answers = of_httpapi.chain(of_access).chain(of_agent).chain(of_github);
+    for answer in answers {
         let (_, body) = read(answer).await;
         let body = serde_json::from_str(&body).unwrap();
         let schema = schema_of("Error");

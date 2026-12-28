@@ -1,43 +1,24 @@
 // Answers of a pretend server for the GitHub connection and its test, for the browser tests.
 import { type Route, expect } from '@playwright/test';
 import type { Question } from './built-model';
+import type {
+	GithubAppResult,
+	GithubConnection,
+	GithubReason,
+	GithubRegistrationStart,
+	GithubReturn,
+	GithubTest
+} from './lib/api/github';
 
 type Answer = (route: Route) => Promise<void>;
 
-// NOTE: local types until the contract has these operations. Build replaces them with the generated ones.
-type Failure =
-	| 'no_answer_in_time'
-	| 'certificate_or_tls'
-	| 'no_connection'
-	| 'redirect'
-	| 'key_refused'
-	| 'not_found'
-	| 'too_many_requests'
-	| 'request_refused'
-	| 'github_failed'
-	| 'answer_not_readable'
-	| 'permissions_missing';
-export type AppReason = Failure | 'not_saved';
-export type TestReason = Failure | 'token_too_wide';
-export type Reason = AppReason | TestReason;
-export type Connection = {
-	address: string;
-	app_name: string;
-	app_url: string;
-	owner: string;
-	connected_at: string;
-	connected_by: string;
-	is_key_usable: boolean;
-};
-export type RegistrationStart = { address: string; organization?: string };
-export type AppReturn = { code: string; state: string };
-export type GithubTest = {
-	reason: TestReason | null;
-	status: number | null;
-	repositories: string[];
-	repository_count: number;
-	suspended_accounts: string[];
-};
+export type Connection = GithubConnection;
+export type RegistrationStart = GithubRegistrationStart;
+export type AppReturn = GithubReturn;
+export type AppReason = NonNullable<GithubAppResult['reason']>;
+export type TestReason = NonNullable<GithubTest['reason']>;
+export type Reason = GithubReason;
+export type { GithubTest };
 /** A test can add a field that the real server never sends. */
 type SentTest = GithubTest & { [other: string]: unknown };
 

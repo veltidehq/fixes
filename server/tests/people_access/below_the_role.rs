@@ -24,6 +24,11 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         ("GET", "/api/v1/model-settings"),
         ("PUT", "/api/v1/model-settings"),
         ("POST", "/api/v1/model-tests"),
+        ("GET", "/api/v1/github-settings"),
+        ("POST", "/api/v1/github-registrations"),
+        ("GET", "/api/v1/github-registrations/{registration_id}/form"),
+        ("POST", "/api/v1/github-apps"),
+        ("POST", "/api/v1/github-tests"),
     ] {
         let is_closed = |(operation, _): &(&contract::Operation, _)| {
             (&*operation.method, &*operation.path) == expected
@@ -48,11 +53,21 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
     let mut calls = Vec::new();
     for (operation, (status, code)) in &with_a_role {
         let method = operation.method.as_str();
+        // Ada has no registration, no App and no code, so the last three operations of GitHub refuse also her.
+        let refused = match (method, &*operation.path) {
+            ("GET", "/api/v1/github-registrations/{registration_id}/form") => {
+                Some((404, "not_found"))
+            }
+            ("POST", "/api/v1/github-apps") => Some((400, "registration_unknown")),
+            ("POST", "/api/v1/github-tests") => Some((400, "not_connected")),
+            _ => None,
+        };
         let path = operation.path.replace("{person_id}", &third);
+        let path = path.replace("{registration_id}", &nobody);
         assert!(!path.contains('{'), "this test has no value for {path}");
         let earlier = calls.len();
         if method == "GET" {
-            calls.push((operation, path.clone(), None, None));
+            calls.push((operation, path.clone(), None, refused));
             let head = grace.send("HEAD", &path, None).await?;
             assert_eq!((head.status, &*head.body), (*status, ""), "HEAD {path}");
         } else {
@@ -60,21 +75,20 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
             let of_nobody = operation.path.replace("{person_id}", &nobody);
             let body = match operation.path.as_str() {
                 SETTINGS | TESTS => model.as_str(),
+                "/api/v1/github-registrations" => r#"{"address": "https://github.com"}"#,
+                "/api/v1/github-apps" => r#"{"code": "a-code", "state": "a-state"}"#,
                 _ => r#"{"is_admin": true}"#,
             };
             let good = Some(("application/json", body));
             if of_nobody != path {
                 calls.push((operation, of_nobody, good, Some((404, "not_found"))));
             }
-            calls.extend([
-                (
-                    operation,
-                    path.clone(),
-                    BROKEN,
-                    Some((400, "invalid_request")),
-                ),
-                (operation, path.clone(), good, None),
-            ]);
+            // The test of GitHub reads no body.
+            if operation.path != "/api/v1/github-tests" {
+                let refused = Some((400, "invalid_request"));
+                calls.push((operation, path.clone(), BROKEN, refused));
+            }
+            calls.push((operation, path.clone(), good, refused));
         }
         for (_, path, content, _) in &calls[earlier..] {
             let answer = grace.send_body(method, path, Some(&own), *content).await?;
@@ -94,7 +108,8 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
             assert_eq!(refusal(&answer), expected, "{method} {path} {content:?}");
             assert!(operation.declares(*status, code), "{method} {path} {code}");
         } else {
-            assert_eq!(answer.status, 200, "{method} {path} {answer:?}");
+            let is_done = [200, 201].contains(&answer.status);
+            assert!(is_done, "{method} {path} {answer:?}");
         }
     }
     end(install, &[&ada, &grace], &[ADA, GRACE]).await

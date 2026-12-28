@@ -1,6 +1,6 @@
 <!-- One page of entries of the audit record. -->
 <script lang="ts">
-	import type { AuditPage, Party } from '#lib/api/client.js';
+	import type { AuditAction, AuditPage, Party } from '#lib/api/client.js';
 	import { momentInWords, text } from '#lib/text.js';
 	import PartLink from './PartLink.svelte';
 
@@ -11,10 +11,14 @@
 		query: string;
 	}
 	let { list, isFirstPage, query }: Props = $props();
-	const { actions, clear, noEmail, person: personInWords } = text.auditRecord;
+	const { actions, unknownAction, clear, noEmail, person: personInWords } = text.auditRecord;
 	const { none, noMatch, by, pages, firstPage, nextPage } = text.auditRecord.entries;
 	const link = { path: 'settings/audit-record', part: 'entries' } as const;
 	const words = ({ name, email }: Party) => personInWords(name, email ?? noEmail);
+
+	/** An old tab can get an action of a newer server. */
+	const actionInWords = (action: string) =>
+		Object.hasOwn(actions, action) ? actions[action as AuditAction] : unknownAction;
 
 	const queryOfPage = (cursor: string) =>
 		`${query && `${query}&`}${new URLSearchParams({ cursor })}`;
@@ -26,7 +30,7 @@
 		{#each list.audit_entries as entry (entry.id)}
 			<li class="border-t border-rule py-row-y">
 				<div class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-					<p class="text-row-title">{actions[entry.action]}</p>
+					<p class="text-row-title">{actionInWords(entry.action)}</p>
 					<time datetime={entry.created_at} class="text-second-line text-text-2">
 						{momentInWords(entry.created_at)}
 					</time>

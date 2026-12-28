@@ -107,7 +107,8 @@ fails when the saved file differs. A planted change in the contract failed the t
 Done: **D1** in Story 1.1. The job `codeql` analyses Rust, TypeScript and Actions without an upload, because
 an upload needs a write permission. Its last step prints and fails on each result. The same analysis on
 this Mac (CodeQL 2.27.4) gave no result, and a planted result failed the step. In CI it ran for the first
-time in run 51474920015, without a result.
+time in run 51474920015, without a result. Since Story 2.1, `mise run codeql` does the same analysis before a push, because
+CI refused test code at three closes. On 2026-12-28 it gave no result, and it failed on a planted `document.write`.
 
 ## Environment and threat model
 

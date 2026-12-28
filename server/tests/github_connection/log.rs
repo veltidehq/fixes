@@ -1,7 +1,9 @@
 //! No log line of any level has the private key, a secret, a code, a token or a text of GitHub.
 
 use super::github::{APP, CONVERSION, GitHub, Planted};
-use super::{APPS, assert_no_secret_of, connect, result, returned, send_return, test, tested};
+use super::{
+    APPS, RETURN_PATH, assert_no_secret_of, connect, result, returned, send_return, test, tested,
+};
 use crate::install_with_sign_in::install_with_log;
 use crate::people_access::{refusal, signed_in};
 use crate::{ADA, TestResult};
@@ -17,6 +19,9 @@ async fn container_no_log_line_of_any_level_has_a_secret_of_github() -> TestResu
     // An exchange that GitHub refuses, one with an App that Fixes cannot use, and a good one.
     let first = returned(&mut ada, &github).await?;
     github.plant(CONVERSION, Planted::Status(500));
+    // The browser first opens the page at the address with the code.
+    let page = format!("{RETURN_PATH}?code={}&state={}", first.code, first.state);
+    assert_eq!(ada.get(&page).await?.status, 200);
     let failed = send_return(&mut ada, &first).await?;
     assert_eq!(result(&failed)?.0.as_deref(), Some("github_failed"));
     github.remove_planted();

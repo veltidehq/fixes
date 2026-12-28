@@ -85,12 +85,13 @@
 		if (query !== queryOf(applied)) await open(query);
 		const answer = await exportAuditEntries(question);
 		const refusal = answer && 'refusal' in answer ? answer.refusal : undefined;
-		// The role or the session is gone: the answer closes this panel.
-		if (refusal === 'forbidden' || refusal === 'signed_out') await session.ask();
+		await session.heed(refusal);
 		if (!isAlive) return;
 		isExporting = false;
+		if (answer && 'data' in answer) save(answer.data);
+		// The page shows another filter now, and the words would be about that one.
+		if (query !== queryOf(applied)) return;
 		if (answer && 'data' in answer) {
-			save(answer.data);
 			news = words.fileReady;
 		} else {
 			failure = failureInWords(refusal);

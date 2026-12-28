@@ -97,7 +97,12 @@ fn safe_return_path(path: String) -> String {
 
 fn failed<const N: usize>(error: &Error, return_to: &str, cookies: [String; N]) -> Response {
     let (reason, cause) = error.sign_in_failure();
-    tracing::warn!(reason, cause, "a sign-in failed");
+    // Anybody can cause these two, so they are no warning that an operator must look at.
+    if matches!(error, Error::Cancelled | Error::Expired(_)) {
+        tracing::info!(reason, cause, "a sign-in failed");
+    } else {
+        tracing::warn!(reason, cause, "a sign-in failed");
+    }
     let query = form_urlencoded::Serializer::new(String::new())
         .append_pair("reason", reason)
         .append_pair("return_to", return_to)

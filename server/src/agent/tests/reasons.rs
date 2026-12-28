@@ -15,6 +15,28 @@ const ENDPOINT_TEXT: &str = "internal-text-of-the-endpoint";
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
 
+impl Log {
+    /// Each level of each library, because a library can log the headers of a request.
+    fn everything(&self) -> tracing::subscriber::DefaultGuard {
+        let writer = self.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_max_level(tracing::Level::TRACE)
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::set_default(subscriber)
+    }
+
+    fn assert_no_secret(&self) {
+        let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
+        // The libraries write lines at this level, so the search below can find something.
+        assert!(text.contains("TRACE"), "{text}");
+        for (position, hidden) in [KEY, ENDPOINT_TEXT].into_iter().enumerate() {
+            assert!(!text.contains(hidden), "the log has text {position}");
+        }
+    }
+}
+
 impl Write for Log {
     fn write(&mut self, text: &[u8]) -> std::io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(text);
@@ -38,14 +60,7 @@ pub fn completion(name: &str, arguments: &Value) -> Value {
 #[tokio::test]
 async fn each_status_of_the_endpoint_has_its_reason_after_one_request() {
     let log = Log::default();
-    let writer = log.clone();
-    // Each level of each library, because a library can log the headers of a request.
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(move || writer.clone())
-        .with_max_level(tracing::Level::TRACE)
-        .with_ansi(false)
-        .finish();
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = log.everything();
     for (status, reason) in [
         (300, Reason::Redirect),
         (304, Reason::Redirect),
@@ -66,18 +81,15 @@ async fn each_status_of_the_endpoint_has_its_reason_after_one_request() {
         assert_eq!(test(&endpoint.address()).await, expected);
         assert_eq!(endpoint.received().len(), 1, "no repeat after {status}");
     }
-    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    // The libraries write lines at this level, so the search below can find something.
-    assert!(text.contains("TRACE"), "{text}");
-    for (position, hidden) in [KEY, ENDPOINT_TEXT].into_iter().enumerate() {
-        assert!(!text.contains(hidden), "the log has text {position}");
-    }
+    log.assert_no_secret();
 }
 
 #[tokio::test]
 async fn an_answer_without_the_tool_call_is_no_pass() {
+    let log = Log::default();
+    let _guard = log.everything();
     let good = completion("report_ready", &json!("{}"));
-    let words = json!({"role": "assistant", "content": "I am ready."});
+    let words = json!({"role": "assistant", "content": format!("I am ready. {ENDPOINT_TEXT}")});
     let with_words = json!({"choices": [{"message": words}]});
     let second_choice = json!({"choices": [{"message": words}, good["choices"][0]]});
     let mut second_call = completion("another_tool", &json!("{}"));
@@ -118,7 +130,7 @@ async fn an_answer_without_the_tool_call_is_no_pass() {
         ("a list", json!([1]), Some(Reason::AnswerNotReadable)),
         (
             "a choice without a message",
-            json!({"choices": [{"text": "x"}]}),
+            json!({"choices": [{"text": ENDPOINT_TEXT}]}),
             Some(Reason::AnswerNotReadable),
         ),
     ] {
@@ -126,6 +138,7 @@ async fn an_answer_without_the_tool_call_is_no_pass() {
         let test = test(&endpoint.address()).await;
         assert_eq!((test.reason, test.status), (expected, Some(200)), "{case}");
     }
+    log.assert_no_secret();
 }
 
 #[tokio::test]

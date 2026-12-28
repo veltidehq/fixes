@@ -185,6 +185,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/github-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The GitHub App that Fixes uses
+         * @description The private key and the webhook secret are in no answer.
+         */
+        get: operations["getGithubSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github-registrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the registration of a GitHub App
+         * @description Saves the address for the return from GitHub. It is good for one hour, one time, and only for this person. Then the browser opens the form of the registration.
+         */
+        post: operations["startGithubRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github-registrations/{registration_id}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The page that sends the filled-in form to GitHub
+         * @description The browser opens it as a page. Only this page may post to GitHub. Its button sends the manifest of the App, and GitHub asks the person to confirm it.
+         */
+        get: operations["openGithubRegistrationForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish the registration of a GitHub App
+         * @description Exchanges the code of GitHub for the App and saves it in place of an earlier one. The answer can take 20 seconds. Fixes goes on when the browser leaves, because GitHub gives the private key only one time. After a 503, the same request again is safe.
+         */
+        post: operations["connectGithubApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/github-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test the connection to GitHub
+         * @description Reads the App and the repositories that it can reach, and asks for a token that can only read the code of the first one. Saves nothing. The answer can take 40 seconds.
+         */
+        post: operations["testGithub"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -215,7 +315,7 @@ export interface components {
             first_admin: string;
         };
         /** @enum {string} */
-        AuditAction: "first_admin_named" | "role_given" | "role_taken" | "model_changed" | "model_key_saved";
+        AuditAction: "first_admin_named" | "role_given" | "role_taken" | "model_changed" | "model_key_saved" | "github_app_connected" | "github_private_key_saved" | "github_webhook_secret_saved";
         /** @description A person as an audit entry keeps it. A later change of the name or the address does not change it. */
         Party: {
             /** Format: uuid */
@@ -278,6 +378,70 @@ export interface components {
             /** @description The HTTP status of the endpoint. `null` when there was no complete answer. */
             status: number | null;
         };
+        GithubConnection: {
+            /** @description The address of the GitHub server. */
+            address: string;
+            app_name: string;
+            /** @description The page of the App. It is always at `address`. */
+            app_url: string;
+            /** @description The account that owns the App. */
+            owner: string;
+            /**
+             * Format: date-time
+             * @description In UTC, with 6 digits after the second.
+             */
+            connected_at: string;
+            /** @description The name of the person at that time. */
+            connected_by: string;
+            /** @description `false` when Fixes cannot open the private key, because its encryption key is another one now. Then it needs a new App. */
+            is_key_usable: boolean;
+        };
+        GithubSettings: {
+            /** @description `null` before the first connection. */
+            connection: components["schemas"]["GithubConnection"] | null;
+        };
+        GithubRegistrationStart: {
+            /** @description `https://github.com`, or the address of a GitHub Enterprise Server. Fixes removes spaces around it and each `/` at its end. */
+            address: string;
+            /** @description The account that will own the App. Without it, the person who confirms the form owns the App. */
+            organization?: string;
+        };
+        GithubRegistration: {
+            /** Format: uuid */
+            id: string;
+        };
+        GithubReturn: {
+            /** @description From the address to which GitHub sent the browser. With it, anybody can get the private key. */
+            code: string;
+            /** @description From the same address. It names the registration. */
+            state: string;
+        };
+        GithubAppResult: {
+            /** @description The new connection. `null` when there is a reason, also when an earlier App stays connected. */
+            connection: components["schemas"]["GithubConnection"] | null;
+            /**
+             * @description Why Fixes did not connect the App. `null` is a pass. After `answer_not_readable`, `permissions_missing` and `not_saved`, GitHub already made the App. No text of GitHub is in the answer.
+             * @enum {string|null}
+             */
+            reason: "no_answer_in_time" | "certificate_or_tls" | "no_connection" | "redirect" | "key_refused" | "not_found" | "too_many_requests" | "request_refused" | "github_failed" | "answer_not_readable" | "permissions_missing" | "not_saved" | null;
+            /** @description The HTTP status of GitHub. `null` for a pass, and when there was no complete answer. */
+            status: number | null;
+        };
+        GithubTest: {
+            /**
+             * @description Why the test failed. `null` is a pass. No text of GitHub is in the answer.
+             * @enum {string|null}
+             */
+            reason: "no_answer_in_time" | "certificate_or_tls" | "no_connection" | "redirect" | "key_refused" | "not_found" | "too_many_requests" | "request_refused" | "github_failed" | "answer_not_readable" | "permissions_missing" | "token_too_wide" | null;
+            /** @description The HTTP status of GitHub. `null` for a pass, and when there was no complete answer. */
+            status: number | null;
+            /** @description The full name of each repository that the App can reach, for example `acme/billing`. Empty when the test failed. */
+            repositories: string[];
+            /** @description How many repositories the App can reach, also the ones that are not in the list. */
+            repository_count: number;
+            /** @description The accounts for which GitHub suspended the App. */
+            suspended_accounts: string[];
+        };
         Error: {
             error: {
                 /** @description Also `not_found` and `method_not_allowed`, for an address or a method that does not exist. */
@@ -337,6 +501,42 @@ export interface components {
         };
         /** @description `invalid_request`: Fixes cannot read the body. `address_not_permitted`: the address is not `https` (`http` only for this machine), or it has a user, a query or a fragment. `key_needed`: the body has no key, and Fixes has none that it can use for this address. */
         ModelRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `invalid_request`: Fixes cannot read the body. `address_not_permitted`: the address is not `https` (`http` only for this machine), it has more than a server name and a port, or it is below `github.com` or `ghe.com`. */
+        GithubAddressRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `invalid_request`: Fixes cannot read the body, or the code has other signs than letters, digits, `-` and `_`. `registration_unknown`: the state is unknown, older than one hour, used already, or of another person. */
+        GithubReturnRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `not_connected`: there is no App, or Fixes cannot open its private key. `invalid_request`: Fixes cannot read the body. */
+        GithubNotConnected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `not_found`: the registration is unknown, older than one hour, used already, or of another person. */
+        NoRegistration: {
             headers: {
                 [name: string]: unknown;
             };
@@ -678,6 +878,142 @@ export interface operations {
                 };
             };
             400: components["responses"]["ModelRefused"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["ForbiddenOrWrongOrigin"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    getGithubSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connected App. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubSettings"];
+                };
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    startGithubRegistration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GithubRegistrationStart"];
+            };
+        };
+        responses: {
+            /** @description The registration waits for GitHub. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubRegistration"];
+                };
+            };
+            400: components["responses"]["GithubAddressRefused"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["ForbiddenOrWrongOrigin"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    openGithubRegistrationForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                registration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page with one form. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    /** @description Permits one style of the page, and a form only to the GitHub server of the registration. */
+                    "Content-Security-Policy"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NoRegistration"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    connectGithubApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GithubReturn"];
+            };
+        };
+        responses: {
+            /** @description The result, also when GitHub gave no App that Fixes can use. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubAppResult"];
+                };
+            };
+            400: components["responses"]["GithubReturnRefused"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["ForbiddenOrWrongOrigin"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    testGithub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The result of the test, also when the test failed. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GithubTest"];
+                };
+            };
+            400: components["responses"]["GithubNotConnected"];
             401: components["responses"]["SignedOut"];
             403: components["responses"]["ForbiddenOrWrongOrigin"];
             503: components["responses"]["Unavailable"];

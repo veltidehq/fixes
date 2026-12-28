@@ -3,6 +3,7 @@
 mod entries;
 mod file;
 mod filter;
+pub mod limits;
 
 use axum::extract::{RawQuery, State};
 use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
@@ -25,15 +26,21 @@ pub enum Action {
     /// The address or the model name.
     ModelChanged,
     ModelKeySaved,
+    GithubAppConnected,
+    GithubPrivateKeySaved,
+    GithubWebhookSecretSaved,
 }
 
 impl Action {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::FirstAdminNamed,
         Self::RoleGiven,
         Self::RoleTaken,
         Self::ModelChanged,
         Self::ModelKeySaved,
+        Self::GithubAppConnected,
+        Self::GithubPrivateKeySaved,
+        Self::GithubWebhookSecretSaved,
     ];
 
     pub fn name(self) -> &'static str {
@@ -43,6 +50,9 @@ impl Action {
             Self::RoleTaken => "role_taken",
             Self::ModelChanged => "model_changed",
             Self::ModelKeySaved => "model_key_saved",
+            Self::GithubAppConnected => "github_app_connected",
+            Self::GithubPrivateKeySaved => "github_private_key_saved",
+            Self::GithubWebhookSecretSaved => "github_webhook_secret_saved",
         }
     }
 }

@@ -31,9 +31,13 @@ test('the built files name no other address', () => {
 		expect(Object.keys(files).some((name) => name.endsWith(type) && files[name])).toBe(true);
 	}
 	// Links in error messages of Svelte, the name of the HTML namespace, and the licence comment of Tailwind.
+	// The default of a field: only a text, because the policy of the page permits no request to it.
+	const defaultAddress = 'https://github.com';
 	const known = /^https?:\/\/(svelte\.dev\/e\/|www\.w3\.org\/1999\/|tailwindcss\.com$)/;
 	const addresses = Object.values(files).flatMap(
 		(text) => text.match(/\b(https?|wss?):\/\/[^\s"'`)]+/g) ?? []
 	);
-	expect(addresses.filter((address) => !known.test(address))).toEqual([]);
+	expect(addresses.filter((address) => address !== defaultAddress && !known.test(address))).toEqual(
+		[]
+	);
 });

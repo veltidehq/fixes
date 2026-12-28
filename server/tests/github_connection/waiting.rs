@@ -1,8 +1,10 @@
 //! What can happen while GitHub makes the App: a second return, a browser that leaves, a role that goes away.
 
 use std::cell::Cell;
+use std::time::Duration;
 
 use serde_json::Value;
+use tokio::time::sleep;
 
 use super::github::{CONVERSION, GitHub};
 use super::{APP_ROWS, CREDENTIAL_ROWS};
@@ -97,6 +99,33 @@ async fn container_the_save_goes_on_when_the_browser_leaves() -> TestResult {
     let expected = (400, "registration_unknown".to_owned());
     assert_eq!(refusal(&again), expected);
     assert_eq!(github.received_for(CONVERSION).len(), 1);
+    end(install, &github, &[&ada], &[ADA]).await
+}
+
+/// Without its browser, no connection makes the stop of the server wait for the save.
+#[tokio::test]
+async fn container_a_stop_waits_for_a_return_without_its_browser() -> TestResult {
+    let mut install = install("github_stop", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let github = GitHub::start().await?;
+    let returned = returned(&mut ada, &github).await?;
+
+    github.hold();
+    tokio::select! {
+        answer = send_return(&mut ada, &returned) => {
+            return Err(format!("GitHub got no code: {answer:?}").into());
+        }
+        arrived = until("the exchange", async || Ok(!github.received().is_empty())) => arrived?,
+    }
+    let answers_late = async {
+        // The server gets its stop signal before this.
+        sleep(Duration::from_secs(1)).await;
+        github.release();
+    };
+    let (stopped, ()) = tokio::join!(install.fixes.start_again_with(&[]), answers_late);
+    stopped?;
+    assert_eq!(install.fixes.number(APP_ROWS).await?, 1);
+    assert_eq!(install.fixes.number(ENTRIES).await?, 3);
     end(install, &github, &[&ada], &[ADA]).await
 }
 

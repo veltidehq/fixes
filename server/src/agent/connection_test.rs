@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::Error;
-use super::client::{client, is_tls};
+use super::client::client;
+use crate::secrets::client::is_tls;
 
 /// The page waits 50 s, and the check of the session and the saved key can need 4 s before this.
 pub const ANSWER_LIMIT: Duration = Duration::from_secs(45);

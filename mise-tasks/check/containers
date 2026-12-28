@@ -4,4 +4,11 @@ set -euo pipefail
 cd "${1:-$(dirname "${BASH_SOURCE[0]}")/../..}"
 [ -f Cargo.toml ] || { echo "containers: NOT RUN, no Cargo.toml yet (Story 1.1 adds it)"; exit 0; }
 docker info --format 'containers: Docker {{.ServerVersion}}'
+# The browser test uses the built interface and the Chromium of Playwright.
+(
+	cd web
+	npm ci --no-audit --no-fund
+	npm run build
+	npx --no -- playwright install --only-shell chromium
+)
 cargo nextest run --workspace --locked --profile containers --no-tests=fail

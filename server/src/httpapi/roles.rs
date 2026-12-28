@@ -38,7 +38,7 @@ const ADMIN: LowestRole = LowestRole::Admin {
 
 /// Each operation of `api/openapi.yaml` with the same role. A test compares the two.
 /// NOTE: an operation without a row here is closed to everybody.
-pub static RULES: [Rule; 10] = [
+pub static RULES: [Rule; 15] = [
     rule(Method::GET, "/api/v1/people", ADMIN),
     rule(Method::PATCH, "/api/v1/people/{person_id}", ADMIN),
     rule(Method::GET, "/api/v1/people/me", LowestRole::None),
@@ -49,6 +49,15 @@ pub static RULES: [Rule; 10] = [
     rule(Method::GET, "/api/v1/model-settings", ADMIN),
     rule(Method::PUT, "/api/v1/model-settings", ADMIN),
     rule(Method::POST, "/api/v1/model-tests", ADMIN),
+    rule(Method::GET, "/api/v1/github-settings", ADMIN),
+    rule(Method::POST, "/api/v1/github-registrations", ADMIN),
+    rule(
+        Method::GET,
+        "/api/v1/github-registrations/{registration_id}/form",
+        ADMIN,
+    ),
+    rule(Method::POST, "/api/v1/github-apps", ADMIN),
+    rule(Method::POST, "/api/v1/github-tests", ADMIN),
 ];
 
 /// Lets a request pass only when `rules` permits it to the person of the session, and adds this person as the `Actor`.
