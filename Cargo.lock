@@ -1604,6 +1604,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
+name = "fixes-plugin"
+version = "0.1.0"
+dependencies = [
+ "wit-bindgen 0.64.1",
+]
+
+[[package]]
 name = "fixes-server"
 version = "0.1.0"
 dependencies = [
@@ -1641,6 +1648,7 @@ dependencies = [
  "uuid",
  "wasmtime",
  "wasmtime-wasi",
+ "wat",
  "wit-bindgen 0.64.1",
 ]
 
@@ -5417,6 +5425,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755"
 dependencies = [
  "winapi-util",
+]
+
+[[package]]
+name = "test-plugin"
+version = "0.1.0"
+dependencies = [
+ "fixes-plugin",
 ]
 
 [[package]]

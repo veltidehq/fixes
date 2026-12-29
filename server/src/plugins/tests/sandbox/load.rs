@@ -1,0 +1,191 @@
+//! What Fixes refuses as a Plugin when it loads a program. Each limit has its largest program that loads.
+
+use super::programs::{Component, binary};
+use super::{MIB, Server};
+use crate::plugins::{Fault, Sandbox};
+
+/// Proves that the component of the other tests has no mistake of its own.
+#[tokio::test]
+async fn a_component_without_the_help_of_rust_is_a_plugin() {
+    let server = Server::with(Component::default().program()).await;
+    assert!(server.call("").await.unwrap().is_empty());
+}
+
+async fn load(program: Vec<u8>) -> Option<Fault> {
+    Sandbox::new().unwrap().load(program).await.err()
+}
+
+/// The program is refused, and the cause has this part.
+async fn assert_no_plugin(program: Vec<u8>, part: &str) {
+    match load(program).await {
+        Some(Fault::NotAPlugin { cause }) => assert!(cause.contains(part), "{part}: {cause}"),
+        other => panic!("{part}: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn bytes_that_are_no_component_are_refused() {
+    let text = Component::default().text().into_bytes();
+    let mut cut = Component::default().program();
+    cut.pop();
+    for (program, part) in [
+        (Vec::new(), "unexpected end"),
+        (b"hello, I am a Plugin".to_vec(), "magic"),
+        (text, "magic"),
+        (cut, "unexpected end"),
+        (binary("(module)"), "component"),
+    ] {
+        assert_no_plugin(program, part).await;
+    }
+}
+
+#[tokio::test]
+async fn a_component_without_the_interface_is_refused() {
+    let part = "fixes:plugin/signals@0.1.0";
+    assert_no_plugin(binary("(component)"), part).await;
+    let text = Component::default().text();
+    let later = text.replace("signals@0.1.0", "signals@0.2.0");
+    assert_no_plugin(binary(&later), part).await;
+}
+
+fn import(name: &str, item: &str) -> Vec<u8> {
+    Component::with_outside(format!(r#"(import "{name}" {item})"#))
+}
+
+#[tokio::test]
+async fn an_import_that_is_not_wasi_0_2_is_refused() {
+    let random = r#"(instance (export "get-random-u64" (func (result u64))))"#;
+    assert_eq!(load(import("wasi:random/random@0.2.0", random)).await, None);
+
+    let http = r#"(instance (export "fields" (type (sub resource))))"#;
+    for (name, item) in [
+        ("wasi:random/random@0.3.0", random),
+        ("wasi:http/types@0.2.0", http),
+        ("fixes:plugin/secrets@0.1.0", random),
+        ("run", "(func)"),
+    ] {
+        assert_no_plugin(import(name, item), name).await;
+    }
+}
+
+#[tokio::test]
+async fn a_memory_that_the_limit_cannot_count_is_refused() {
+    let shared = Component::with_outside("(core module (memory 1 2 shared))");
+    assert_no_plugin(shared, "threads").await;
+    let of_64_bits = Component::with_outside("(core module (memory i64 1))");
+    assert_no_plugin(of_64_bits, "memory64").await;
+
+    assert_no_plugin(Component::with_inside("(memory 1)"), "memories").await;
+    let other_module = "(core module $other (memory 1)) (core instance (instantiate $other))";
+    assert_no_plugin(Component::with_outside(other_module), "memories").await;
+}
+
+#[tokio::test]
+async fn a_memory_or_a_table_that_starts_above_its_limit_is_refused() {
+    // Pages of 64 KiB.
+    assert_eq!(load(Component::with_memory("1024")).await, None);
+    assert_no_plugin(Component::with_memory("1025"), "memory").await;
+
+    let table = |entries: usize| Component::with_inside(format!("(table {entries} funcref)"));
+    assert_eq!(load(table(20_000)).await, None);
+    assert_no_plugin(table(20_001), "table").await;
+}
+
+/// The program with an empty section at its end, so that it has this size.
+fn with_size(size: usize) -> Vec<u8> {
+    let mut program = Component::default().program();
+    let rest = size - program.len() - 6;
+    // The kind of the section, then the length in five parts of seven bits.
+    program.push(0);
+    program.extend((0..5).map(|part| {
+        let bits = (rest >> (7 * part)) & 0x7f;
+        let more = if part < 4 { 0x80 } else { 0 };
+        u8::try_from(bits | more).unwrap()
+    }));
+    program.resize(size, 0);
+    program
+}
+
+#[tokio::test]
+async fn a_program_has_at_most_four_mebibytes() {
+    let limit = 4 * MIB;
+    assert_eq!(load(with_size(limit)).await, None);
+    let size = limit + 1;
+    let expected = Some(Fault::TooLarge { size, limit });
+    assert_eq!(load(with_size(size)).await, expected);
+    // The size comes first: Fixes does not read a program that is too large.
+    let expected = Some(Fault::TooLarge { size, limit });
+    assert_eq!(load(vec![b'a'; size]).await, expected);
+}
+
+/// The component has two functions. The others are in another module, because the limit is for all of them.
+#[tokio::test]
+async fn a_program_has_at_most_20_000_functions() {
+    let functions = |all: usize| {
+        let others = "(func)".repeat(all - 2);
+        Component::with_outside(format!("(core module {others})"))
+    };
+    assert_eq!(load(functions(20_000)).await, None);
+    assert_no_plugin(functions(20_001), "functions").await;
+}
+
+#[tokio::test]
+async fn a_function_has_at_most_128_kibibytes() {
+    // One byte each for the number of variables, each instruction, and the end.
+    let function = |size: usize| {
+        let instructions = "nop ".repeat(size - 2);
+        Component::with_inside(format!("(func {instructions})"))
+    };
+    assert_eq!(load(function(131_072)).await, None);
+    assert_no_plugin(function(131_073), "function").await;
+}
+
+#[tokio::test]
+async fn a_program_has_at_most_8_instances_of_modules() {
+    let instances = |all: usize| {
+        let others = "(core instance (instantiate $empty))".repeat(all - 1);
+        Component::with_outside(format!("(core module $empty) {others}"))
+    };
+    assert_eq!(load(instances(8)).await, None);
+    assert_no_plugin(instances(9), "instances").await;
+}
+
+/// Wasmtime needs 16 bytes for each global, and some more for the instance itself.
+#[tokio::test]
+async fn an_instance_has_at_most_one_mebibyte_of_state() {
+    let globals = |count: usize| Component::with_inside("(global i64 (i64.const 0))".repeat(count));
+    assert_eq!(load(globals(65_000)).await, None);
+    assert_no_plugin(globals(65_536), "instance").await;
+}
+
+/// The component has one instance of a component, for its interface.
+#[tokio::test]
+async fn a_program_has_at_most_100_instances_of_components() {
+    let instances = |all: usize| {
+        let others = "(instance (instantiate $empty))".repeat(all - 1);
+        Component::with_outside(format!("(component $empty) {others}"))
+    };
+    assert_eq!(load(instances(100)).await, None);
+    assert_no_plugin(instances(101), "instances").await;
+}
+
+/// Without this rule, each level multiplies the instances of the next one, and the build needs gigabytes.
+#[tokio::test]
+async fn a_component_in_a_component_has_and_starts_no_other() {
+    let part = "component in";
+    assert_no_plugin(Component::with_outside("(component (component))"), part).await;
+    let starts = "(component $empty)
+        (component (alias outer 1 $empty (component $inner)) (instance (instantiate $inner)))";
+    assert_no_plugin(Component::with_outside(starts), part).await;
+}
+
+/// Such a name comes from the program, and somebody reads the cause. The name has signs of two bytes.
+#[tokio::test]
+async fn a_cause_has_at_most_500_signs() {
+    let name = "é".repeat(2_000);
+    let import = Component::with_inside(format!(r#"(import "{name}" "a" (func))"#));
+    match load(import).await {
+        Some(Fault::NotAPlugin { cause }) => assert_eq!(cause.chars().count(), 500, "{cause}"),
+        other => panic!("{other:?}"),
+    }
+}

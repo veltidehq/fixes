@@ -1,10 +1,11 @@
-//! Proves what the server accepts as a Signal, and that a refusal keeps the text to itself.
+//! Proves what the server accepts as a Signal, that a refusal keeps the text to itself, and what the sandbox does.
 
 mod accepted;
 mod limits;
 mod log;
 mod refusals;
 mod samples;
+mod sandbox;
 mod schema;
 
 use serde_json::{Value, json};

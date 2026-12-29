@@ -51,6 +51,8 @@ rcgen = { version = "=0.14.12", default-features = false, features = ["aws_lc_rs
 serde_yaml = "=0.9.34"
 tokio = { version = "=1.55.0", features = ["io-util", "test-util"] }
 tower = { version = "=0.5.3", features = ["util"] }
+# Makes the components that the Rust compiler cannot write, for the tests of the sandbox.
+wat = "=1.264.0"
 
 [lints]
 workspace = true

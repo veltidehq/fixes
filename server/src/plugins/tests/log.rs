@@ -8,15 +8,15 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use super::{SignalFormat, smallest, with};
 
-const SECRET: &str = "hunter2-hunter2";
+pub const SECRET: &str = "hunter2-hunter2";
 
 /// NOTE: `github` has one too, because a module may not call the tests of another one.
 #[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+pub struct Log(Arc<Mutex<Vec<u8>>>);
 
 impl Log {
     /// Each level of each library, because a library can log what it checks.
-    fn everything(&self) -> tracing::subscriber::DefaultGuard {
+    pub fn everything(&self) -> tracing::subscriber::DefaultGuard {
         let writer = self.clone();
         tracing_subscriber::fmt()
             .with_writer(move || writer.clone())
@@ -26,7 +26,7 @@ impl Log {
             .set_default()
     }
 
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 }

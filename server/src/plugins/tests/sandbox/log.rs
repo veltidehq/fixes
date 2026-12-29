@@ -1,0 +1,136 @@
+//! A fault is in the log one time, with its connection, and nothing of the event or of the answer is there.
+
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use serde_json::json;
+
+use super::programs::Component;
+use super::{Server, connection};
+use crate::plugins::tests::log::{Log, SECRET};
+use crate::plugins::tests::{smallest, with};
+use crate::plugins::{Connection, Fault, Kind};
+
+/// The log of one call at the level TRACE, and the fault of the call.
+/// NOTE: the server is ready before, because the build of a program writes more than 1 GB at this level.
+async fn log_of(server: &Server, body: &[u8]) -> (Connection, String, Option<Fault>) {
+    let connection = connection("github", Kind::Issue);
+    let log = Log::default();
+    let guard = log.everything();
+    let fault = server.call_for(&connection, body).await.err();
+    drop(guard);
+    (connection, log.text(), fault)
+}
+
+/// The messages repeat nothing, because CodeQL refuses a secret in the output of a test too.
+#[track_caller]
+fn assert_one_warning(connection: &Connection, log: &str, parts: &[&str]) {
+    assert_eq!(log.matches("WARN").count(), 1);
+    let warning = log.lines().find(|line| line.contains("WARN")).unwrap();
+    let id = connection.id.to_string();
+    assert!(warning.contains(&id), "no connection in the warning");
+    for part in parts {
+        assert!(warning.contains(part), "a part of the warning is missing");
+    }
+}
+
+#[tokio::test]
+async fn a_fault_is_one_warning_without_text_of_the_event() {
+    let server = Server::new().await;
+    for command in ["panic", "look-up", "unknown"] {
+        let body = format!("{command} {SECRET}");
+        let (connection, log, fault) = log_of(&server, body.as_bytes()).await;
+        assert!(!log.contains(SECRET), "the log of {command} has the secret");
+        let fault = fault.unwrap().to_string();
+        assert!(!fault.contains(SECRET), "the fault of {command} has it");
+        assert_one_warning(&connection, &log, &[&fault]);
+    }
+}
+
+#[tokio::test]
+async fn each_kind_of_fault_is_in_the_log() {
+    let server = Server::new().await;
+    for body in ["memory 1000000", "count", "exit 1", "many-texts 1001"] {
+        let (connection, log, fault) = log_of(&server, body.as_bytes()).await;
+        assert_one_warning(&connection, &log, &[&fault.unwrap().to_string()]);
+    }
+}
+
+/// Wasmtime repeats this number in its error, and the Plugin took it from the event.
+#[tokio::test]
+async fn a_number_of_the_event_is_not_in_the_fault() {
+    let poll = r#"(import "wasi:io/poll@0.2.0" (instance $poll
+        (export "pollable" (type $pollable (sub resource)))
+        (export "[method]pollable.block" (func (param "self" (borrow $pollable))))))
+      (core func $block (canon lower (func $poll "[method]pollable.block")))"#;
+    let program = Component {
+        outside: poll.to_owned(),
+        inside: r#"(import "poll" "block" (func $block (param i32)))"#.to_owned(),
+        with: r#"(with "poll" (instance (export "block" (func $block))))"#,
+        // The third parameter is the place of the body.
+        read: "(call $block (i32.load (local.get 2))) i32.const 32",
+        ..Component::default()
+    };
+    let server = Server::with(program.program()).await;
+    let number: u32 = 987_654_321;
+    let (connection, log, fault) = log_of(&server, &number.to_le_bytes()).await;
+    let fault = fault.unwrap();
+    assert!(matches!(fault, Fault::Stopped { .. }), "another fault");
+    assert!(!fault.to_string().contains("987654321"));
+    assert!(!log.contains("987654321"), "the log has the number");
+    assert_one_warning(&connection, &log, &[&fault.to_string()]);
+}
+
+#[tokio::test]
+async fn a_refused_signal_is_one_warning_with_its_connection() {
+    let server = Server::new().await;
+    let good = smallest();
+    let body = format!("texts {good}\n{}\n{good}", with("source", json!(SECRET)));
+    let (connection, log, fault) = log_of(&server, body.as_bytes()).await;
+    assert_eq!(fault, None);
+    assert!(!log.contains(SECRET), "the log has the secret");
+    assert_one_warning(&connection, &log, &["additionalProperties"]);
+}
+
+#[tokio::test]
+async fn an_answer_without_a_fault_logs_no_warning() {
+    let server = Server::new().await;
+    for body in ["texts".to_owned(), format!("signal {SECRET}")] {
+        let (_, log, fault) = log_of(&server, body.as_bytes()).await;
+        assert_eq!(fault, None);
+        assert!(!log.contains("WARN"), "a warning");
+        assert!(!log.contains(SECRET), "the log has the secret");
+    }
+}
+
+const IS_CHILD: &str = "FIXES_TEST_PLUGIN_PRINTS";
+const CALL_ENDED: &str = "the call ended";
+
+/// Runs itself in a second process, because only there the output and the input are its own.
+#[tokio::test]
+async fn what_a_plugin_prints_is_dropped_and_it_reads_no_input() {
+    if std::env::var_os(IS_CHILD).is_some() {
+        let titles = Server::new().await.titles(format!("print {SECRET}")).await;
+        assert_eq!(titles.concat(), "got \"\"");
+        println!("{CALL_ENDED}");
+        return;
+    }
+    let name =
+        "plugins::tests::sandbox::log::what_a_plugin_prints_is_dropped_and_it_reads_no_input";
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env(IS_CHILD, "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // The input ends here, because `take` drops it.
+    let sent = child.stdin.take().unwrap().write_all(b"an input");
+    let output = child.wait_with_output().unwrap();
+    sent.unwrap();
+    let printed = [output.stdout, output.stderr].concat();
+    let printed = String::from_utf8(printed).unwrap();
+    assert!(!printed.contains(SECRET), "the output has the secret");
+    assert!(printed.contains(CALL_ENDED), "another answer or no call");
+}

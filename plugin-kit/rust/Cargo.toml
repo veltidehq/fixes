@@ -1,0 +1,17 @@
+[package]
+name = "fixes-plugin"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+description = "The Plugin Interface of Fixes for a Plugin in Rust"
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+wit-bindgen = "=0.64.1"
+
+[lints]
+workspace = true

@@ -1,0 +1,30 @@
+// The public interface between Fixes and a Plugin.
+package fixes:plugin@0.1.0;
+
+/// Reads the events of one Source.
+///
+/// Fixes runs each call in a new sandbox, so nothing stays from an earlier call. A call gets no files, arguments,
+/// environment values, input or network, and Fixes drops what it prints. Only the clock and random numbers are real.
+///
+/// A call has at most 64 MiB of memory and 5 seconds. An answer has at most 16 MiB and 1,000 Signals.
+interface signals {
+  /// An event as the Source sent it.
+  record event {
+    /// Names in small letters, and values. A name can come more than one time.
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
+
+  /// Gives the Signals of an event. An empty list means that there is nothing to report.
+  ///
+  /// Each text is the JSON of one Signal, in the format of `schemas/signal/`. It does not name the Source or its kind,
+  /// because Fixes takes both from the connection. Fixes checks each text alone and refuses only the wrong ones.
+  ///
+  /// The error means that the Plugin cannot read the event. It has no text, because Fixes would not log it.
+  read: func(event: event) -> result<list<string>>;
+}
+
+/// What a Plugin for a Source fills.
+world signal-plugin {
+  export signals;
+}

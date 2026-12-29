@@ -432,6 +432,7 @@ specifiers = ["1.100.1"]
 [tools.rust.options]
 components = "clippy,rust-analyzer,rustfmt"
 profile = "minimal"
+targets = "wasm32-wasip2"
 
 [[tools.shellcheck]]
 version = "0.12.0"

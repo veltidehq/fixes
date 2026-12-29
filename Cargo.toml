@@ -1,5 +1,5 @@
 [workspace]
-members = ["server"]
+members = ["server", "plugin-kit/rust", "plugin-kit/test-plugin"]
 resolver = "3"
 
 # Full debug information makes `target/` several times larger; line tables are enough for a backtrace.

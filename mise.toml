@@ -3,7 +3,8 @@
 lockfile = true
 
 [tools]
-rust = { version = "1.100.1", components = "rustfmt,clippy,rust-analyzer", profile = "minimal" }
+# The target is for Plugins: the tests of the server build one.
+rust = { version = "1.100.1", components = "rustfmt,clippy,rust-analyzer", profile = "minimal", targets = "wasm32-wasip2" }
 node = "26.13.1"
 # The dev loop and the CI job e2e.
 okteto = "3.25.0"
