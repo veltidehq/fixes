@@ -4,6 +4,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use serde_json::json;
+use tracing::Level;
 
 use super::programs::Component;
 use super::{Server, connection};
@@ -11,12 +12,20 @@ use crate::plugins::tests::log::{Log, SECRET};
 use crate::plugins::tests::{smallest, with};
 use crate::plugins::{Connection, Fault, Kind};
 
-/// The log of one call at the level TRACE, and the fault of the call.
+/// The log of one call at each level, and the fault of the call.
 /// NOTE: the server is ready before, because the build of a program writes more than 1 GB at this level.
 async fn log_of(server: &Server, body: &[u8]) -> (Connection, String, Option<Fault>) {
+    log_up_to(Level::TRACE, server, body).await
+}
+
+async fn log_up_to(
+    level: Level,
+    server: &Server,
+    body: &[u8],
+) -> (Connection, String, Option<Fault>) {
     let connection = connection("github", Kind::Issue);
     let log = Log::default();
-    let guard = log.everything();
+    let guard = log.up_to(level);
     let fault = server.call_for(&connection, body).await.err();
     drop(guard);
     (connection, log.text(), fault)
@@ -37,22 +46,48 @@ fn assert_one_warning(connection: &Connection, log: &str, parts: &[&str]) {
 #[tokio::test]
 async fn a_fault_is_one_warning_without_text_of_the_event() {
     let server = Server::new().await;
-    for command in ["panic", "look-up", "unknown"] {
+    let panic = "it stopped: wasm trap: wasm `unreachable` instruction executed";
+    for (command, text) in [
+        ("panic", panic),
+        ("look-up", panic),
+        ("unknown", "it cannot read the event"),
+    ] {
         let body = format!("{command} {SECRET}");
         let (connection, log, fault) = log_of(&server, body.as_bytes()).await;
         assert!(!log.contains(SECRET), "the log of {command} has the secret");
         let fault = fault.unwrap().to_string();
         assert!(!fault.contains(SECRET), "the fault of {command} has it");
-        assert_one_warning(&connection, &log, &[&fault]);
+        assert_one_warning(&connection, &log, &[text]);
     }
 }
 
 #[tokio::test]
 async fn each_kind_of_fault_is_in_the_log() {
     let server = Server::new().await;
-    for body in ["memory 1000000", "count", "exit 1", "many-texts 1001"] {
-        let (connection, log, fault) = log_of(&server, body.as_bytes()).await;
-        assert_one_warning(&connection, &log, &[&fault.unwrap().to_string()]);
+    for (body, text) in [
+        (
+            "memory 1000000",
+            "it needed more than 67108864 bytes of memory",
+        ),
+        ("count", "it needed more than 5s"),
+        ("exit 1", "it stopped: it ended itself"),
+        ("many-texts 1001", "it gave more than 1000 Signals"),
+    ] {
+        let (connection, log, _) = log_of(&server, body.as_bytes()).await;
+        assert_one_warning(&connection, &log, &[text]);
+    }
+}
+
+/// A server in use shows only the higher levels, and a span of a lower level is then not there.
+#[tokio::test]
+async fn a_warning_has_its_connection_when_only_warnings_are_shown() {
+    let server = Server::new().await;
+    for (body, text) in [
+        ("exit 1", "it ended itself"),
+        ("texts {}", "a Signal was refused"),
+    ] {
+        let (connection, log, _) = log_up_to(Level::WARN, &server, body.as_bytes()).await;
+        assert_one_warning(&connection, &log, &[text]);
     }
 }
 
@@ -78,7 +113,8 @@ async fn a_number_of_the_event_is_not_in_the_fault() {
     assert!(matches!(fault, Fault::Stopped { .. }), "another fault");
     assert!(!fault.to_string().contains("987654321"));
     assert!(!log.contains("987654321"), "the log has the number");
-    assert_one_warning(&connection, &log, &[&fault.to_string()]);
+    let text = "it stopped: its answer or a call of WASI was wrong or too large";
+    assert_one_warning(&connection, &log, &[text]);
 }
 
 #[tokio::test]

@@ -1,5 +1,6 @@
 //! Proves what a Plugin can give, what stops it, and that it reaches nothing outside its sandbox.
 
+mod builds;
 mod faults;
 mod load;
 mod log;

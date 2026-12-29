@@ -30,6 +30,7 @@ dev:
       - --why
       - --watch=server
       - --watch=schemas
+      - --watch=wit
       - --watch=Cargo.toml
       - --watch=Cargo.lock
       - --ignore=server/tests/**

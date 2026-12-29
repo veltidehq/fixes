@@ -13,6 +13,7 @@ doctest = false
 
 [dependencies]
 fixes-plugin = { path = "../rust" }
+wasip2 = "=1.0.4"
 
 [lints]
 workspace = true

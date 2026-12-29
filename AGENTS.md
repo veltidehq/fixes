@@ -17,6 +17,8 @@ reason and the proof for each check.
 | `gh run view --log-failed` | Read a failed CI run |
 
 - Run Cargo and npm with the pinned tools: `mise x -- cargo ...`. `npm run format` in `web/` repairs the format.
+- Run `mise install` again after a change of `mise.toml`: the tests of the sandbox build a Plugin for the target `wasm32-wasip2`.
+  Leave a new line `unsupported_platforms` out of `mise.lock`.
 - `web/package.json` needs the scripts `lint`, `check`, `build` and `test:unit`.
 - `npm run test:unit` runs Vitest and then the browser tests (`web/src/*.browser.ts`) on the files in `web/build/`: build first.
   The first run downloads Chromium for Playwright, about 100 MB.
@@ -61,7 +63,12 @@ reason and the proof for each check.
   Then add its calls to `container_each_action_of_the_contract_writes_its_entry` (`server/tests/audit_record/mod.rs`), which fails without them.
 - `schemas/signal/`: the public Signal format as a JSON Schema, with an event and the Signals of each tool in `v1/samples/`. Its text has no term
   that only Fixes uses. `server/src/plugins/` checks each text of a Plugin against it. A new field raises `format_version`.
-- Planned: `wit/`, `plugins/` and `plugin-kit/`.
+- `wit/`: the public Plugin Interface. `server/src/plugins/sandbox/` calls it, and its limits are also in the comments of `wit/plugin.wit`.
+- `plugin-kit/rust/`: the crate `fixes-plugin`, only generated code from `wit/`. `plugin-kit/test-plugin/` does what an event asks for, also
+  each attack. The tests in `server/src/plugins/tests/sandbox/` build it into `target/plugins/`; no `.wasm` file goes in the repository.
+- The crate of a Plugin is a member of the workspace with `crate-type = ["cdylib"]`. It fills `Guest` of `fixes-plugin` and calls
+  `fixes_plugin::export!`, never `wit_bindgen::generate!`: only code of a macro from another crate passes the lint `unsafe_code`.
+- Planned: `plugins/`.
 
 ## Code rules
 

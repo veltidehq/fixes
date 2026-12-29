@@ -11,7 +11,7 @@ mod httpapi;
     expect(
         dead_code,
         unused_imports,
-        reason = "Story 2.5 calls it for each answer of a Plugin"
+        reason = "Story 2.7 loads the first Plugin and calls it for each event"
     )
 )]
 mod plugins;
@@ -43,7 +43,7 @@ use httpapi::metrics::Counts;
 // The other crates of the stack: later stories call them, and Cargo warns about an unused dependency.
 use {
     bollard as _, k8s_openapi as _, kube as _, oci_client as _, oi_kit_agent as _,
-    oi_kit_providers as _, riverqueue as _, wasmtime as _, wasmtime_wasi as _, wit_bindgen as _,
+    oi_kit_providers as _, riverqueue as _,
 };
 
 // Shorter than the 10 s after which a container engine kills the process.

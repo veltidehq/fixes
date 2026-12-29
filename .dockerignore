@@ -1,10 +1,12 @@
-# Only the sources of the server and the web interface go into the image build.
+# Only the sources of the server and the web interface go into the image build, and each member of the Cargo workspace.
 *
 !Cargo.toml
 !Cargo.lock
+!plugin-kit
 !schemas
 !server
 !web
+!wit
 server/tests
 web/node_modules
 web/build

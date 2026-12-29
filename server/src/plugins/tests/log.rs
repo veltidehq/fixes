@@ -17,10 +17,14 @@ pub struct Log(Arc<Mutex<Vec<u8>>>);
 impl Log {
     /// Each level of each library, because a library can log what it checks.
     pub fn everything(&self) -> tracing::subscriber::DefaultGuard {
+        self.up_to(tracing::Level::TRACE)
+    }
+
+    pub fn up_to(&self, level: tracing::Level) -> tracing::subscriber::DefaultGuard {
         let writer = self.clone();
         tracing_subscriber::fmt()
             .with_writer(move || writer.clone())
-            .with_max_level(tracing::Level::TRACE)
+            .with_max_level(level)
             .with_ansi(false)
             .finish()
             .set_default()

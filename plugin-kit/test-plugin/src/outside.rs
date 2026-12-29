@@ -70,6 +70,12 @@ pub fn random_number() -> String {
     signal("random", &RandomState::new().hash_one(0).to_string())
 }
 
+/// Asks the host one time for this number of bytes, which the standard library cannot do.
+pub fn random_bytes(count: usize) -> String {
+    let bytes = wasip2::random::random::get_random_bytes(count as u64);
+    signal("random bytes", &bytes.len().to_string())
+}
+
 fn attempt<T: Debug>(name: &str, result: Result<T>) -> String {
     match result {
         Ok(value) => signal(name, &format!("got {value:?}")),

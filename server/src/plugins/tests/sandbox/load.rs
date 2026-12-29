@@ -11,12 +11,12 @@ async fn a_component_without_the_help_of_rust_is_a_plugin() {
     assert!(server.call("").await.unwrap().is_empty());
 }
 
-async fn load(program: Vec<u8>) -> Option<Fault> {
+pub async fn load(program: Vec<u8>) -> Option<Fault> {
     Sandbox::new().unwrap().load(program).await.err()
 }
 
 /// The program is refused, and the cause has this part.
-async fn assert_no_plugin(program: Vec<u8>, part: &str) {
+pub async fn assert_no_plugin(program: Vec<u8>, part: &str) {
     match load(program).await {
         Some(Fault::NotAPlugin { cause }) => assert!(cause.contains(part), "{part}: {cause}"),
         other => panic!("{part}: {other:?}"),
@@ -80,15 +80,46 @@ async fn a_memory_that_the_limit_cannot_count_is_refused() {
     assert_no_plugin(Component::with_outside(other_module), "memories").await;
 }
 
+/// Objects of WebAssembly need a second memory, and tasks more than one stack. Each call has one of both in the pool.
+#[tokio::test]
+async fn a_program_that_takes_the_place_of_another_call_is_refused() {
+    let objects = Component::with_inside("(table 1 externref)");
+    assert_no_plugin(objects, "gc").await;
+    let exception = Component::with_inside("(tag $a) (func (throw $a))");
+    assert_no_plugin(exception, "GC").await;
+    let tasks = Component::with_outside("(core func (canon waitable-set.new))");
+    assert_no_plugin(tasks, "async").await;
+}
+
 #[tokio::test]
 async fn a_memory_or_a_table_that_starts_above_its_limit_is_refused() {
     // Pages of 64 KiB.
-    assert_eq!(load(Component::with_memory("1024")).await, None);
+    let largest = Server::with(Component::with_memory("1024")).await;
+    assert!(largest.call("").await.unwrap().is_empty());
     assert_no_plugin(Component::with_memory("1025"), "memory").await;
 
     let table = |entries: usize| Component::with_inside(format!("(table {entries} funcref)"));
     assert_eq!(load(table(20_000)).await, None);
     assert_no_plugin(table(20_001), "table").await;
+}
+
+#[tokio::test]
+async fn a_program_has_at_most_8_tables() {
+    let tables = |all: usize| Component::with_inside("(table 1 funcref)".repeat(all));
+    assert_eq!(load(tables(8)).await, None);
+    assert_no_plugin(tables(9), "tables").await;
+
+    let in_two_modules = |others: usize| {
+        let others = "(table 1 funcref)".repeat(others);
+        Component {
+            outside: format!("(core module $other {others}) (core instance (instantiate $other))"),
+            inside: "(table 1 funcref)".to_owned(),
+            ..Component::default()
+        }
+        .program()
+    };
+    assert_eq!(load(in_two_modules(7)).await, None);
+    assert_no_plugin(in_two_modules(8), "tables").await;
 }
 
 /// The program with an empty section at its end, so that it has this size.

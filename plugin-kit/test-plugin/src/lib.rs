@@ -63,6 +63,7 @@ impl Guest for TestPlugin {
             "outside" => outside::attempts(argument)?,
             "clock" => vec![outside::seconds()],
             "random" => vec![outside::random_number()],
+            "random-bytes" => vec![outside::random_bytes(number()?)],
             _ => return Err(()),
         })
     }

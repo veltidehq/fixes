@@ -6,7 +6,25 @@ package fixes:plugin@0.1.0;
 /// Fixes runs each call in a new sandbox, so nothing stays from an earlier call. A call gets no files, arguments,
 /// environment values, input or network, and Fixes drops what it prints. Only the clock and random numbers are real.
 ///
-/// A call has at most 64 MiB of memory and 5 seconds. An answer has at most 16 MiB and 1,000 Signals.
+/// Fixes stops a call that goes above one of these limits:
+/// - 64 MiB of memory, 512 KiB of stack, and 5 seconds from the start of the instance to the answer.
+/// - 1,000 Signals in an answer, and 16 MiB of data for each copy from the Plugin to Fixes. The answer is one copy.
+///   Fixes refuses a Signal with more than 1 MiB.
+/// - 1,000 things of WASI at one time, for example streams and timers. A timer counts as two.
+/// - 64 KiB for each request for random bytes.
+///
+/// Fixes refuses a program that goes above one of these limits:
+/// - 4 MiB, 20,000 functions in all modules together, and 128 KiB for one function.
+/// - 4 MiB for the bytes of a function multiplied by its variables. Its variables are its locals and the most parameters
+///   of a function type in its module.
+/// - One memory, which starts with at most 64 MiB, and 8 tables of 20,000 entries.
+/// - 8 instances of modules with 1 MiB for the state of all together, and 100 instances of components.
+/// - 1 MiB for the structure multiplied by the instances of components, which count as at least 1. The structure is all
+///   sections of components, without modules, the components themselves and custom sections.
+///
+/// A component inside the program has no component of its own and starts none. A program does not use threads, 64-bit
+/// memory, multi-value, exceptions, objects (GC) or tasks (async). It imports only the packages `cli`, `clocks`, `filesystem`, `io`,
+/// `random` and `sockets` of WASI 0.2.
 interface signals {
   /// An event as the Source sent it.
   record event {

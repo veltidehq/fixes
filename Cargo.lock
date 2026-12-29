@@ -1649,7 +1649,6 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "wat",
- "wit-bindgen 0.64.1",
 ]
 
 [[package]]
@@ -5432,6 +5431,7 @@ name = "test-plugin"
 version = "0.1.0"
 dependencies = [
  "fixes-plugin",
+ "wasip2",
 ]
 
 [[package]]
@@ -6923,6 +6923,9 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+dependencies = [
+ "bitflags",
+]
 
 [[package]]
 name = "wit-bindgen"

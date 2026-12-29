@@ -35,20 +35,27 @@ async fn too_much_memory_stops_the_call() {
 
 #[tokio::test]
 async fn a_plugin_that_counts_without_end_is_stopped_after_five_seconds() {
-    assert_stopped_in_time(&Server::new().await, "count").await;
+    let server = Server::new().await;
+    assert_stopped_in_time(&server, "count").await;
+    assert_eq!(server.titles("signal a").await, ["a"]);
 }
 
 #[tokio::test]
 async fn a_plugin_that_only_waits_is_stopped_after_five_seconds() {
-    assert_stopped_in_time(&Server::new().await, "sleep").await;
+    let server = Server::new().await;
+    assert_stopped_in_time(&server, "sleep").await;
+    assert_eq!(server.titles("signal a").await, ["a"]);
 }
 
 /// A module can run code before the first call.
 #[tokio::test]
 async fn a_start_without_end_is_stopped_after_five_seconds() {
     let endless = "(func $endless (loop (br 0))) (start $endless)";
-    let server = Server::with(Component::with_inside(endless)).await;
+    let mut server = Server::with(Component::with_inside(endless)).await;
     assert_stopped_in_time(&server, "").await;
+    let good = Component::default().program();
+    server.plugin = server.sandbox.load(good).await.unwrap();
+    assert!(server.call("").await.unwrap().is_empty());
 }
 
 #[track_caller]
@@ -77,10 +84,7 @@ async fn a_plugin_that_stops_is_a_fault_with_its_cause() {
         ("long-text 20000000", stopped(WRONG_ANSWER)),
         (
             "many-texts 1001",
-            Some(Fault::TooManySignals {
-                count: 1_001,
-                limit: 1_000,
-            }),
+            Some(Fault::TooManySignals { limit: 1_000 }),
         ),
     ];
     for (body, expected) in cases {
@@ -108,4 +112,39 @@ async fn many_texts_at_one_place_are_stopped_before_the_copy() {
     };
     let server = Server::with(program.program()).await;
     assert_eq!(server.call("").await.err(), stopped(WRONG_ANSWER));
+}
+
+/// The server holds each timer, so its memory grows with them. A timer and its handle are two things.
+#[tokio::test]
+async fn a_plugin_holds_at_most_1000_things_of_the_server() {
+    let clock = r#"(import "wasi:io/poll@0.2.0" (instance $poll (export "pollable" (type $timer (sub resource)))))
+      (alias export $poll "pollable" (type $timer))
+      (import "wasi:clocks/monotonic-clock@0.2.0" (instance $clock
+        (alias outer 1 $timer (type $outer)) (export "pollable" (type $timer (eq $outer)))
+        (export "subscribe-duration" (func (param "when" u64) (result (own $timer))))))
+      (core func $wait (canon lower (func $clock "subscribe-duration")))"#;
+    let program = Component {
+        outside: clock.to_owned(),
+        inside: r#"(import "clock" "wait" (func $wait (param i64) (result i32)))"#.to_owned(),
+        with: r#"(with "clock" (instance (export "wait" (func $wait))))"#,
+        // The length of the body is the number of timers.
+        read: "(loop
+          (drop (call $wait (i64.const 1)))
+          (local.set 3 (i32.sub (local.get 3) (i32.const 1)))
+          (br_if 0 (local.get 3)))
+        i32.const 32",
+        ..Component::default()
+    };
+    let server = Server::with(program.program()).await;
+    assert!(server.call([0; 500]).await.unwrap().is_empty());
+    assert_eq!(server.call([0; 501]).await.err(), stopped(WRONG_ANSWER));
+    assert!(server.call([0; 500]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_plugin_gets_at_most_64_kibibytes_of_random_numbers_at_one_time() {
+    let server = Server::new().await;
+    assert_eq!(server.titles("random-bytes 65536").await, ["65536"]);
+    let fault = fault_of(&server, "random-bytes 65537").await;
+    assert_eq!(fault, stopped(WRONG_ANSWER));
 }
