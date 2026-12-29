@@ -10,7 +10,7 @@ use super::programs::Component;
 use super::{Server, connection};
 use crate::plugins::tests::log::{Log, SECRET};
 use crate::plugins::tests::{smallest, with};
-use crate::plugins::{Connection, Fault, Kind};
+use crate::plugins::{Connection, Fault, Kind, Sandbox};
 
 /// The log of one call at each level, and the fault of the call.
 /// NOTE: the server is ready before, because the build of a program writes more than 1 GB at this level.
@@ -89,6 +89,28 @@ async fn a_warning_has_its_connection_when_only_warnings_are_shown() {
         let (connection, log, _) = log_up_to(Level::WARN, &server, body.as_bytes()).await;
         assert_one_warning(&connection, &log, &[text]);
     }
+}
+
+/// The build has its own threads, so each new thread gets the log too.
+#[test]
+fn the_build_of_a_program_writes_nothing_to_the_log() {
+    let log = Log::default();
+    let of_thread = log.clone();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .on_thread_start(move || std::mem::forget(of_thread.everything()))
+        .build()
+        .unwrap();
+    let load = async {
+        // Proves that the log sees these threads.
+        let line = tokio::task::spawn_blocking(|| tracing::trace!("a thread of a build"));
+        line.await.unwrap();
+        let program = Component::default().program();
+        Sandbox::new().unwrap().load(program).await.err()
+    };
+    assert_eq!(runtime.block_on(load), None);
+    let text = log.text();
+    assert!(text.contains("a thread of a build"));
+    assert_eq!(text.lines().count(), 1, "{text}");
 }
 
 /// Wasmtime repeats this number in its error, and the Plugin took it from the event.

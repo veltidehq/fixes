@@ -18,13 +18,13 @@ package fixes:plugin@0.1.0;
 /// - 4 MiB for the bytes of a function multiplied by its variables. Its variables are its locals and the most parameters
 ///   of a function type in its module.
 /// - One memory, which starts with at most 64 MiB, and 8 tables of 20,000 entries.
-/// - 8 instances of modules with 1 MiB for the state of all together, and 100 instances of components.
+/// - 8 modules, and 8 instances of modules with 1 MiB for the state of all together, and 100 instances of components.
 /// - 1 MiB for the structure multiplied by the instances of components, which count as at least 1. The structure is all
 ///   sections of components, without modules, the components themselves and custom sections.
 ///
 /// A component inside the program has no component of its own and starts none. A program does not use threads, 64-bit
-/// memory, multi-value, exceptions, objects (GC) or tasks (async). It imports only the packages `cli`, `clocks`, `filesystem`, `io`,
-/// `random` and `sockets` of WASI 0.2.
+/// memory, multi-value, exceptions, objects and external references (GC, `externref`) or tasks (async). It imports only
+/// the packages `cli`, `clocks`, `filesystem`, `io`, `random` and `sockets` of WASI 0.2.
 interface signals {
   /// An event as the Source sent it.
   record event {

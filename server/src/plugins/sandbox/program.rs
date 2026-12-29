@@ -9,6 +9,8 @@ use super::Fault;
 
 /// 4 MiB.
 const MAX_BYTES: usize = 4 << 20;
+/// A program can start only 8 instances of modules. The memory of the build grows with the square of this number.
+const MAX_MODULES: usize = 8;
 /// In all modules together.
 const MAX_FUNCTIONS: usize = 20_000;
 /// 128 KiB, with the variables and the end of the function.
@@ -18,6 +20,8 @@ const MAX_COMPONENT_INSTANCES: usize = 100;
 const MAX_STRUCTURE: usize = 1 << 20;
 /// 4 MiB for the bytes of a function times its variables, because the build can need memory for each pair.
 const MAX_BYTES_TIMES_VARIABLES: usize = 4 << 20;
+/// The packages of WASI 0.2 that a program can import.
+const PACKAGES: [&str; 6] = ["cli", "clocks", "filesystem", "io", "random", "sockets"];
 
 pub fn check(program: &[u8]) -> Result<(), Fault> {
     if program.len() > MAX_BYTES {
@@ -37,6 +41,7 @@ pub fn check(program: &[u8]) -> Result<(), Fault> {
 
 #[derive(Default)]
 struct Numbers {
+    modules: usize,
     functions: usize,
     largest_function: usize,
     component_instances: usize,
@@ -48,6 +53,8 @@ struct Numbers {
     /// The modules and components around the current place. The program itself is not in this list.
     around: Vec<Part>,
     has_component_in_component: bool,
+    /// An import of the program that is not in `PACKAGES`.
+    foreign_import: Option<String>,
 }
 
 enum Part {
@@ -59,13 +66,25 @@ impl Numbers {
     fn read(&mut self, payload: &Payload<'_>) -> Result<(), BinaryReaderError> {
         self.structure += self.structure_bytes(payload);
         match payload {
-            Payload::ModuleSection { .. } => self.around.push(Part::Module),
+            Payload::ModuleSection { .. } => {
+                self.modules += 1;
+                self.around.push(Part::Module);
+            }
             Payload::ComponentSection { .. } => {
                 self.has_component_in_component |= self.is_in_component();
                 self.around.push(Part::Component);
             }
             Payload::End(_) => {
                 self.around.pop();
+            }
+            // Wasmtime refuses only a function or a resource that it does not know, and not the import itself.
+            Payload::ComponentImportSection(imports) if self.around.is_empty() => {
+                for import in imports.clone() {
+                    let name = import?.name.name;
+                    if !is_wasi_0_2(name) {
+                        self.foreign_import = Some(name.to_owned());
+                    }
+                }
             }
             Payload::TypeSection(types) => self.most_parameters = most_parameters(types)?,
             Payload::FunctionSection(functions) => self.functions += functions.count() as usize,
@@ -123,7 +142,12 @@ impl Numbers {
                 "it has a component in a component, or one that starts another",
             ));
         }
+        if let Some(name) = &self.foreign_import {
+            let cause = format!("it imports `{name}`, which Fixes does not give");
+            return Err(Fault::no_plugin(cause));
+        }
         for (name, number, limit) in [
+            ("modules", self.modules, MAX_MODULES),
             ("functions", self.functions, MAX_FUNCTIONS),
             (
                 "bytes in one function",
@@ -154,6 +178,16 @@ impl Numbers {
         }
         Ok(())
     }
+}
+
+/// For example `wasi:io/poll@0.2.6`.
+fn is_wasi_0_2(import: &str) -> bool {
+    let name = import.strip_prefix("wasi:");
+    let parts = name.and_then(|name| name.split_once('/'));
+    parts.is_some_and(|(package, interface)| {
+        let version = interface.split_once('@').map(|(_, version)| version);
+        PACKAGES.contains(&package) && version.is_some_and(|version| version.starts_with("0.2."))
+    })
 }
 
 fn most_parameters(types: &TypeSectionReader<'_>) -> Result<usize, BinaryReaderError> {

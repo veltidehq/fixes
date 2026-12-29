@@ -63,6 +63,12 @@ async fn an_import_that_is_not_wasi_0_2_is_refused() {
         ("wasi:http/types@0.2.0", http),
         ("fixes:plugin/secrets@0.1.0", random),
         ("run", "(func)"),
+        // Nothing to call, so wasmtime alone takes them.
+        ("other:host/api@1.0.0", "(instance)"),
+        ("wasi:http/types@0.2.0", "(instance)"),
+        ("wasi:random/random@0.3.0", "(instance)"),
+        ("wasi:random/random", "(instance)"),
+        ("level", "(type (sub resource))"),
     ] {
         assert_no_plugin(import(name, item), name).await;
     }
@@ -171,6 +177,17 @@ async fn a_function_has_at_most_128_kibibytes() {
     assert_no_plugin(function(131_073), "function").await;
 }
 
+/// The main module of the component is one, and a module in another component counts too.
+#[tokio::test]
+async fn a_program_has_at_most_8_modules() {
+    let modules = |others: usize| {
+        let others = "(core module)".repeat(others);
+        Component::with_outside(format!("(core module) (component {others})"))
+    };
+    assert_eq!(load(modules(6)).await, None);
+    assert_no_plugin(modules(7), "9 modules").await;
+}
+
 #[tokio::test]
 async fn a_program_has_at_most_8_instances_of_modules() {
     let instances = |all: usize| {
@@ -187,6 +204,19 @@ async fn an_instance_has_at_most_one_mebibyte_of_state() {
     let globals = |count: usize| Component::with_inside("(global i64 (i64.const 0))".repeat(count));
     assert_eq!(load(globals(65_000)).await, None);
     assert_no_plugin(globals(65_536), "instance").await;
+
+    // All instances together have the same limit.
+    let in_two_modules = |count: usize| {
+        let globals = "(global i64 (i64.const 0))".repeat(count);
+        Component {
+            outside: format!("(core module $other {globals}) (core instance (instantiate $other))"),
+            inside: globals,
+            ..Component::default()
+        }
+        .program()
+    };
+    assert_eq!(load(in_two_modules(32_000)).await, None);
+    assert_no_plugin(in_two_modules(33_000), "aggregated").await;
 }
 
 /// The component has one instance of a component, for its interface.

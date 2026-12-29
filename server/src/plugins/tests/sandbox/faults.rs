@@ -141,6 +141,24 @@ async fn a_plugin_holds_at_most_1000_things_of_the_server() {
     assert!(server.call([0; 500]).await.unwrap().is_empty());
 }
 
+/// One level needs 32 bytes, which depends on the compiler. So both depths have some distance from the limit.
+#[tokio::test]
+async fn the_calls_inside_a_plugin_have_512_kibibytes() {
+    let deep = "(func $deep (param i32)
+        (if (local.get 0) (then (call $deep (i32.sub (local.get 0) (i32.const 1))))))";
+    let program = Component {
+        memory: "64",
+        inside: deep.to_owned(),
+        // The length of the body is the depth.
+        read: "(call $deep (local.get 3)) i32.const 32",
+        ..Component::default()
+    };
+    let server = Server::with(program.program()).await;
+    assert!(server.call([0; 14_000]).await.unwrap().is_empty());
+    let fault = server.call([0; 18_000]).await.err();
+    assert_eq!(fault, stopped(Trap::StackOverflow));
+}
+
 #[tokio::test]
 async fn a_plugin_gets_at_most_64_kibibytes_of_random_numbers_at_one_time() {
     let server = Server::new().await;

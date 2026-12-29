@@ -111,8 +111,21 @@ async fn other_work_goes_on_during_a_call_without_end() {
         answer = server.call("count") => panic!("the call ended first: {:?}", answer.err()),
         () = other_work => {}
     }
-    // The call that nobody waits for any more is gone.
+}
+
+/// Four calls that go on would hold all places until their time ends.
+#[tokio::test]
+async fn a_call_that_nobody_waits_for_gives_its_place_back() {
+    let server = Server::new().await;
+    let endless = || server.call("count");
+    tokio::select! {
+        _ = async { tokio::join!(endless(), endless(), endless(), endless()) } => panic!("the calls ended"),
+        () = sleep(Duration::from_millis(100)) => {}
+    }
+    let start = Instant::now();
     assert_eq!(server.titles("signal a").await, ["a"]);
+    let time = start.elapsed();
+    assert!(time < TIME / 2, "{time:?}");
 }
 
 /// A check of one text can take long, so other work gets its turn after each one.

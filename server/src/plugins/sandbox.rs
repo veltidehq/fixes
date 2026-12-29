@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tokio::sync::Semaphore;
 use tokio::task::{spawn_blocking, yield_now};
 use tracing::Instrument;
+use tracing::subscriber::{NoSubscriber, with_default};
 use uuid::Uuid;
 use wasmtime::Engine;
 use wasmtime::component::{Component, Linker};
@@ -84,7 +85,11 @@ impl Sandbox {
             // The build goes on when nobody waits for it any more, so it keeps its turn itself.
             let _turn = turn;
             program::check(&program)?;
-            Component::from_binary(&engine, &program).map_err(|error| Fault::no_plugin(&error))
+            // The compiler writes more than 1 GB for one Plugin at the level TRACE.
+            let component = with_default(NoSubscriber::default(), || {
+                Component::from_binary(&engine, &program)
+            });
+            component.map_err(|error| Fault::no_plugin(&error))
         });
         // The only error is a panic of the compiler.
         let component = build
