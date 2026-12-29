@@ -172,7 +172,7 @@ fn each_answer_has_the_fields_and_types_of_its_schema() {
             answers += 1;
         }
     }
-    assert_eq!((answers, files), (17, 2));
+    assert_eq!((answers, files), (18, 2));
 }
 
 #[test]

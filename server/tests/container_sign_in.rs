@@ -9,6 +9,7 @@ mod install_with_sign_in;
 mod metrics_port;
 mod model_settings;
 mod people_access;
+mod project_people;
 mod projects;
 mod provider_change;
 mod refused_sign_ins;
@@ -108,7 +109,7 @@ async fn container_a_person_signs_in() -> TestResult {
     assert_eq!(me.header("cache-control"), Some("no-store"));
     let person = me.json()?;
     assert!(person["id"].is_string(), "{person}");
-    let expected = json!({"id": person["id"], "name": "Ada Lovelace", "email": "ada@example.com", "is_admin": true});
+    let expected = json!({"id": person["id"], "name": "Ada Lovelace", "email": "ada@example.com", "is_admin": true, "project_roles": []});
     assert_eq!(person, expected);
 
     let secret = &browser.cookies[SESSION];
@@ -270,7 +271,7 @@ async fn container_only_the_named_person_becomes_admin() -> TestResult {
         ..ADA
     };
     let again = install.person_after_sign_in(moved).await?;
-    let expected = json!({"id": first["id"], "name": "Ada King", "email": "ada@new.example", "is_admin": true});
+    let expected = json!({"id": first["id"], "name": "Ada King", "email": "ada@new.example", "is_admin": true, "project_roles": []});
     assert_eq!(
         again, expected,
         "the subject is the person; name and address are only shown"
@@ -362,8 +363,7 @@ async fn container_a_subject_names_the_first_admin() -> TestResult {
         assert_eq!(me["is_admin"], false, "{person:?}");
     }
     let me = install.person_after_sign_in(nameless).await?;
-    let expected =
-        json!({"id": me["id"], "name": "subject-of-ada", "email": null, "is_admin": true});
+    let expected = json!({"id": me["id"], "name": "subject-of-ada", "email": null, "is_admin": true, "project_roles": []});
     assert_eq!(
         me, expected,
         "without a name and an address, the name is the subject"

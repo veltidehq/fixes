@@ -122,7 +122,7 @@ test('the Admin sees each person with the role, and the sign-in settings without
 	// Only a hint: the server decides if this Admin is the last one.
 	await expect(rows(page, ADA).getByRole('button')).toHaveCount(0);
 	await expect(rows(page, GRACE)).toContainText('grace@example.com');
-	await expect(rows(page, GRACE)).toContainText('No role');
+	await expect(rows(page, GRACE)).toContainText('Not an Admin');
 	await expect(rows(page, GRACE)).not.toContainText('You');
 	await expect(give(page, GRACE)).toHaveAccessibleName(/^Make Admin.*Grace Hopper/);
 	await expect(rows(page, hedy.name)).toContainText('No email address');
@@ -155,11 +155,11 @@ test('the people keep the order of Fixes, and each one has the role in words', a
 	await expect(adminInWords(page, hedy.name)).toBeVisible();
 	await expect(adminInWords(page, ADA)).toBeVisible();
 	await expect(adminInWords(page, GRACE)).toHaveCount(0);
-	const noRole = rows(page, GRACE)
+	const notAdmin = rows(page, GRACE)
 		.getByRole('paragraph')
-		.filter({ hasText: /^No role$/ });
-	await expect(noRole).toBeVisible();
-	for (const role of [adminInWords(page, hedy.name), adminInWords(page, ADA), noRole]) {
+		.filter({ hasText: /^Not an Admin$/ });
+	await expect(notAdmin).toBeVisible();
+	for (const role of [adminInWords(page, hedy.name), adminInWords(page, ADA), notAdmin]) {
 		expect((await sizeOf(role)).width).toBeGreaterThan(20);
 	}
 	await expect(rows(page, ADA)).toContainText('You');
@@ -237,7 +237,7 @@ test('a change that fails shows an alert in the row, and Confirm tries again', a
 	server.changeAnswer = undefined;
 	await confirm(page, GRACE).click();
 	await expect(give(page, GRACE)).toBeFocused();
-	await expect(rows(page, GRACE)).toContainText('No role');
+	await expect(rows(page, GRACE)).toContainText('Not an Admin');
 	await expect(page.getByRole('alert')).toHaveCount(0);
 	await expect(panel(page).getByRole('status')).toHaveText('Grace Hopper is no longer an Admin.');
 	const change = { id: people.withoutRole.id, is_admin: false };

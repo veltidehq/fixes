@@ -22,6 +22,7 @@ use crate::people_access::role_changes::until_waiting;
 use crate::people_access::{
     GRACE, PEOPLE_LIST, add_person, admins, change_role, contract, end, refusal, signed_in,
 };
+use crate::project_people::{MAINTAINER, NAME, NO_ROLE, REMOVE_NAME, VIEWER};
 use crate::{ADA, CURRENT_SESSION, Install, TestResult, install, projects};
 
 pub(crate) const ENTRIES: &str = "/api/v1/audit-entries";
@@ -274,14 +275,16 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
     let new_project = NEW_PROJECT.replace("REPOSITORY", "acme/x");
     let new_project = Some(("application/json", new_project.as_str()));
     // The operations of one Project come after the App in the contract, so this one gets its ID there.
-    let mut of_project = [String::new(), String::new()];
+    let mut of_project = [String::new(), String::new(), String::new()];
+    let person_in_project = format!("people/{grace_id}");
 
     let mut checked = 0;
     for operation in operations.iter().filter(|one| one.method != "GET") {
         let method = &*operation.method;
         if operation.path.contains("{project_id}") && of_project[0].is_empty() {
             let project = projects::added(&mut ada, "Billing", "acme/billing").await?;
-            of_project = ["limits", "tests"].map(|last| projects::address(&project, last));
+            of_project = ["limits", "tests", &person_in_project]
+                .map(|last| projects::address(&project, last));
         }
         // Each direction of the operation, and whether Grace asks. A new operation needs its calls here.
         let calls = match (method, &*operation.path) {
@@ -303,6 +306,12 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
             ("POST", "/api/v1/projects/{project_id}/tests") => {
                 vec![(false, &*of_project[1], None)]
             }
+            // The name comes to a Maintainer, and goes away while the role stays.
+            ("PATCH", "/api/v1/projects/{project_id}/people/{person_id}") => {
+                [VIEWER, MAINTAINER, NAME, REMOVE_NAME, NO_ROLE]
+                    .map(|body| (false, &*of_project[2], Some(("application/json", body))))
+                    .to_vec()
+            }
             other => return Err(format!("this test has no calls for {other:?}").into()),
         };
         let before = entries(&install).await?.len();
@@ -319,8 +328,8 @@ async fn container_each_action_of_the_contract_writes_its_entry() -> TestResult 
         checked += 1;
     }
     assert!(
-        checked >= 10,
-        "the contract has the role change, the sign-out, the model, GitHub and the Projects"
+        checked >= 11,
+        "the contract has the role changes, the sign-out, the model, GitHub and the Projects"
     );
 
     // With the sign-in of the first Admin, no action of the contract is without an entry.

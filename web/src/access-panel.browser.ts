@@ -1,6 +1,7 @@
 // Browser tests: late answers, focus and confirmation in the Access panel.
 import type { Page } from '@playwright/test';
 import { answers, expect, held, people, signInSettings, test } from './built-interface';
+import { asMe } from './built-project-people';
 
 const GRACE = people.withoutRole.name;
 const ADA = people.admin.name;
@@ -168,7 +169,7 @@ for (const { name, answer } of [
 		await button(page, `Confirm (${GRACE})`).click();
 		const alert = row(page, GRACE).getByRole('alert');
 		await expect(alert).toBeVisible({ timeout: 15_000 });
-		await expect(row(page, GRACE)).toContainText('No role');
+		await expect(row(page, GRACE)).toContainText('Not an Admin');
 		await expect(panel(page).getByRole('status')).toHaveText('');
 		await button(page, `Cancel (${GRACE})`).focus();
 		await page.keyboard.press('Escape');
@@ -290,7 +291,7 @@ test('a role that is lost takes no focus from a control outside the panel', asyn
 	await button(page, `Make Admin (${GRACE})`).click();
 	const withoutRole = { ...people.admin, is_admin: false };
 	server.person = withoutRole;
-	const session = held((route) => route.fulfill({ json: withoutRole }));
+	const session = held((route) => route.fulfill({ json: asMe(withoutRole) }));
 	server.sessionAnswer = session.answer;
 	await page.keyboard.press('Enter');
 	const problems = page.getByRole('link', { name: 'Problems' });
@@ -361,7 +362,7 @@ test('an answer about the session from before the own change does not bring Acce
 }) => {
 	server.everyone = [people.admin, { ...people.withoutRole, is_admin: true }];
 	await page.goto('/settings/personal');
-	const old = held((route) => route.fulfill({ json: people.admin }));
+	const old = held((route) => route.fulfill({ json: asMe(people.admin) }));
 	await expect(page.getByRole('link', { name: /^Access/ })).toBeVisible();
 	server.sessionAnswer = old.answer;
 	await page.getByRole('link', { name: /^Access/ }).click();

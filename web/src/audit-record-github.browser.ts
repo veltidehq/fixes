@@ -51,7 +51,7 @@ test('the filter has the three actions of the GitHub connection, and Show asks f
 	await page.goto(PATH);
 	await expect(entryRows(page)).toHaveCount(6);
 	const actions = panel(page).getByRole('group', { name: 'Action' }).getByRole('checkbox');
-	await expect(actions).toHaveCount(10);
+	await expect(actions).toHaveCount(15);
 	const chosen: string[] = [];
 	for (const [name, value] of [
 		[connected, 'github_app_connected'],

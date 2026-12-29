@@ -3,6 +3,7 @@ import { type Page, type Route, expect, test as base } from '@playwright/test';
 import { AuditRecord } from './built-audit-record';
 import { Github } from './built-github';
 import { Model } from './built-model';
+import { ProjectPeople, asMe } from './built-project-people';
 import { Projects } from './built-projects';
 import type { PeoplePage, Person, SignInSettings } from './lib/api/client';
 
@@ -31,8 +32,9 @@ export const answers = {
 	otherProgram: (route) => route.fulfill({ json: { id: 'not-a-person', name: 'x', status: 'ok' } }),
 	personWithoutName: (route) => {
 		const { id, email, is_admin } = people.admin;
-		return route.fulfill({ json: { id, email, is_admin } });
+		return route.fulfill({ json: { id, email, is_admin, project_roles: [] } });
 	},
+	personWithoutProjectRoles: (route) => route.fulfill({ json: people.admin }),
 	networkError: (route) => route.abort('connectionrefused'),
 	silence: () => Promise.resolve(),
 	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.'),
@@ -46,7 +48,10 @@ export const answers = {
 	keyNeeded: refusal(400, 'key_needed', 'This address needs its key.'),
 	registrationUnknown: refusal(400, 'registration_unknown', 'Fixes does not know this state.'),
 	notConnected: refusal(400, 'not_connected', 'Fixes has no App that it can use.'),
-	repositoryTaken: refusal(409, 'repository_taken', 'This repository has a Project already.')
+	repositoryTaken: refusal(409, 'repository_taken', 'This repository has a Project already.'),
+	unknownPerson: refusal(404, 'not_found', 'This person does not exist.'),
+	roleNeeded: refusal(409, 'role_needed', 'This person has no role in the Project.'),
+	approverByRole: refusal(409, 'approver_by_role', 'This person approves by the role.')
 } satisfies Record<string, Answer>;
 
 /** An answer that waits until the test lets it go. */
@@ -111,7 +116,7 @@ export class Server {
 	settingsAsked = 0;
 	/** Each role change that an Admin asked for, also without success. */
 	roleChanges: { id: string; is_admin: boolean }[] = [];
-	/** How many calls got `forbidden`, because the person has no role. */
+	/** How many calls got a refusal, because the person does not have the role for it. */
 	refused = 0;
 	/** Each of these takes the place of the answer to an Admin for one operation. */
 	peopleAnswer: Answer | undefined;
@@ -123,8 +128,14 @@ export class Server {
 	model = new Model(answers);
 	/** The GitHub connection, its registration and its test, which only an Admin uses. */
 	github = new Github(answers);
-	/** The Projects, which only an Admin uses until people have a role in a Project. */
+	/** The Projects, of which each person sees the own ones, and an Admin all. */
 	projects = new Projects(answers);
+	/** The role of each person in a Project, and the Approvers. */
+	projectPeople = new ProjectPeople(
+		answers,
+		() => this.everyone,
+		() => this.projects.all
+	);
 	/** The address at which the browser finds Fixes. */
 	readonly #origin: string;
 
@@ -133,6 +144,9 @@ export class Server {
 
 	constructor(origin: string) {
 		this.#origin = origin;
+		this.projects.isVisible = (id) =>
+			this.person?.is_admin === true ||
+			this.projectPeople.roleIn(id, this.person?.id) !== undefined;
 	}
 
 	async handle(route: Route): Promise<void> {
@@ -170,7 +184,8 @@ export class Server {
 		if (this.sessionAnswer) return this.sessionAnswer(route);
 		if (!this.person || !this.#hasCookie) return answers.signedOut(route);
 		if (pathname === '/api/v1/people/me' && request.method() === 'GET') {
-			return route.fulfill({ json: this.person, headers: { 'cache-control': 'no-store' } });
+			const me = asMe(this.person, this.projectPeople.rolesOf(this.person));
+			return route.fulfill({ json: me, headers: { 'cache-control': 'no-store' } });
 		}
 		expect(`${request.method()} ${pathname}`).toBe('DELETE /api/v1/sessions/current');
 		expect(request.headers().origin, 'the real server refuses another origin').toBe(this.#origin);
@@ -178,7 +193,7 @@ export class Server {
 		return route.fulfill({ status: 204 });
 	}
 
-	/** The operations for an Admin, with the checks of the real server in the same order. */
+	/** The operations that need a role, with the checks of the real server in the same order. */
 	#access(route: Route): Promise<void> {
 		const request = route.request();
 		const { pathname, searchParams } = new URL(request.url());
@@ -190,14 +205,18 @@ export class Server {
 		}
 		if (!this.person || !this.#hasCookie) return answers.signedOut(route);
 		// Also for an address that does not exist, so that `refused` counts each call without the role.
-		if (!this.person.is_admin) {
+		const refused = this.person.is_admin
+			? undefined
+			: this.projectPeople.refusalFor(this.person, route);
+		if (refused) {
 			this.refused += 1;
-			return this.projects.isOfOne(route) ? answers.notFound(route) : answers.forbidden(route);
+			return answers[refused](route);
 		}
 		if (this.audit.isAsked(route)) return this.audit.handle(route);
 		if (this.model.isAsked(route)) return this.model.handle(route, this.person.name);
 		if (this.github.isAsked(route)) return this.github.handle(route, this.person.name);
 		if (this.projects.isAsked(route)) return this.projects.handle(route);
+		if (this.projectPeople.isAsked(route)) return this.projectPeople.handle(route);
 		const reads = ['GET /api/v1/people', 'GET /api/v1/sign-in-settings'];
 		if (!isChange && !reads.includes(operation)) return answers.notFound(route);
 		if (isChange && id) return this.#changeRole(route, id);

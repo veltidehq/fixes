@@ -47,7 +47,7 @@ export const manyProjects = Array.from({ length: 55 }, (_, index) => {
 const isIn = (value: unknown, least: number, most: number): value is number =>
 	Number.isInteger(value) && Number(value) >= least && Number(value) <= most;
 
-/** The Project operations of the real server for an Admin. It never calls GitHub. */
+/** The Project operations of the real server for a person who may use them. It never calls GitHub. */
 export class Projects {
 	/** Each Project, in the order of the list. */
 	all: Project[] = [];
@@ -65,6 +65,8 @@ export class Projects {
 	renamed: string | undefined;
 	/** The time of each test and of each add. */
 	now = '2026-12-24T10:30:00.000000Z';
+	/** Says which Projects the person of the session sees in the list. */
+	isVisible: (id: string) => boolean = () => true;
 	readonly #refusals: Record<'invalidRequest' | 'notFound' | 'repositoryTaken', Answer>;
 
 	constructor(refusals: Record<'invalidRequest' | 'notFound' | 'repositoryTaken', Answer>) {
@@ -74,14 +76,15 @@ export class Projects {
 	/** The real answers, for a test that holds one back with `held`. */
 	readonly sendPage: Answer = (route) => {
 		const cursor = new URL(route.request().url()).searchParams.get('cursor');
-		const pages = Math.max(1, Math.ceil(this.all.length / PAGE_SIZE));
+		const visible = this.all.filter(({ id }) => this.isVisible(id));
+		const pages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
 		const starts = Array.from({ length: pages }, (_, page) => page * PAGE_SIZE);
 		const start = starts.find((rows) => cursor === (rows ? cursorAfter(rows) : null));
 		if (start === undefined) return this.#refusals.invalidRequest(route);
 		const end = start + PAGE_SIZE;
 		const page: ProjectPage = {
-			projects: this.all.slice(start, end),
-			next_cursor: end < this.all.length ? cursorAfter(end) : null
+			projects: visible.slice(start, end),
+			next_cursor: end < visible.length ? cursorAfter(end) : null
 		};
 		return this.#send(route, page);
 	};
@@ -128,11 +131,6 @@ export class Projects {
 	isAsked(route: Route): boolean {
 		const { pathname } = new URL(route.request().url());
 		return pathname === PROJECTS_PATH || OF_ONE.test(pathname);
-	}
-
-	/** Then a person without the role gets `not_found`, as for a Project that nobody has. */
-	isOfOne(route: Route): boolean {
-		return OF_ONE.test(new URL(route.request().url()).pathname);
 	}
 
 	handle(route: Route): Promise<void> {

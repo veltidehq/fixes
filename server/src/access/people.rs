@@ -56,6 +56,13 @@ impl Session {
             token_hash: hash("a-secret"),
         }
     }
+
+    /// The same with roles in Projects: the ID of each Project, and `maintainer` or `viewer`.
+    /// TODO: Story 2.3 keeps the roles in the session. Until then, this person has none.
+    #[cfg(test)]
+    pub fn with_roles(is_admin: bool, _roles: &[(Uuid, &str)]) -> Self {
+        Self::of_a_person(is_admin)
+    }
 }
 
 fn hash(secret: &str) -> Vec<u8> {

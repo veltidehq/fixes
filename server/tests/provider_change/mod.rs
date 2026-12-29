@@ -26,5 +26,17 @@ async fn container_an_admin_of_an_earlier_provider_still_counts() -> TestResult 
     assert_eq!(named["id"], after["id"]);
     assert_eq!(named["is_admin"], true);
     assert_eq!(install.fixes.number(ADMINS).await?, 1);
+    // The record shows the recovery: an entry for the first Admin of the earlier provider, and one for the known person.
+    let entries = "SELECT person_id::text FROM access.audit_entries
+         WHERE action = 'first_admin_named' AND subject_id = person_id ORDER BY created_at, id";
+    let named_first: Vec<String> = sqlx::query_scalar(entries)
+        .fetch_all(&install.fixes.database)
+        .await?;
+    let ids = [&before, &named].map(|person| person["id"].as_str().unwrap_or_default());
+    assert_eq!(named_first, ids);
+    // A later sign-in of the same Admin writes nothing.
+    install.person_after_sign_in(ADA).await?;
+    let entries = "SELECT count(*) FROM access.audit_entries";
+    assert_eq!(install.fixes.number(entries).await?, 2);
     install.end(&[]).await
 }

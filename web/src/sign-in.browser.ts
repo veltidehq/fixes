@@ -1,6 +1,9 @@
 // Browser tests: the pages with and without a session, and the user menu.
 import type { Page } from '@playwright/test';
 import { answers, expect, people, test } from './built-interface';
+import { asMe } from './built-project-people';
+import { billing } from './built-projects';
+import { afterThirtySeconds } from './project-people-panel';
 
 const NO_ROLE = 'You have no role in Fixes yet. Ask an Admin for access.';
 const SESSION_ENDED = 'Your session ended.';
@@ -59,6 +62,25 @@ test('a person without a role sees no Project and reads why', async ({ page, ser
 	await openUserMenu(page, 'Grace Hopper');
 	await expect(page.getByRole('menu')).toContainText('No role');
 });
+
+for (const role of ['maintainer', 'viewer'] as const) {
+	test(`the user menu of a ${role} says that there is a role in Projects`, async ({
+		page,
+		server
+	}) => {
+		server.person = people.withoutRole;
+		server.projects.all = [billing];
+		server.projectPeople.change(billing, people.withoutRole, role);
+		await page.goto('/');
+		await expect(page.getByRole('button', { name: 'Grace Hopper' })).toContainText(
+			'Role in Projects'
+		);
+		await openUserMenu(page, 'Grace Hopper');
+		await expect(page.getByRole('menu')).toContainText('Role in Projects');
+		await expect(page.getByRole('menu')).not.toContainText('No role');
+		await expect(page.getByText(NO_ROLE)).toHaveCount(0);
+	});
+}
 
 test('an Admin has the pages, and the user menu names the role', async ({ page }) => {
 	await page.goto('/');
@@ -264,7 +286,7 @@ test('an answer from before the sign-out does not open the page again', async ({
 	const released = new Promise<void>((resolve) => (release = resolve));
 	server.sessionAnswer = async (route) => {
 		await released;
-		await route.fulfill({ json: people.admin });
+		await route.fulfill({ json: asMe(people.admin) });
 	};
 	await shell(page).getByRole('link', { name: 'Outcomes' }).click();
 	await expect.poll(() => server.sessionAsked).toBe(2);
@@ -347,6 +369,11 @@ const away = [
 		sentence: "Fixes can't be reached."
 	},
 	{
+		name: 'a person without the roles in Projects',
+		answer: answers.personWithoutProjectRoles,
+		sentence: "Fixes can't be reached."
+	},
+	{
 		name: 'a database that is down',
 		answer: answers.databaseDown,
 		sentence: 'The database of Fixes does not answer.'
@@ -419,7 +446,7 @@ test('a server that is away does not take an open page away', async ({ page, ser
 	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
 });
 
-test('the page does not ask about the session in the background, but Try again does', async ({
+test('the page asks about the session in the background, also while the server is away', async ({
 	page,
 	server
 }) => {
@@ -430,13 +457,14 @@ test('the page does not ask about the session in the background, but Try again d
 	server.person = { ...people.admin, is_admin: false };
 	server.answer = answers.networkError;
 	for (const asked of [2, 3]) {
-		await page.clock.fastForward(30_000);
-		await expect.poll(() => server.asked).toBe(asked);
+		await afterThirtySeconds(page);
+		expect(server.asked).toBe(asked);
+		expect(server.sessionAsked).toBe(asked);
 	}
+	await expect(menu).toContainText('No role');
 	await expect(page.getByRole('alert')).toBeVisible();
-	expect(server.sessionAsked).toBe(1);
 	server.answer = answers.ready;
 	await page.getByRole('button', { name: 'Try again' }).click();
-	await expect(menu).toContainText('No role');
-	expect(server.sessionAsked).toBe(2);
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	await expect.poll(() => server.sessionAsked).toBe(4);
 });

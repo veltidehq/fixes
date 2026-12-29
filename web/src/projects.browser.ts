@@ -31,6 +31,8 @@ test('an install without a Project says so, and its one lime action is Add Proje
 	await expect(page.getByText(NO_PROJECTS)).toBeVisible();
 	await expect(rows(page)).toHaveCount(0);
 	await expect(addLinks(page)).toHaveCount(1);
+	// A Project has people now, so the page does not say the opposite.
+	await expect(panel(page)).not.toContainText('no people yet');
 	expect(await limeActions(page)).toEqual(['Add Project']);
 	await addLinks(page).click();
 	await expect(page).toHaveURL(NEW);

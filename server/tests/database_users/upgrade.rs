@@ -12,12 +12,13 @@ use crate::metrics_port::{scrape, with_metrics};
 use crate::model_settings::endpoint::{Behaviour, Endpoint};
 use crate::model_settings::{KEY, MODEL, outcome, passed, save, test};
 use crate::people_access::{GRACE, change_role, end, signed_in};
+use crate::project_people::{MAINTAINER, NAME, changed};
 use crate::running_fixes::{Database, Fixes};
 use crate::{ADA, ME, TestResult, install, projects};
 
 /// Rows of an install of the version before this one, for each table that it had.
 /// NOTE: a story with a new migration moves this to the tables of the version before it.
-const OLD_ROWS: [&str; 8] = [
+const OLD_ROWS: [&str; 9] = [
     "INSERT INTO access.people (id, issuer, subject, name, email, is_admin)
      VALUES ('018f0000-0000-7000-8000-000000000001', 'https://accounts.example', 'subject-of-ada',
          'Ada Lovelace', 'ada@example.com', true)",
@@ -25,9 +26,9 @@ const OLD_ROWS: [&str; 8] = [
      VALUES (gen_random_uuid(), '018f0000-0000-7000-8000-000000000001', sha256('a-secret'),
          now() + interval '12 hours')",
     "INSERT INTO access.audit_entries
-         (id, action, person_id, person_name, subject_id, subject_name, subject_email)
+         (id, action, person_id, person_name, subject_kind, subject_id, subject_name, subject_email)
      VALUES (gen_random_uuid(), 'role_given', gen_random_uuid(), 'Ada Lovelace',
-         gen_random_uuid(), 'Grace Hopper', 'grace@example.com')",
+         'person', gen_random_uuid(), 'Grace Hopper', 'grace@example.com')",
     // A change of the install, which has no object.
     "INSERT INTO access.audit_entries (id, action, person_id, person_name, person_email)
      VALUES (gen_random_uuid(), 'model_changed', gen_random_uuid(), 'Ada Lovelace', 'ada@example.com')",
@@ -40,6 +41,8 @@ const OLD_ROWS: [&str; 8] = [
     "INSERT INTO github.app (app_id, address, name, url, owner, connected_by_id, connected_by_name)
      VALUES (4101, 'https://github.com', 'Fixes acme', 'https://github.com/apps/fixes-acme', 'acme',
          gen_random_uuid(), 'Ada Lovelace')",
+    "INSERT INTO projects.projects (id, name, github_address, repository_id, repository)
+     VALUES (gen_random_uuid(), 'Billing', 'https://github.com', 7, 'acme/billing')",
 ];
 
 /// Makes an install of the version before this one with `OLD_ROWS`. Gives its rows too.
@@ -64,7 +67,7 @@ async fn old_install(test: &str) -> TestResult<(Database, BTreeMap<String, Vec<V
     Ok((made, before))
 }
 
-/// The new column of the old entries says what their object is, without an UPDATE of a row.
+/// The old entries still say what their object is.
 async fn assert_kinds(fixes: &Fixes) -> TestResult {
     let kinds = "SELECT action, subject_kind FROM access.audit_entries ORDER BY action";
     let kinds: Vec<(String, Option<String>)> =
@@ -134,10 +137,14 @@ async fn container_an_upgrade_keeps_the_people_the_credentials_and_the_protected
     let connected = connect(&mut ada, &github).await?;
     github.install("acme", false, &["acme/billing".to_owned()]);
     let project = projects::added(&mut ada, "Billing", "acme/billing").await?;
+    let project_id = project["id"].as_str().ok_or("no id")?;
+    for body in [MAINTAINER, NAME] {
+        changed(&mut ada, project_id, &grace_id, body).await?;
+    }
     // This one waits for GitHub during the upgrade.
     let waiting = returned(&mut ada, &github).await?;
     let before = rows_of_each_table(&install.fixes.database).await?;
-    assert!(before.len() >= 8, "{:?}", before.keys());
+    assert!(before.len() >= 9, "{:?}", before.keys());
     for (table, rows) in &before {
         // NOTE: a story with a new table gives it a row above, so that an upgrade is proven for it.
         assert!(!rows.is_empty(), "{table} has no row in this test");

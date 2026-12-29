@@ -51,7 +51,9 @@ async fn container_a_removed_admin_is_refused_at_the_next_request() -> TestResul
     assert_eq!(admins(&install).await?, std::slice::from_ref(&grace_id));
     // A removed role ends no session.
     let me = ada.get(ME).await?;
-    assert_eq!(me.json()?, ada_row, "{me:?}");
+    let mut ada_herself = ada_row;
+    ada_herself["project_roles"] = json!([]);
+    assert_eq!(me.json()?, ada_herself, "{me:?}");
     assert_eq!(install.fixes.number(SESSIONS).await?, 2);
 
     let given = change_role(&mut grace, &ada_id, true).await?;

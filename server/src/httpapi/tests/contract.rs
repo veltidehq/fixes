@@ -63,11 +63,18 @@ fn each_operation_declares_its_role_and_scope() {
         ),
         ("POST", "/api/v1/github-apps", ADMIN_ONLY),
         ("POST", "/api/v1/github-tests", ADMIN_ONLY),
-        ("GET", "/api/v1/projects", ADMIN_ONLY),
+        // Each person sees the own Projects there, and perhaps none.
+        ("GET", "/api/v1/projects", None),
         ("POST", "/api/v1/projects", ADMIN_ONLY),
         ("GET", "/api/v1/projects/{project_id}", HIDDEN),
         ("PUT", "/api/v1/projects/{project_id}/limits", HIDDEN),
         ("POST", "/api/v1/projects/{project_id}/tests", HIDDEN),
+        ("GET", "/api/v1/projects/{project_id}/people", HIDDEN),
+        (
+            "PATCH",
+            "/api/v1/projects/{project_id}/people/{person_id}",
+            HIDDEN,
+        ),
     ] {
         assert!(declared.contains(&expected), "{expected:?} in {declared:?}");
     }
@@ -181,6 +188,18 @@ fn a_contract_with_a_wrong_declaration_fails_the_same_check() {
     };
     let scoped = with("scope: none", "scope: project");
     assert_eq!(of_a_project(&scoped).unwrap()[0].below, ADMIN_ONLY);
+    // A role in a Project hides the Project, so it has only this one answer.
+    for role in ["viewer", "maintainer"] {
+        let shown = scoped.replace("role: admin", &format!("role: {role}"));
+        let problem = of_a_project(&shown).unwrap_err();
+        assert!(
+            problem.contains(&format!("lowest_role {role}")),
+            "{problem}"
+        );
+        let hidden = shown.replace("below: forbidden", "below: not_found");
+        let hidden = of_a_project(&hidden).unwrap();
+        assert_eq!((&*hidden[0].lowest_role, hidden[0].below), (role, HIDDEN));
+    }
     let problem = of_a_project(DECLARED).unwrap_err();
     assert!(problem.contains("project_scope none"), "{problem}");
     // The check reads each operation, not only the first one.
@@ -252,16 +271,21 @@ fn each_operation_that_changes_something_declares_its_audit_actions() {
     let mut actions = openapi::audit_actions(openapi::FILE).unwrap();
     actions.sort_unstable();
     let expected = [
+        "approver_named",
+        "approver_removed",
         "first_admin_named",
         "github_app_connected",
         "github_private_key_saved",
         "github_webhook_secret_saved",
+        "maintainer_role_given",
         "model_changed",
         "model_key_saved",
         "project_added",
         "project_limits_changed",
+        "project_role_taken",
         "role_given",
         "role_taken",
+        "viewer_role_given",
     ];
     assert_eq!(actions, expected);
     let mut of_the_server = access::audit::Action::ALL.map(access::audit::Action::name);

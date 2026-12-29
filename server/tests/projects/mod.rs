@@ -1,7 +1,9 @@
 //! The Projects with the real program, PostgreSQL and a stand-in GitHub.
 
 mod add;
+mod by_role;
 mod connection_test;
+mod hidden;
 mod limits;
 mod list;
 mod role_gone;

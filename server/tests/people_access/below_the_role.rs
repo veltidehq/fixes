@@ -11,6 +11,11 @@ const BROKEN: Option<(&str, &str)> = Some(("application/json", "{"));
 #[tokio::test]
 async fn container_each_operation_refuses_a_person_below_its_role() -> TestResult {
     let operations = contract::read(contract::FILE)?;
+    // The list of the Projects refuses nobody. `projects/hidden.rs` proves that it shows only the own ones.
+    let list = operations
+        .iter()
+        .find(|one| (&*one.method, &*one.path) == ("GET", "/api/v1/projects"));
+    assert_eq!(list.map(|one| &*one.lowest_role), Some("none"));
     let with_a_role = operations
         .iter()
         .filter_map(|operation| Some((operation, operation.below?)));
@@ -29,11 +34,12 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
         ("GET", "/api/v1/github-registrations/{registration_id}/form"),
         ("POST", "/api/v1/github-apps"),
         ("POST", "/api/v1/github-tests"),
-        ("GET", "/api/v1/projects"),
         ("POST", "/api/v1/projects"),
         ("GET", "/api/v1/projects/{project_id}"),
         ("PUT", "/api/v1/projects/{project_id}/limits"),
         ("POST", "/api/v1/projects/{project_id}/tests"),
+        ("GET", "/api/v1/projects/{project_id}/people"),
+        ("PATCH", "/api/v1/projects/{project_id}/people/{person_id}"),
     ] {
         let is_closed = |(operation, _): &(&contract::Operation, _)| {
             (&*operation.method, &*operation.path) == expected
@@ -98,6 +104,7 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
                 "/api/v1/projects/{project_id}/limits" => {
                     r#"{"runs_at_one_time": 3, "run_time_seconds": 1800}"#
                 }
+                "/api/v1/projects/{project_id}/people/{person_id}" => r#"{"role": "viewer"}"#,
                 _ => r#"{"is_admin": true}"#,
             };
             let good = Some(("application/json", body));
@@ -133,7 +140,7 @@ async fn container_each_operation_refuses_a_person_below_its_role() -> TestResul
             assert_eq!(refusal(&answer), expected, "{method} {path} {content:?}");
             assert!(operation.declares(*status, code), "{method} {path} {code}");
         } else {
-            let is_done = [200, 201].contains(&answer.status);
+            let is_done = [200, 201, 204].contains(&answer.status);
             assert!(is_done, "{method} {path} {answer:?}");
         }
     }

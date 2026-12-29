@@ -121,7 +121,7 @@ test('the Admin opens the audit record: the filter, and each entry with who did 
 	const values = await options.evaluateAll((all) => all.map((one) => one.getAttribute('value')));
 	expect(values).toEqual(['', ada.id, grace.id, hedy.id]);
 	const actions = panel(page).getByRole('group', { name: 'Action' }).getByRole('checkbox');
-	await expect(actions).toHaveCount(10);
+	await expect(actions).toHaveCount(15);
 	for (const name of [FIRST_ADMIN, GIVEN, TAKEN, 'Model settings changed', 'Model key saved']) {
 		await expect(action(page, name)).not.toBeChecked();
 	}

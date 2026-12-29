@@ -18,6 +18,8 @@ pub struct Operation {
     pub method: String,
     /// The template of the address, for example `/api/v1/people/{person_id}`.
     pub path: String,
+    /// `none`, `viewer`, `maintainer` or `admin`.
+    pub lowest_role: String,
     /// The answer to a person below the lowest role. `None`: each signed-in person may call it.
     pub below: Option<(u16, &'static str)>,
     /// The audit actions that the operation writes. Empty for a GET, and for `x-audit: none`.
@@ -51,9 +53,12 @@ pub fn read(contract: &str) -> Result<Vec<Operation>, String> {
         for (method, operation) in methods {
             let method = method.to_ascii_uppercase();
             let in_operation = |problem| format!("{method} {path}: {problem}");
+            // NOTE: first, because a test expects exactly "no x-access" for an operation that declares nothing.
+            let access = access(path, &operation["x-access"]).map_err(in_operation)?;
+            let (lowest_role, below) = access;
             operations.push(Operation {
-                // NOTE: first, because a test expects exactly "no x-access" for an operation that declares nothing.
-                below: below(path, &operation["x-access"]).map_err(in_operation)?,
+                lowest_role,
+                below,
                 audit: audit(&method, &operation["x-audit"], &actions).map_err(in_operation)?,
                 answers: answers(&contract, operation).map_err(in_operation)?,
                 path: path.clone(),
@@ -67,8 +72,11 @@ pub fn read(contract: &str) -> Result<Vec<Operation>, String> {
     Ok(operations)
 }
 
+/// The lowest role, and the answer to a person below it.
+type Access = (String, Option<(u16, &'static str)>);
+
 /// Only the values that the server can enforce pass. A later story adds a value here and in the server together.
-fn below(path: &str, declared: &Value) -> Result<Option<(u16, &'static str)>, String> {
+fn access(path: &str, declared: &Value) -> Result<Access, String> {
     let declared = declared.as_object().ok_or("no x-access")?;
     let known = ["lowest_role", "project_scope", "below"];
     if let Some(unknown) = declared.keys().find(|key| !known.contains(&key.as_str())) {
@@ -86,15 +94,23 @@ fn below(path: &str, declared: &Value) -> Result<Option<(u16, &'static str)>, St
         ));
     }
     let lowest_role = word(declared, "lowest_role")?.ok_or("x-access has no lowest_role")?;
-    match (lowest_role, word(declared, "below")?) {
+    let is_of_a_project = project_scope == "project";
+    let below = match (lowest_role, word(declared, "below")?) {
         ("none", None) => Ok(None),
         ("none", Some(_)) => Err("x-access has below, but no role to be below".to_owned()),
         ("admin", Some("forbidden")) => Ok(Some((403, "forbidden"))),
         ("admin", Some("not_found")) => Ok(Some((404, "not_found"))),
         ("admin", Some(other)) => Err(format!("the server cannot enforce below {other}")),
         ("admin", None) => Err("x-access has no below".to_owned()),
-        (other, _) => Err(format!("the server cannot enforce lowest_role {other}")),
-    }
+        // A role in a Project needs a Project, and its refusal never says that the Project exists.
+        ("viewer" | "maintainer", Some("not_found")) if is_of_a_project => {
+            Ok(Some((404, "not_found")))
+        }
+        (other, _) => Err(format!(
+            "the server cannot enforce lowest_role {other} with this scope and answer"
+        )),
+    };
+    Ok((lowest_role.to_owned(), below?))
 }
 
 /// Each audit action that the contract knows: the values of the schema `AuditAction`.

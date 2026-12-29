@@ -7,6 +7,7 @@ use super::super::roles::{LowestRole, Rule};
 use super::contract::{PERSON, openapi, operations as declared, path_of};
 use super::github;
 use super::model::{self, CODE, KEY, SETTINGS, TESTS, good_body, model_change};
+use super::project_people;
 use super::projects;
 use super::*;
 use crate::access::{Log, Session, log_everything};
@@ -60,13 +61,13 @@ fn change(body: impl Into<Body>) -> Request {
 }
 
 /// A cursor that Fixes can read, in base64url: 17 bytes for the people, and the 24 of `Cursor::write` for the entries.
-fn good_cursor(path: &str) -> String {
-    match path {
-        "/api/v1/people" => format!("AQ{}", "A".repeat(21)),
+pub fn good_cursor(template: &str) -> String {
+    match template {
+        "/api/v1/people" | project_people::LIST => format!("AQ{}", "A".repeat(21)),
         "/api/v1/audit-entries" => "A".repeat(32),
         // 16 bytes of an ID, and the name "Billing".
         "/api/v1/projects" => format!("{}EJpbGxpbmc", "A".repeat(21)),
-        _ => panic!("no cursor for {path}"),
+        _ => panic!("no cursor for {template}"),
     }
 }
 
@@ -279,6 +280,7 @@ async fn fixes_reads_each_query_parameter_that_the_contract_declares() {
                 (Some("string"), Some("uuid")) => PERSON.to_owned(),
                 (Some("string"), Some("date-time")) => "2020-03-10T12:00:00Z".to_owned(),
                 (Some("string"), None) if name == "cursor" => good_cursor(path),
+                (Some("string"), None) if name == "search" => "ada".to_owned(),
                 (Some("array"), None) => {
                     assert_eq!(parameter["explode"], false, "{path} {name}");
                     let actions = "#/components/schemas/AuditAction";
@@ -287,13 +289,15 @@ async fn fixes_reads_each_query_parameter_that_the_contract_declares() {
                 }
                 _ => panic!("no value for {path} {name}"),
             };
-            let request = api_request(Method::GET, &format!("{path}?{name}={value}"), &[], None);
+            let address = format!("{}?{name}={value}", path_of(path));
+            let request = api_request(Method::GET, &address, &[], None);
             let (status, body) = read(call(as_admin, 1, request).await).await;
             assert_eq!(status, 503, "{path} {name}: {body}");
             checked += 1;
         }
     }
-    assert!(checked >= 10, "{checked}");
+    // Two lists of people have a cursor each, and the one of the install has a search and a Project too.
+    assert!(checked >= 16, "{checked}");
 }
 
 /// The clock of this test jumps to the next limit when nothing else can happen.
@@ -315,6 +319,7 @@ async fn a_database_that_is_silent_after_the_session_check_ends_a_request_in_tim
         .into_iter()
         .chain(github::readable())
         .chain(projects::readable())
+        .chain(project_people::readable())
     {
         let start = tokio::time::Instant::now();
         assert_not_ready(read(call(as_admin, port, request).await).await);

@@ -23,7 +23,12 @@ const ACTIONS = [
 	'github_private_key_saved',
 	'github_webhook_secret_saved',
 	'project_added',
-	'project_limits_changed'
+	'project_limits_changed',
+	'maintainer_role_given',
+	'viewer_role_given',
+	'project_role_taken',
+	'approver_named',
+	'approver_removed'
 ];
 const FILTER = ['person_id', 'project_id', 'action', 'from', 'until'];
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;

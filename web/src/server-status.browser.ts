@@ -1,6 +1,8 @@
 // Browser tests: the band when the server or the database does not answer.
 import type { Page } from '@playwright/test';
 import { answers, expect, test } from './built-interface';
+import { oneTurn } from './model-panel';
+import { afterThirtySeconds } from './project-people-panel';
 
 const band = (page: Page) => page.getByRole('alert');
 const tryAgain = (page: Page) => page.getByRole('button', { name: 'Try again' });
@@ -11,6 +13,8 @@ async function openAt0912(page: Page, date = '2026-12-23') {
 	const answered = page.waitForResponse('**/readyz');
 	await page.goto('/');
 	await (await answered).finished();
+	// The shell comes with the person, so the first question about the session is over.
+	await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
 	await expect(band(page)).toHaveCount(0);
 }
 
@@ -141,19 +145,104 @@ test('a page change works without the server and asks again', async ({ page, ser
 	expect(server.asked).toBe(2);
 });
 
+const setVisibility = (page: Page, state: DocumentVisibilityState) =>
+	page.evaluate((value) => {
+		Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+		document.dispatchEvent(new Event('visibilitychange'));
+	}, state);
+
 test('a hidden tab does not ask, and asks at once when it is visible again', async ({
 	page,
 	server
 }) => {
-	const setVisibility = (state: DocumentVisibilityState) =>
-		page.evaluate((value) => {
-			Object.defineProperty(document, 'visibilityState', { value, configurable: true });
-			document.dispatchEvent(new Event('visibilitychange'));
-		}, state);
 	await openAt0912(page);
-	await setVisibility('hidden');
+	await setVisibility(page, 'hidden');
 	await page.clock.runFor(90_000);
 	expect(server.asked).toBe(1);
-	await setVisibility('visible');
+	expect(server.sessionAsked).toBe(1);
+	await setVisibility(page, 'visible');
 	await expect.poll(() => server.asked).toBe(2);
+	await expect.poll(() => server.sessionAsked).toBe(2);
+});
+
+test('each question for the server also asks who uses the page', async ({ page, server }) => {
+	await openAt0912(page);
+	for (const asked of [2, 3, 4]) {
+		await afterThirtySeconds(page);
+		expect(server.asked).toBe(asked);
+		expect(server.sessionAsked).toBe(asked);
+	}
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+});
+
+for (const { name, answer } of [
+	...failures,
+	{ name: 'an answer of another program', answer: answers.otherProgram }
+]) {
+	test(`${name} about the session in the background keeps the person and the page`, async ({
+		page,
+		server
+	}) => {
+		await openAt0912(page);
+		server.sessionAnswer = answer;
+		await afterThirtySeconds(page);
+		await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toContainText('Admin');
+		await expect(page.getByRole('heading', { level: 1, name: 'Home' })).toBeVisible();
+		// The server itself is ready, so there is no band.
+		await expect(band(page)).toHaveCount(0);
+	});
+}
+
+test('no answer about the session in the background keeps the person and the page', async ({
+	page,
+	server
+}) => {
+	await openAt0912(page);
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+	await oneTurn(page);
+	server.sessionAnswer = answers.silence;
+	await page.clock.fastForward(30_000);
+	await expect.poll(() => server.sessionAsked).toBe(2);
+	await page.clock.fastForward(5000);
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+	// The next question goes out, because the page gave up the one without an answer.
+	await page.clock.fastForward(25_000);
+	await expect.poll(() => server.sessionAsked).toBe(3);
+});
+
+test('a session that ended closes the page by itself', async ({ page, server }) => {
+	await openAt0912(page);
+	server.person = undefined;
+	await afterThirtySeconds(page);
+	await expect(page.getByText('Your session ended.')).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+	await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+	await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+});
+
+test('a page that did not know the person learns it by itself', async ({ page, server }) => {
+	await page.clock.install();
+	server.sessionAnswer = answers.databaseDown;
+	await page.goto('/problems');
+	await expect(band(page)).toHaveText('The database of Fixes does not answer.');
+	server.sessionAnswer = undefined;
+	await afterThirtySeconds(page);
+	await expect(band(page)).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Ada Lovelace' })).toBeVisible();
+});
+
+test('the page of a failed sign-in asks for the server only', async ({ page, server }) => {
+	await page.clock.install();
+	server.person = undefined;
+	await page.goto('/sign-in-failed?reason=expired');
+	await expect.poll(() => server.asked).toBe(1);
+	// A question joins an earlier one that is still open.
+	await oneTurn(page);
+	await afterThirtySeconds(page, ['**/readyz']);
+	expect(server.asked).toBe(2);
+	await setVisibility(page, 'visible');
+	await expect.poll(() => server.asked).toBe(3);
+	await oneTurn(page);
+	expect(server.sessionAsked).toBe(0);
+	await expect(page.getByRole('heading', { name: 'Fixes did not sign you in' })).toBeVisible();
 });

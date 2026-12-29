@@ -27,10 +27,9 @@ pub fn readable() -> [Request; 5] {
     })
 }
 
-/// Adds and pages that Fixes cannot read. A person below the role gets 403 for them.
+/// Adds that Fixes cannot read. A person below the role gets 403 for them.
 pub fn unreadable_of_the_install() -> Vec<Request> {
     let add = |body: Value| request(ADD, body.to_string());
-    let page = |query: &str| request(("GET", &format!("/api/v1/projects?{query}")), String::new());
     vec![
         request(ADD, String::new()),
         add(json!(["Billing", "acme/billing"])),
@@ -38,9 +37,20 @@ pub fn unreadable_of_the_install() -> Vec<Request> {
         add(json!({"name": "", "repository": "acme/billing"})),
         add(json!({"name": "Billing", "repository": "billing"})),
         add(json!({"name": "Billing", "repository": "acme/billing", "more": "x"})),
-        page("cursor="),
-        page("cursor=x"),
     ]
+}
+
+/// The list needs no role, so nobody gets 403 there.
+#[tokio::test]
+async fn a_page_of_projects_that_fixes_cannot_read_is_refused_to_each_person() {
+    for sessions in [as_admin as Sessions, without_a_role] {
+        for query in ["cursor=", "cursor=x"] {
+            let page = format!("{}?{query}", LIST.1);
+            let answer = call(sessions, 1, request(("GET", &page), String::new())).await;
+            let expected = (400, "invalid_request".to_owned());
+            assert_eq!(refusal(answer).await, expected, "{query}");
+        }
+    }
 }
 
 /// Nobody without access learns that a Project exists: each answer is the one for an address that does not exist.

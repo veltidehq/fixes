@@ -83,6 +83,7 @@ async fn container_migrate_gives_the_server_user_only_the_rights_that_fixes_need
     let tables = [
         "access.audit_entries",
         "access.people",
+        "access.project_roles",
         "access.sessions",
         "agent.model_settings",
         "projects.projects",

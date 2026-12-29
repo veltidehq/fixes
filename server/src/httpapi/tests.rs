@@ -12,6 +12,7 @@ mod contract;
 mod github;
 mod metrics;
 mod model;
+mod project_people;
 mod projects;
 mod role_check;
 
