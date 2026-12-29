@@ -23,14 +23,14 @@ fn with_name(length: usize) -> Vec<u8> {
     let data = "a".repeat(2 * MIB);
     let instances = "(instance (instantiate $named))".repeat(63);
     Component::with_outside(format!(
-        r#"(core module (data "{data}")) (component $named (type (enum "{name}"))) {instances}"#
+        r#"(core type (func)) (core module (data "{data}")) (component $named (type (enum "{name}"))) {instances}"#
     ))
 }
 
 #[tokio::test]
 async fn the_structure_of_all_instances_has_at_most_one_mebibyte() {
     // All bytes of the structure but the name.
-    let others = 466;
+    let others = 470;
     let largest = MIB / 64 - others;
     assert_eq!(load(with_name(largest)).await, None);
     assert_no_plugin(with_name(largest + 1), "structure").await;

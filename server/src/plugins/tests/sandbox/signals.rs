@@ -132,5 +132,9 @@ async fn the_clock_and_the_random_numbers_are_real() {
     let seconds: i64 = server.titles("clock").await.concat().parse().unwrap();
     assert!((before..=now()).contains(&seconds), "{seconds}");
     let first = server.titles("random").await;
-    assert_ne!(first, server.titles("random").await);
+    let second = server.titles("random").await;
+    assert_eq!(first.len(), 2);
+    for (one, other) in first.iter().zip(&second) {
+        assert_ne!(one, other);
+    }
 }

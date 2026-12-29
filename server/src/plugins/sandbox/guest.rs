@@ -1,7 +1,8 @@
 //! One call of a Plugin: its own store and instance, with limits on memory, time and the size of the answer.
 
 use std::fmt;
-use std::time::Duration;
+use std::pin::Pin;
+use std::time::{Duration, Instant};
 
 use tokio::task::yield_now;
 use tokio::time::timeout;
@@ -9,10 +10,13 @@ use tracing::instrument::WithSubscriber;
 use tracing::subscriber::NoSubscriber;
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{InstancePre, ResourceTable};
-use wasmtime::{Engine, ResourceLimiter, Store, UpdateDeadline};
+use wasmtime::{
+    CallHook, CallHookHandler, Engine, ResourceLimiter, Store, StoreContextMut, UpdateDeadline,
+};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use super::Fault;
+use super::engine::TURN;
 
 mod bindings {
     wasmtime::component::bindgen!({
@@ -65,6 +69,7 @@ pub async fn call(
     store.set_epoch_deadline(1);
     // Not the yield of wasmtime: Tokio would then look at its timers and sockets only after 61 turns.
     store.epoch_deadline_callback(|_| Ok(UpdateDeadline::YieldCustom(1, Box::pin(yield_now()))));
+    store.call_hook_async(TurnsOfHost);
     let answer = async {
         let instance = plugin.instantiate_async(&mut store).await?;
         let signals = instance.fixes_plugin_signals();
@@ -79,10 +84,37 @@ pub async fn call(
     }
 }
 
+/// Lets other work run between two calls to the server. Wasmtime interrupts only a loop or the start of a function, and a
+/// Plugin can call the server thousands of times without both.
+struct TurnsOfHost;
+
+impl CallHookHandler<Guest> for TurnsOfHost {
+    // The form that `async_trait` gives to an async function.
+    fn handle_call_event<'handler, 'store, 'turn>(
+        &'handler self,
+        mut store: StoreContextMut<'store, Guest>,
+        _event: CallHook,
+    ) -> Pin<Box<dyn Future<Output = wasmtime::Result<()>> + Send + 'turn>>
+    where
+        'handler: 'turn,
+        'store: 'turn,
+    {
+        Box::pin(async move {
+            if store.data().turn.elapsed() >= TURN {
+                yield_now().await;
+                store.data_mut().turn = Instant::now();
+            }
+            Ok(())
+        })
+    }
+}
+
 /// What the server holds for one call.
 pub struct Guest {
     wasi: WasiCtx,
     resources: ResourceTable,
+    /// The start of the current turn.
+    turn: Instant,
 }
 
 impl Guest {
@@ -95,7 +127,11 @@ impl Guest {
             .allow_udp(false)
             .max_random_size(MAX_RANDOM_BYTES)
             .build();
-        Self { wasi, resources }
+        Self {
+            wasi,
+            resources,
+            turn: Instant::now(),
+        }
     }
 }
 

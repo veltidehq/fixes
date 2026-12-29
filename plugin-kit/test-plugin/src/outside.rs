@@ -41,6 +41,12 @@ pub fn attempts(argument: &str) -> std::result::Result<Vec<String>, ()> {
             "first folder",
             &format!("{:?}", wasip2::cli::environment::initial_cwd()),
         ),
+        signal(
+            "open folders",
+            &wasip2::filesystem::preopens::get_directories()
+                .len()
+                .to_string(),
+        ),
         input(),
         attempt("connect with TCP", TcpStream::connect(tcp).map(drop)),
         attempt("listen on TCP", TcpListener::bind("127.0.0.1:0").map(drop)),
@@ -69,9 +75,14 @@ pub fn seconds() -> String {
     )
 }
 
-/// The standard library takes the keys of a `HashMap` from the random numbers of the host.
-pub fn random_number() -> String {
-    signal("random", &RandomState::new().hash_one(0).to_string())
+/// The keys of a `HashMap` come from the insecure random numbers of the host.
+pub fn random_numbers() -> Vec<String> {
+    let insecure = RandomState::new().hash_one(0);
+    let secure = wasip2::random::random::get_random_u64();
+    vec![
+        signal("insecure", &insecure.to_string()),
+        signal("secure", &secure.to_string()),
+    ]
 }
 
 /// Asks the host one time for this number of bytes, which the standard library cannot do.

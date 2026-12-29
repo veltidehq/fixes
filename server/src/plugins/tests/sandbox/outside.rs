@@ -40,6 +40,7 @@ async fn a_plugin_reaches_nothing_outside_its_sandbox() {
         ("variables", "[]"),
         ("arguments", "[]"),
         ("first folder", "None"),
+        ("open folders", "0"),
         ("input", "got \"\""),
         ("connect with TCP", "PermissionDenied"),
         ("listen on TCP", "PermissionDenied"),

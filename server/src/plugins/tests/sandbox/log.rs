@@ -34,23 +34,28 @@ async fn log_up_to(
 /// Wasmtime writes lines of its own about its stores.
 fn lines_of_fixes(log: &str) -> usize {
     log.lines()
-        .filter(|line| line.contains("fixes_server::"))
+        .filter(|line| line.contains("fixes_server::") || !line.contains(" wasmtime"))
         .count()
 }
 
 /// The messages repeat nothing, because CodeQL refuses a secret in the output of a test too.
 #[track_caller]
-fn assert_one_warning(connection: &Connection, log: &str, parts: &[&str]) {
+fn assert_one_warning(connection: &Connection, log: &str, text: &str) {
     assert_eq!(log.matches("WARN").count(), 1);
     // Any other line could have the event in a form without the secret, for example its bytes as numbers.
     assert_eq!(lines_of_fixes(log), 1, "more than the warning");
     let warning = log.lines().find(|line| line.contains("WARN")).unwrap();
-    let id = connection.id.to_string();
-    assert!(warning.contains(&id), "no connection in the warning");
-    for part in parts {
-        assert!(warning.contains(part), "a part of the warning is missing");
-    }
+    // The whole line, because one more field could have the event. Only the time comes before it.
+    let id = connection.id;
+    let expected = format!("  WARN plugin{{connection={id}}}: fixes_server::plugins::{text}");
+    let is_expected = warning
+        .split_once('Z')
+        .is_some_and(|(_, rest)| rest == expected);
+    assert!(is_expected, "the warning has another text");
 }
+
+const FAULT: &str = "sandbox: a Plugin gave no answer fault=";
+const REFUSAL: &str = "signal: a Signal was refused reason=";
 
 #[tokio::test]
 async fn a_fault_is_one_warning_without_text_of_the_event() {
@@ -66,7 +71,7 @@ async fn a_fault_is_one_warning_without_text_of_the_event() {
         assert!(!log.contains(SECRET), "the log of {command} has the secret");
         let fault = fault.unwrap().to_string();
         assert!(!fault.contains(SECRET), "the fault of {command} has it");
-        assert_one_warning(&connection, &log, &[text]);
+        assert_one_warning(&connection, &log, &format!("{FAULT}{text}"));
     }
 }
 
@@ -83,7 +88,7 @@ async fn each_kind_of_fault_is_in_the_log() {
         ("many-texts 1001", "it gave more than 1000 Signals"),
     ] {
         let (connection, log, _) = log_of(&server, body.as_bytes()).await;
-        assert_one_warning(&connection, &log, &[text]);
+        assert_one_warning(&connection, &log, &format!("{FAULT}{text}"));
     }
 }
 
@@ -92,11 +97,14 @@ async fn each_kind_of_fault_is_in_the_log() {
 async fn a_warning_has_its_connection_when_only_warnings_are_shown() {
     let server = Server::new().await;
     for (body, text) in [
-        ("exit 1", "it ended itself"),
-        ("texts {}", "a Signal was refused"),
+        ("exit 1", format!("{FAULT}it stopped: it ended itself")),
+        (
+            "texts {}",
+            format!("{REFUSAL}\"/format_version\" does not match the rule required"),
+        ),
     ] {
         let (connection, log, _) = log_up_to(Level::WARN, &server, body.as_bytes()).await;
-        assert_one_warning(&connection, &log, &[text]);
+        assert_one_warning(&connection, &log, &text);
     }
 }
 
@@ -154,7 +162,7 @@ async fn a_number_of_the_event_is_not_in_the_fault() {
     assert!(!fault.to_string().contains("987654321"));
     assert!(!log.contains("987654321"), "the log has the number");
     let text = "it stopped: its answer or a call of WASI was wrong or too large";
-    assert_one_warning(&connection, &log, &[text]);
+    assert_one_warning(&connection, &log, &format!("{FAULT}{text}"));
 }
 
 #[tokio::test]
@@ -165,7 +173,8 @@ async fn a_refused_signal_is_one_warning_with_its_connection() {
     let (connection, log, fault) = log_of(&server, body.as_bytes()).await;
     assert_eq!(fault, None);
     assert!(!log.contains(SECRET), "the log has the secret");
-    assert_one_warning(&connection, &log, &["additionalProperties"]);
+    let text = "\"\" does not match the rule additionalProperties";
+    assert_one_warning(&connection, &log, &format!("{REFUSAL}{text}"));
 }
 
 #[tokio::test]

@@ -16,7 +16,7 @@ const MAX_INSTANCE_STATE: usize = 1 << 20;
 /// 512 KiB for the calls inside a Plugin.
 const MAX_STACK: usize = 512 << 10;
 /// How long a call can compute before other work gets its turn.
-const TURN: Duration = Duration::from_millis(10);
+pub const TURN: Duration = Duration::from_millis(10);
 
 pub fn start(calls: u32) -> Result<Engine, Fault> {
     let mut pool = PoolingAllocationConfig::default();

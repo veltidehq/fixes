@@ -28,6 +28,7 @@ async fn bytes_that_are_no_component_are_refused() {
     let text = Component::default().text().into_bytes();
     let mut cut = Component::default().program();
     cut.pop();
+    // Above 1 MiB, the limit for the structure, which must not be the cause here.
     let large_module = format!(r#"(module (memory 32) (data "{}"))"#, "a".repeat(2 * MIB));
     for (program, part) in [
         (Vec::new(), "unexpected end"),
@@ -92,6 +93,7 @@ async fn an_import_that_is_not_wasi_0_2_is_refused() {
         ("wasi:random/random@0.3.0", "(instance)"),
         ("wasi:random/random", "(instance)"),
         ("wasi:random/random@0.20.0", "(instance)"),
+        ("other:random/random@0.2.0", "(instance)"),
         ("level", "(type (sub resource))"),
     ] {
         assert_no_plugin(import(name, item), name).await;
@@ -252,6 +254,10 @@ async fn a_program_has_at_most_100_instances_of_components() {
     };
     assert_eq!(load(instances(100)).await, None);
     assert_no_plugin(instances(101), "instances").await;
+    // Such an instance only gives names to things, and starts nothing.
+    let names = r#"(instance (export "byte" (type $byte)))"#.repeat(150);
+    let names = Component::with_outside(format!("(type $byte u8) {names}"));
+    assert_eq!(load(names).await, None);
 }
 
 /// Without this rule, each level multiplies the instances of the next one, and the build needs gigabytes.

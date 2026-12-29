@@ -147,7 +147,7 @@ impl Numbers {
             ));
         }
         if let Some(name) = &self.foreign_import {
-            let cause = format!("it imports `{name}`, which Fixes does not give");
+            let cause = format!("Fixes does not give its import `{name}`");
             return Err(Fault::no_plugin(cause));
         }
         for (name, number, limit) in [

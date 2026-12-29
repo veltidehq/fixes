@@ -31,7 +31,8 @@ tracing-subscriber = { version = "=0.3.24", features = ["env-filter", "json"] }
 url = "=2.5.9"
 uuid = { version = "=1.30.0", features = ["serde", "v7"] }
 # `reexport-wasmparser` reads a Plugin before its build with the parser of wasmtime, so that both read the same.
-wasmtime = { version = "=48.0.12", features = ["reexport-wasmparser"] }
+# `call-hook` lets other work run between two calls of a Plugin to the server.
+wasmtime = { version = "=48.0.12", features = ["call-hook", "reexport-wasmparser"] }
 wasmtime-wasi = "=48.0.12"
 
 # The rest of the architecture's stack. Later stories call these crates; this story proves that they build together.
