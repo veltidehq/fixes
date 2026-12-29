@@ -61,6 +61,7 @@ for (const { action, role, effect, news } of [
 		await expect(found(page)).toHaveCount(0);
 		await search(page, 'HOPP');
 		await expect(found(page)).toHaveCount(1);
+		await expect(status(page, '1 person matches.')).toHaveCount(1);
 		await expectSeen(found(page).getByText(grace.name, { exact: true }));
 		await expectSeen(found(page).getByText('grace@example.com', { exact: true }));
 		expect(server.projectPeople.searches).toEqual([
@@ -145,6 +146,9 @@ test('a search with more than 25 matches says so', async ({ page, server }) => {
 	await expectSeen(panel(page).getByText(MORE_MATCH));
 	// A screen reader must not hear a number that is too small.
 	await expect(panel(page).getByText('25 people match.', { exact: true })).toHaveCount(0);
+	await search(page, 'person 3');
+	await expect(found(page)).toHaveCount(7);
+	await expect(status(page, '7 people match.')).toHaveCount(1);
 	await search(page, 'person 12');
 	await expect(found(page)).toHaveText([/^Person 12/]);
 	await expect(panel(page).getByText(MORE_MATCH)).toHaveCount(0);

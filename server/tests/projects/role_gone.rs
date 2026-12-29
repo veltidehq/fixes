@@ -4,25 +4,18 @@ use serde_json::Value;
 
 use super::{
     ENTRIES, PROJECT_ROWS, PROJECTS, add, added, connected, id, path, read, save_limits, test,
+    until_locked,
 };
-use crate::github_connection::github::TOKEN;
+use crate::github_connection::github::{Planted, TOKEN};
 use crate::github_connection::{end, until};
 use crate::people_access::role_changes::until_waiting;
 use crate::people_access::{GRACE, refusal, set_admin, signed_in};
 use crate::project_people::{
     MAINTAINER, NO_ROLE, VIEWER, add_project, assert_hidden, change, changed,
 };
-use crate::{ADA, Install, TestResult};
+use crate::{ADA, TestResult};
 
 const LIMITS: &str = r#"{"runs_at_one_time": 3, "run_time_seconds": 1800}"#;
-
-/// Waits until this many requests wait for a lock, also for the one of a row.
-async fn until_locked(install: &Install, requests: i64) -> TestResult {
-    let waiting = "SELECT count(*) FROM pg_stat_activity
-         WHERE datname = current_database() AND wait_event_type = 'Lock'";
-    let is_so = async || Ok(install.fixes.number(waiting).await? >= requests);
-    until("the requests that wait", is_so).await
-}
 
 #[tokio::test]
 async fn container_a_person_without_the_role_learns_nothing_about_a_project() -> TestResult {
@@ -123,7 +116,8 @@ async fn container_limits_that_waited_check_the_role_again() -> TestResult {
     end(install, &github, &[&ada, &grace], &[ADA, GRACE]).await
 }
 
-/// A Maintainer who has no role any more, or who is only a Viewer now, while GitHub answers to the test.
+/// A Maintainer who has no role any more, or who is only a Viewer now, while GitHub answers to the test. A test that
+/// fails has a result too, which must not be saved either.
 #[tokio::test]
 async fn container_a_test_of_a_maintainer_who_lost_the_role_saves_nothing() -> TestResult {
     let (install, mut ada, github, billing) = connected("project_test_maintainer").await?;
@@ -133,7 +127,10 @@ async fn container_a_test_of_a_maintainer_who_lost_the_role_saves_nothing() -> T
     let other = add_project(&install, "Ledger").await?;
     changed(&mut ada, &other, &grace_id, MAINTAINER).await?;
     github.rename(billing, "acme/payments");
-    for later in [NO_ROLE, VIEWER] {
+    for (later, has_failed) in [(NO_ROLE, false), (VIEWER, false), (NO_ROLE, true)] {
+        if has_failed {
+            github.plant(TOKEN, Planted::Status(500));
+        }
         changed(&mut ada, id(&project), &grace_id, MAINTAINER).await?;
         let before = github.received_for(TOKEN).len();
         github.hold();
@@ -146,8 +143,16 @@ async fn container_a_test_of_a_maintainer_who_lost_the_role_saves_nothing() -> T
         };
         let (late, ()) = tokio::try_join!(test(&mut grace, &project), take_role)?;
         assert_hidden(&late, later);
-        assert_eq!(read(&mut ada, &project).await?, project, "no new name");
+        let after = read(&mut ada, &project).await?;
+        assert_eq!(
+            after, project,
+            "{later} {has_failed}: no new name or result"
+        );
     }
+    // With the role, the same test saves its failure, so the last case above had one to save.
+    changed(&mut ada, id(&project), &grace_id, MAINTAINER).await?;
+    let failed = test(&mut grace, &project).await?;
+    assert_eq!(failed.json()?["connection"]["reason"], "github_failed");
     end(install, &github, &[&ada, &grace], &[ADA, GRACE]).await
 }
 

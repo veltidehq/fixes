@@ -7,7 +7,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::identity_provider::{CLIENT_ID, CLIENT_SECRET, Person, Provider, Token};
-use crate::running_fixes::{Answer, Browser, Fixes, SignIn, USUAL_LOG};
+use crate::running_fixes::{Answer, Browser, Database, Fixes, SignIn, USUAL_LOG};
 use crate::{ME, TestResult};
 
 /// Fixes with sign-in at a provider of its own.
@@ -28,6 +28,24 @@ pub(crate) async fn install_with_log(
     first_admin: &str,
     levels: &str,
 ) -> TestResult<Install> {
+    install_as(first_admin, async |sign_in| {
+        Fixes::start_with_log(test, Some(sign_in), levels).await
+    })
+    .await
+}
+
+/// The same on a database that the test made.
+pub(crate) async fn install_on(made: Database, first_admin: &str) -> TestResult<Install> {
+    install_as(first_admin, async |sign_in| {
+        Fixes::start_on(made, Some(sign_in)).await
+    })
+    .await
+}
+
+async fn install_as(
+    first_admin: &str,
+    start: impl AsyncFnOnce(&SignIn<'_>) -> TestResult<Fixes>,
+) -> TestResult<Install> {
     let provider = Provider::start().await?;
     let sign_in = SignIn {
         issuer: provider.issuer(),
@@ -35,7 +53,7 @@ pub(crate) async fn install_with_log(
         client_secret: CLIENT_SECRET,
         first_admin,
     };
-    let fixes = Fixes::start_with_log(test, Some(&sign_in), levels).await?;
+    let fixes = start(&sign_in).await?;
     Ok(Install {
         provider,
         fixes,

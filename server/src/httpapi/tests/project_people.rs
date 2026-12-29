@@ -7,7 +7,7 @@ use super::contract::{PERSON, PROJECT, openapi, operations, path_of};
 use super::model::good_body;
 use super::role_check::{as_admin, call, good_cursor, json_request, without_a_role};
 use super::*;
-use crate::access::Session;
+use crate::access::{self, Session};
 use crate::projects;
 
 pub const LIST: &str = "/api/v1/projects/{project_id}/people";
@@ -15,24 +15,33 @@ const CHANGE: &str = "/api/v1/projects/{project_id}/people/{person_id}";
 const OTHER_PROJECT: &str = "019b7000-0000-7000-8000-000000000002";
 
 /// A person with `role` in the Project of the tests, and with `other` in another one.
-fn with_roles(v1: Router<Access>, role: Option<&str>, other: &str) -> Router<Access> {
+fn with_roles(
+    v1: Router<Access>,
+    is_admin: bool,
+    role: Option<&str>,
+    other: &str,
+) -> Router<Access> {
     let id = |text: &str| Uuid::parse_str(text).unwrap();
     let mut roles = vec![(id(OTHER_PROJECT), other)];
     roles.extend(role.map(|role| (id(PROJECT), role)));
-    v1.route_layer(Extension(Session::with_roles(false, &roles)))
+    v1.route_layer(Extension(Session::with_roles(is_admin, &roles)))
 }
 
 // Each has the other role in the other Project, so that a check without the Project fails.
 fn as_maintainer(v1: Router<Access>, _: &Access) -> Router<Access> {
-    with_roles(v1, Some("maintainer"), "viewer")
+    with_roles(v1, false, Some("maintainer"), "viewer")
 }
 
 fn as_viewer(v1: Router<Access>, _: &Access) -> Router<Access> {
-    with_roles(v1, Some("viewer"), "maintainer")
+    with_roles(v1, false, Some("viewer"), "maintainer")
+}
+
+fn as_admin_and_viewer(v1: Router<Access>, _: &Access) -> Router<Access> {
+    with_roles(v1, true, Some("viewer"), "maintainer")
 }
 
 fn with_a_role_elsewhere(v1: Router<Access>, _: &Access) -> Router<Access> {
-    with_roles(v1, None, "maintainer")
+    with_roles(v1, false, None, "maintainer")
 }
 
 fn request(method: &str, path: &str, body: &str) -> Request {
@@ -55,6 +64,9 @@ pub fn readable() -> [Request; 2] {
 async fn unknown() -> (StatusCode, String) {
     let unknown = read(projects::Error::NotFound.into_response()).await;
     assert_eq!(unknown.0, StatusCode::NOT_FOUND);
+    // `access` answers for the people of a Project, with an error of its own.
+    let of_access = access::Error::ProjectNotFound.into_response();
+    assert_eq!(read(of_access).await, unknown);
     unknown
 }
 
@@ -70,8 +82,9 @@ enum Cell {
 #[tokio::test(start_paused = true)]
 async fn each_role_in_a_project_permits_exactly_its_operations() {
     use Cell::{Forbidden, Hidden, Yes};
-    let people: [(&str, Sessions); 5] = [
+    let people: [(&str, Sessions); 6] = [
         ("Admin", as_admin),
+        ("Admin who is a Viewer here", as_admin_and_viewer),
         ("Maintainer", as_maintainer),
         ("Viewer", as_viewer),
         ("a role in another Project", with_a_role_elsewhere),
@@ -80,29 +93,29 @@ async fn each_role_in_a_project_permits_exactly_its_operations() {
     let hidden = unknown().await;
     let mut wrong = Vec::new();
     for (method, template, cells) in [
-        ("GET", "/api/v1/projects", [Yes; 5]),
+        ("GET", "/api/v1/projects", [Yes; 6]),
         (
             "POST",
             "/api/v1/projects",
-            [Yes, Forbidden, Forbidden, Forbidden, Forbidden],
+            [Yes, Yes, Forbidden, Forbidden, Forbidden, Forbidden],
         ),
         (
             "GET",
             "/api/v1/projects/{project_id}",
-            [Yes, Yes, Yes, Hidden, Hidden],
+            [Yes, Yes, Yes, Yes, Hidden, Hidden],
         ),
         (
             "PUT",
             "/api/v1/projects/{project_id}/limits",
-            [Yes, Yes, Hidden, Hidden, Hidden],
+            [Yes, Yes, Yes, Hidden, Hidden, Hidden],
         ),
         (
             "POST",
             "/api/v1/projects/{project_id}/tests",
-            [Yes, Yes, Hidden, Hidden, Hidden],
+            [Yes, Yes, Yes, Hidden, Hidden, Hidden],
         ),
-        ("GET", LIST, [Yes, Yes, Yes, Hidden, Hidden]),
-        ("PATCH", CHANGE, [Yes, Hidden, Hidden, Hidden, Hidden]),
+        ("GET", LIST, [Yes, Yes, Yes, Yes, Hidden, Hidden]),
+        ("PATCH", CHANGE, [Yes, Yes, Hidden, Hidden, Hidden, Hidden]),
     ] {
         let path = path_of(template);
         for ((person, sessions), expected) in people.into_iter().zip(cells) {
@@ -261,16 +274,49 @@ fn the_contract_describes_the_roles_of_a_person_and_the_people_of_a_project() {
     }
 }
 
+/// Each body that the contract describes for a change.
+fn bodies_of_the_contract() -> Vec<String> {
+    let contract: Value = serde_yaml::from_str(openapi::FILE).unwrap();
+    let body = &contract["paths"][CHANGE]["patch"]["requestBody"];
+    let body = &body["content"]["application/json"]["schema"]["$ref"];
+    assert_eq!(body, "#/components/schemas/ProjectPersonChange");
+    let schemas = &contract["components"]["schemas"]["ProjectPersonChange"]["oneOf"];
+    let mut bodies = Vec::new();
+    for schema in schemas.as_array().unwrap() {
+        assert_eq!(schema["additionalProperties"], false, "{schema}");
+        let fields = schema["properties"].as_object().unwrap();
+        let names: Vec<_> = fields.keys().collect();
+        assert_eq!(schema["required"], json!(names), "{schema}");
+        assert_eq!(names.len(), 1, "{schema}");
+        for (name, field) in fields {
+            let both = [json!(true), json!(false)];
+            let values = match field["type"].as_str() {
+                Some("boolean") => &both[..],
+                _ => field["enum"].as_array().unwrap(),
+            };
+            bodies.extend(
+                values
+                    .iter()
+                    .map(|value| json!({ name: value }).to_string()),
+            );
+        }
+    }
+    bodies
+}
+
 /// Each wrong body is refused before the database, and the good ones go on to it.
 #[tokio::test(start_paused = true)]
 async fn a_change_has_exactly_one_of_its_two_fields() {
-    for body in [
-        r#"{"role": "maintainer"}"#,
-        r#"{"role": "viewer"}"#,
-        r#"{"role": null}"#,
-        r#"{"is_approver": true}"#,
-        r#"{"is_approver": false}"#,
-    ] {
+    let described = bodies_of_the_contract();
+    let expected = [
+        r#"{"role":"maintainer"}"#,
+        r#"{"role":"viewer"}"#,
+        r#"{"role":null}"#,
+        r#"{"is_approver":true}"#,
+        r#"{"is_approver":false}"#,
+    ];
+    assert_eq!(described, expected);
+    for body in &described {
         let (status, answer) = read(call(as_admin, 1, change(body)).await).await;
         assert_eq!(status, 503, "{body}: {answer}");
     }
@@ -336,9 +382,15 @@ async fn fixes_refuses_a_query_that_it_cannot_read() {
         assert_eq!(refused, (400, "invalid_request".to_owned()), "{query}");
     }
 
+    let people = "/api/v1/people";
+    let contract: Value = serde_yaml::from_str(openapi::FILE).unwrap();
+    let parameters = contract["paths"][people]["get"]["parameters"].as_array();
+    let mut parameters = parameters.unwrap().iter();
+    let search = parameters.find(|one| one["name"] == "search").unwrap();
+    assert_eq!(search["schema"]["minLength"], 1);
+    assert_eq!(search["schema"]["maxLength"], 100);
     // A sign is not a byte: each of these has two bytes.
     let (longest, too_long) = ("%C3%A4".repeat(100), "%C3%A4".repeat(101));
-    let people = "/api/v1/people";
     for query in [
         "search=a",
         "search=%25",

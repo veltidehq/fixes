@@ -9,8 +9,15 @@ import {
 	OWN_PROJECTS,
 	ada,
 	afterThirtySeconds,
+	button,
+	changeOf,
+	changes,
 	grace,
-	signInAs
+	member,
+	members,
+	searchField,
+	signInAs,
+	tabs
 } from './project-people-panel';
 import {
 	LIST,
@@ -275,6 +282,32 @@ test('an Admin sees each Project without a role in it, and keeps the own role af
 	await expect(rows(page)).toHaveText([/^Website/]);
 	await expect(addLinks(page)).toHaveCount(0);
 	await expect(page.getByRole('main')).not.toContainText('Billing');
+});
+
+test('an Admin who is a Viewer in the Project can still do everything there', async ({
+	page,
+	server
+}) => {
+	server.projects.all = [billing, website];
+	server.projectPeople.change(website, ada, 'viewer');
+	server.projectPeople.change(website, grace, 'viewer');
+	await openOverview(page, server, website);
+	await testButton(page).click();
+	await expect.poll(() => sent(server)).toEqual([testOf(website), testOf(website)]);
+	await expectSeen(news(page, PASSED));
+	await runsField(page).fill('3');
+	await minutesField(page).fill('30');
+	await saveButton(page).click();
+	await expectSeen(news(page, SAVED));
+	expect(sent(server).at(-1)).toEqual(limitsOf(website, 3, 1800));
+
+	await tabs(page).nth(1).click();
+	await expect(members(page)).toHaveCount(2);
+	await expect(searchField(page)).toBeVisible();
+	await button(page, 'Make Maintainer', grace).click();
+	await button(page, 'Confirm', grace).click();
+	await expect(member(page, grace).getByText('Maintainer', { exact: true })).toBeVisible();
+	expect(changes(server)).toEqual([changeOf(grace, { role: 'maintainer' }, website)]);
 });
 
 test('an address with the ID in capital letters opens the Project of a Viewer', async ({

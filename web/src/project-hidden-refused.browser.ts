@@ -74,6 +74,16 @@ for (const [name, step] of Object.entries(steps)) {
 		await expect(rows(page)).toHaveCount(2);
 	});
 
+	test(`a ${name} without a session leads to the sign-in page`, async ({ page, server }) => {
+		startWithTwo(server);
+		await page.goto(overviewOf(billing));
+		await expectSeen(news(page, PASSED));
+		server.person = undefined;
+		await step(page);
+		await expect(page.getByText('Your session ended.')).toBeVisible();
+		await expect(panel(page)).toHaveCount(0);
+	});
+
 	test(`a ${name} that Fixes refuses while it cannot say who the person is keeps the page`, async ({
 		page,
 		server

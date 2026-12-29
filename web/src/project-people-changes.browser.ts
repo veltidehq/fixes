@@ -122,6 +122,7 @@ for (const { name, answer, words } of [
 	{ name: 'no database', answer: answers.databaseDown, words: NOT_CHANGED },
 	{ name: 'no connection', answer: answers.networkError, words: NOT_CHANGED },
 	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_CHANGED },
+	{ name: 'an answer of another program', answer: answers.otherProgram, words: NOT_CHANGED },
 	{ name: 'a refused body', answer: answers.invalidRequest, words: NOT_CHANGED },
 	{ name: 'a person without a role', answer: answers.roleNeeded, words: ROLE_NEEDED },
 	{ name: 'an Approver by role', answer: answers.approverByRole, words: APPROVES_BY_ROLE },

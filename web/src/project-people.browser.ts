@@ -173,8 +173,8 @@ test('an address that is no page of the people leads to the first one', async ({
 const oneRow = (fields: Record<string, unknown>, ofPage: Record<string, unknown> = {}): Answer => {
 	const { id, name, email } = grace;
 	const people = [{ id, name, email, role: 'viewer', is_approver: false, ...fields }];
-	const about = { are_approvers_named: false, approver_count: 0, ...ofPage };
-	const page = { people, ...about, next_cursor: null };
+	const about = { are_approvers_named: false, approver_count: 0, next_cursor: null };
+	const page = { people, ...about, ...ofPage };
 	return (route) => route.fulfill({ json: page });
 };
 
@@ -187,7 +187,8 @@ for (const { name, answer } of [
 	{ name: 'a person without the right to approve', answer: oneRow({ is_approver: undefined }) },
 	{ name: 'a person with an unknown role', answer: oneRow({ role: 'owner' }) },
 	{ name: 'no word about names', answer: oneRow({}, { are_approvers_named: undefined }) },
-	{ name: 'no number of Approvers', answer: oneRow({}, { approver_count: undefined }) }
+	{ name: 'no number of Approvers', answer: oneRow({}, { approver_count: undefined }) },
+	{ name: 'no word about the next page', answer: oneRow({}, { next_cursor: undefined }) }
 ]) {
 	test(`${name} for the people shows an alert, and Try again helps`, async ({ page, server }) => {
 		setPeople(server, [[grace, 'viewer']]);

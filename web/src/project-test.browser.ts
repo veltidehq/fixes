@@ -112,7 +112,13 @@ for (const { name, answer, words, leads } of [
 	{ name: 'no App', answer: answers.notConnected, words: NOT_CONNECTED, leads: 1 },
 	{ name: 'no database', answer: answers.databaseDown, words: NOT_TESTED, leads: 0 },
 	{ name: 'no connection', answer: answers.networkError, words: NOT_TESTED, leads: 0 },
-	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_TESTED, leads: 0 }
+	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_TESTED, leads: 0 },
+	{
+		name: 'an answer of another program',
+		answer: answers.otherProgram,
+		words: NOT_TESTED,
+		leads: 0
+	}
 ]) {
 	test(`${name} at the test is an alert, and the last result stays`, async ({ page, server }) => {
 		server.projects.all = [billing];

@@ -11,8 +11,8 @@ mod silent_database;
 
 use serde_json::{Map, Value, json};
 
-use crate::github_connection::connect;
 use crate::github_connection::github::{GitHub, INSTALLATIONS, TOKEN};
+use crate::github_connection::{connect, until};
 use crate::people_access::signed_in;
 use crate::running_fixes::{Answer, Browser};
 use crate::{ADA, Install, TestResult, install};
@@ -97,6 +97,14 @@ async fn connected(test: &str) -> TestResult<(Install, Browser, GitHub, u64)> {
     let billing = github.install("acme", false, &names);
     connect(&mut ada, &github).await?;
     Ok((install, ada, github, billing))
+}
+
+/// Waits until this many requests wait for a lock, also for the one of a row.
+pub(crate) async fn until_locked(install: &Install, requests: i64) -> TestResult {
+    let waiting = "SELECT count(*) FROM pg_stat_activity
+         WHERE datname = current_database() AND wait_event_type = 'Lock'";
+    let is_so = async || Ok(install.fixes.number(waiting).await? >= requests);
+    until("the requests that wait", is_so).await
 }
 
 /// The bodies of the questions for a token.

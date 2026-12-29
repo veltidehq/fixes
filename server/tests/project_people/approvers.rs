@@ -144,14 +144,15 @@ async fn container_only_a_person_with_a_role_in_the_project_can_be_named() -> Te
     let other = add_project(&install, "Ledger").await?;
     let stranger = person(&install, 6).await?;
     changed(&mut ada, &other, &stranger, MAINTAINER).await?;
+    changed(&mut ada, &other, &stranger, NAME).await?;
     let (rows, before) = (role_rows(&install).await?, entries(&install).await?);
 
-    // An Admin and a Maintainer of another Project have no role here. A refusal names no Maintainer either.
+    // An Admin and a named Maintainer of another Project have no role here. A refusal names no Maintainer either.
     for person in [&ada_id, &stranger] {
         let answer = change(&mut ada, &billing, person, NAME).await?;
         assert_eq!(refusal(&answer), (409, "role_needed".to_owned()));
     }
-    // While nobody is named, this person would still approve after the change.
+    // While nobody is named in this Project, this person would still approve after the change.
     let answer = change(&mut ada, &billing, &first, REMOVE_NAME).await?;
     assert_eq!(refusal(&answer), (409, "approver_by_role".to_owned()));
     // Nothing goes away for a Viewer without a name and for a person without a role.
@@ -173,7 +174,12 @@ async fn container_only_a_person_with_a_role_in_the_project_can_be_named() -> Te
         approvers(&mut ada, &billing, true).await?,
         ["Person 1", "Person 2", "Person 6"]
     );
-    changed(&mut ada, &billing, &stranger, NO_ROLE).await?;
+    // The end of the name, and of the role with its name, is only about this Project.
+    for body in [REMOVE_NAME, NAME, NO_ROLE] {
+        changed(&mut ada, &billing, &stranger, body).await?;
+        let elsewhere = approvers(&mut ada, &other, true).await?;
+        assert_eq!(elsewhere, ["Person 6"], "{body}");
+    }
     assert_eq!(
         approvers(&mut ada, &billing, true).await?,
         ["Person 1", "Person 2"]

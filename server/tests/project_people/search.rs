@@ -1,13 +1,13 @@
 //! The people whom an Admin can add to a Project: a search by name and address, without the people who have a role there.
 
 use serde_json::Value;
-use sqlx::AssertSqlSafe;
 use url::form_urlencoded::Serializer;
 use uuid::Uuid;
 
 use super::{MAINTAINER, VIEWER, add_project, changed, person, rows_of};
+use crate::install_with_sign_in::install_on;
 use crate::people_access::{GRACE, PEOPLE_LIST, add_person, end, signed_in};
-use crate::running_fixes::Browser;
+use crate::running_fixes::{Browser, Database};
 use crate::{ADA, Install, TestResult, install};
 
 /// A person of the configured provider with this name and address.
@@ -109,15 +109,14 @@ async fn container_only_people_without_a_role_in_the_project_can_be_added() -> T
 /// An operator chooses the locale of the database. With C, PostgreSQL knows only the small letters of ASCII.
 #[tokio::test]
 async fn container_the_locale_of_the_database_does_not_change_the_search() -> TestResult {
-    let install = install("people_search_c", "ada@example.com").await?;
+    let made = Database::create_with_locale_c("people_search_c").await?;
+    let install = install_on(made, "ada@example.com").await?;
+    let small: String = sqlx::query_scalar("SELECT lower('И')")
+        .fetch_one(&install.fixes.database)
+        .await?;
+    assert_eq!(small, "И", "this database has another locale");
     let (mut ada, _) = signed_in(&install, ADA).await?;
     named(&install, "Иван Öst", Some("Émile@example.com")).await?;
-    for column in ["name", "email"] {
-        let with_c = format!("ALTER TABLE access.people ALTER {column} TYPE text COLLATE \"C\"");
-        sqlx::query(AssertSqlSafe(with_c))
-            .execute(&install.fixes.database)
-            .await?;
-    }
     for search in ["иван", "ИВАН", "öST", "émile"] {
         let found = page(&mut ada, &[("search", search)]).await?;
         assert_eq!(names(&found), ["Иван Öst"], "{search}");

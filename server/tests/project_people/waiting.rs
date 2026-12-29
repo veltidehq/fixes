@@ -8,7 +8,8 @@ use super::{
     role_rows, rows_of,
 };
 use crate::people_access::role_changes::until_waiting;
-use crate::people_access::{GRACE, end, set_admin, signed_in};
+use crate::people_access::{GRACE, change_role, end, set_admin, signed_in};
+use crate::projects::until_locked;
 use crate::running_fixes::Answer;
 use crate::{ADA, Install, TestResult, install};
 
@@ -52,6 +53,43 @@ async fn container_an_admin_who_loses_the_role_in_the_wait_learns_and_saves_noth
     assert_eq!(role_rows(&install).await?, rows);
     assert_eq!(entries(&install).await?, before);
     end(install, &[&ada], &[ADA]).await
+}
+
+/// A change that checked the role Admin keeps it until its commit, so the end of the role waits for the change.
+#[tokio::test]
+async fn container_the_end_of_the_role_admin_waits_for_a_change_that_checked_it() -> TestResult {
+    let install = install("people_admin_first", "ada@example.com").await?;
+    let (mut ada, ada_id) = signed_in(&install, ADA).await?;
+    let (mut grace, grace_id) = signed_in(&install, GRACE).await?;
+    set_admin(&install, &grace_id, true).await?;
+    let billing = add_project(&install, "Billing").await?;
+    let known = person(&install, 1).await?;
+    changed(&mut ada, &billing, &known, VIEWER).await?;
+    // The change stops at this row, which is after its check of the role.
+    let mut other = install.fixes.database.begin().await?;
+    sqlx::query("SELECT role FROM access.project_roles FOR UPDATE")
+        .execute(&mut *other)
+        .await?;
+    let take_the_role = async {
+        until_locked(&install, 1).await?;
+        change_role(&mut grace, &ada_id, false).await
+    };
+    let go_on = async {
+        until_locked(&install, 2).await?;
+        Ok(other.commit().await?)
+    };
+    let by_ada = change(&mut ada, &billing, &known, MAINTAINER);
+    let (saved, taken, ()) = tokio::try_join!(by_ada, take_the_role, go_on)?;
+    assert_eq!((saved.status, taken.status), (204, 200), "{saved:?}");
+    let newest =
+        "SELECT action FROM access.audit_entries ORDER BY created_at DESC, id DESC LIMIT 2";
+    let newest: Vec<String> = sqlx::query_scalar(newest)
+        .fetch_all(&install.fixes.database)
+        .await?;
+    assert_eq!(newest, ["role_taken", "maintainer_role_given"]);
+    let late = change(&mut ada, &billing, &known, VIEWER).await?;
+    assert_hidden(&late, "after the end of the role");
+    end(install, &[&ada, &grace], &[ADA, GRACE]).await
 }
 
 /// A change between the two questions of the list: the page has the state before it, in the number and in the rows.

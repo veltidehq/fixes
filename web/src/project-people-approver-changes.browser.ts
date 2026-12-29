@@ -179,6 +179,17 @@ const steps: {
 		approvers: [grace]
 	},
 	{
+		name: 'a Viewer without a name becomes Maintainer beside a name, and cannot approve',
+		people: [
+			[grace, 'viewer'],
+			[hedy, 'viewer', 'named']
+		],
+		action: 'Make Maintainer',
+		effect: effects.maintainerWithoutName(grace),
+		after: namedApprove(1),
+		approvers: [hedy]
+	},
+	{
 		name: 'a Maintainer without a name loses only the role',
 		people: [
 			[grace, 'maintainer'],

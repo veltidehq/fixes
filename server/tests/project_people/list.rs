@@ -78,6 +78,28 @@ async fn container_the_people_have_pages_of_25_with_the_maintainers_first() -> T
     end(install, &[&ada], &[ADA]).await
 }
 
+/// The next page starts after the last Viewer of this one, and not with the first Viewer again.
+#[tokio::test]
+async fn container_a_page_can_end_with_a_viewer() -> TestResult {
+    let install = install("people_page_viewer", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let billing = add_project(&install, "Billing").await?;
+    let mut expected = Vec::new();
+    for number in 0..28_usize {
+        let id = person(&install, number).await?;
+        let role = if number == 27 { MAINTAINER } else { VIEWER };
+        changed(&mut ada, &billing, &id, role).await?;
+        expected.push(id);
+    }
+    expected.reverse();
+    let first = people(&mut ada, &billing).await?;
+    assert_eq!(rows_of(&first)[24]["role"], "viewer");
+    let last = next_page(&mut ada, &billing, &first).await?;
+    assert_eq!([ids(&first), ids(&last)].concat(), expected);
+    assert_eq!(last["next_cursor"], Value::Null);
+    end(install, &[&ada], &[ADA]).await
+}
+
 /// `are_approvers_named` and `approver_count` are about the whole Project, on each page.
 #[tokio::test]
 async fn container_the_approvers_are_counted_in_the_whole_project() -> TestResult {

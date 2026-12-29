@@ -105,7 +105,8 @@ test('the ends of both ranges are good', async ({ page, server }) => {
 for (const { name, answer, words } of [
 	{ name: 'a refusal', answer: answers.invalidRequest, words: LIMITS_REFUSED },
 	{ name: 'no database', answer: answers.databaseDown, words: NOT_SAVED },
-	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_SAVED }
+	{ name: 'a page of a proxy', answer: answers.proxyPage, words: NOT_SAVED },
+	{ name: 'an answer of another program', answer: answers.otherProgram, words: NOT_SAVED }
 ]) {
 	test(`${name} at the save is an alert, the values stay, and so does the notice`, async ({
 		page,

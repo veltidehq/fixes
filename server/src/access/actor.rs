@@ -108,7 +108,7 @@ pub async fn has_still_role(
     Ok(role.is_some_and(|role| role >= lowest))
 }
 
-/// One of each role, for the test that compares the answers with the contract.
+/// One of each role, each in a Project of its own.
 #[cfg(test)]
 pub fn examples() -> Vec<RoleInProject> {
     [ProjectRole::Viewer, ProjectRole::Maintainer]
@@ -117,4 +117,29 @@ pub fn examples() -> Vec<RoleInProject> {
             role,
         })
         .to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_an_admin_sees_a_project_without_an_own_role() {
+        let roles = examples();
+        let own: Vec<_> = roles.iter().map(|one| one.project_id).collect();
+        for (is_admin, project_roles, expected) in [
+            (true, vec![], VisibleProjects::All),
+            (true, roles.clone(), VisibleProjects::All),
+            (false, roles, VisibleProjects::Only(own)),
+            (false, vec![], VisibleProjects::Only(vec![])),
+        ] {
+            let actor = Actor {
+                id: Uuid::now_v7(),
+                name: "Ada Lovelace".to_owned(),
+                is_admin,
+                project_roles,
+            };
+            assert_eq!(actor.visible_projects(), expected);
+        }
+    }
 }

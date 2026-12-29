@@ -234,10 +234,12 @@ test('a page that did not know the person learns it by itself', async ({ page, s
 test('the page of a failed sign-in asks for the server only', async ({ page, server }) => {
 	await page.clock.install();
 	server.person = undefined;
+	const answered = page.waitForResponse('**/readyz');
 	await page.goto('/sign-in-failed?reason=expired');
-	await expect.poll(() => server.asked).toBe(1);
-	// A question joins an earlier one that is still open.
+	// A question joins an earlier one that is still open, so the first one must be over.
+	await (await answered).finished();
 	await oneTurn(page);
+	expect(server.asked).toBe(1);
 	await afterThirtySeconds(page, ['**/readyz']);
 	expect(server.asked).toBe(2);
 	await setVisibility(page, 'visible');

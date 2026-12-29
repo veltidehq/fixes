@@ -149,6 +149,16 @@ pub struct Database {
 impl Database {
     /// `test` is a name of small letters and `_`, because the database and its users get it.
     pub async fn create(test: &str) -> TestResult<Self> {
+        Self::create_with(test, "").await
+    }
+
+    /// The same with the locale C, where PostgreSQL knows only the small and capital letters of ASCII.
+    pub async fn create_with_locale_c(test: &str) -> TestResult<Self> {
+        let options = "TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER libc LOCALE 'C'";
+        Self::create_with(test, options).await
+    }
+
+    async fn create_with(test: &str, options: &str) -> TestResult<Self> {
         let (server, first_database) = match std::env::var("FIXES_TEST_DATABASE_URL") {
             Ok(url) if !url.is_empty() => (DatabaseServer::Given, url),
             _ => start_container()?,
@@ -175,7 +185,8 @@ impl Database {
         made.server_url = made
             .new_user(&mut connection, "server", &made.passwords[1])
             .await?;
-        let database = format!("CREATE DATABASE {} OWNER {}", made.name, made.owner());
+        let (name, owner) = (&made.name, made.owner());
+        let database = format!("CREATE DATABASE {name} OWNER {owner} {options}");
         sqlx::query(AssertSqlSafe(database))
             .execute(&mut connection)
             .await?;

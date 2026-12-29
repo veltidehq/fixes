@@ -6,7 +6,9 @@ use super::{MAINTAINER, NAME, NO_ROLE, VIEWER};
 use super::{
     add_project, assert_hidden, change, changed, entries, people, project_path, role_rows, rows_of,
 };
-use crate::people_access::{GRACE, PEOPLE_LIST, add_person, end, refusal, set_admin, signed_in};
+use crate::people_access::{
+    GRACE, PEOPLE_LIST, add_person, change_role, end, refusal, set_admin, signed_in,
+};
 use crate::projects::PROJECTS;
 use crate::running_fixes::Browser;
 use crate::{ADA, ME, TestResult, install};
@@ -125,7 +127,7 @@ async fn container_each_change_of_a_role_has_one_entry_and_the_same_again_has_no
 async fn container_an_admin_needs_no_role_and_keeps_one_after_the_role_admin() -> TestResult {
     let install = install("role_of_admin", "ada@example.com").await?;
     let (mut ada, ada_id) = signed_in(&install, ADA).await?;
-    let (grace, grace_id) = signed_in(&install, GRACE).await?;
+    let (mut grace, grace_id) = signed_in(&install, GRACE).await?;
     let mut projects = Vec::new();
     for name in ["Zebra", "Billing", "Ledger", "Accounts"] {
         projects.push(add_project(&install, name).await?);
@@ -156,7 +158,9 @@ async fn container_an_admin_needs_no_role_and_keeps_one_after_the_role_admin() -
     );
 
     set_admin(&install, &grace_id, true).await?;
-    set_admin(&install, &ada_id, false).await?;
+    // Fixes itself takes the role Admin, because only this operation could take the other roles too.
+    let taken = change_role(&mut grace, &ada_id, false).await?;
+    assert_eq!(taken.status, 200, "{taken:?}");
     assert_eq!(own_roles(&mut ada).await?, json!(roles));
     assert_eq!(listed(&mut ada).await?.len(), 3);
     assert_eq!(ada.get(&project_path(&projects[0])).await?.status, 200);
