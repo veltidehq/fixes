@@ -2,6 +2,7 @@
 // NOTE: each test here has one worker thread, the default of `tokio::test`.
 
 use std::cell::Cell;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use tokio::task::yield_now;
@@ -111,18 +112,20 @@ async fn a_call_keeps_its_place_until_the_check_of_its_answer_ends() {
     assert!(ended_before >= 1, "the fifth call did not wait");
 }
 
+/// The calls are tasks of their own, as in the server. Tokio looks at its timers only when no task is ready.
 #[tokio::test]
-async fn other_work_goes_on_during_a_call_without_end() {
-    let server = Server::new().await;
-    let other_work = async {
-        for _ in 0..50 {
-            sleep(Duration::from_millis(10)).await;
-        }
+async fn other_work_goes_on_during_calls_without_end() {
+    let server = Arc::new(Server::new().await);
+    let endless = || {
+        let server = server.clone();
+        tokio::spawn(async move { server.call("count").await.err() })
     };
-    tokio::select! {
-        answer = server.call("count") => panic!("the call ended first: {:?}", answer.err()),
-        () = other_work => {}
+    let calls = [endless(), endless(), endless(), endless()];
+    for _ in 0..20 {
+        sleep(Duration::from_millis(10)).await;
     }
+    let is_going_on = calls.iter().all(|call| !call.is_finished());
+    assert!(is_going_on, "the timers waited for the calls");
 }
 
 /// Four calls that go on would hold all places until their time ends.

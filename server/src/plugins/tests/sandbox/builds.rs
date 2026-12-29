@@ -52,6 +52,12 @@ async fn the_bytes_of_a_function_times_its_variables_have_a_limit() {
         let locals = "i32 ".repeat(locals);
         format!("(func (local {locals}) {instructions})")
     };
+    // Each change of the type starts a new group of locals, with two bytes, and all groups count.
+    let of_groups = |size: usize, groups: usize| {
+        let instructions = "nop ".repeat(size - 2 - 2 * groups);
+        let locals = "i32 i64 ".repeat(groups / 2);
+        format!("(func (local {locals}) {instructions})")
+    };
     // The parameters in another module do not count.
     let outside = format!(
         "(core module (type (func (param {}))))",
@@ -68,9 +74,11 @@ async fn the_bytes_of_a_function_times_its_variables_have_a_limit() {
     };
     // The limit is 4 MiB: 65,536 bytes times 60 locals and 4 parameters.
     assert_eq!(load(program(function(65_536, 60))).await, None);
+    assert_eq!(load(program(of_groups(65_536, 60))).await, None);
     for inside in [
         function(65_536, 61),
         function(65_537, 60),
+        of_groups(65_537, 60),
         format!(
             "(type (func (param i32 i32 i32 i32 i32))) {}",
             function(65_536, 60)

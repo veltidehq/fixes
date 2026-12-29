@@ -3,12 +3,13 @@
 use std::fmt;
 use std::time::Duration;
 
+use tokio::task::yield_now;
 use tokio::time::timeout;
 use tracing::instrument::WithSubscriber;
 use tracing::subscriber::NoSubscriber;
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{InstancePre, ResourceTable};
-use wasmtime::{Engine, ResourceLimiter, Store};
+use wasmtime::{Engine, ResourceLimiter, Store, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use super::Fault;
@@ -33,6 +34,8 @@ const MAX_COPY: usize = 16 << 20;
 const MAX_RANDOM_BYTES: u64 = 64 << 10;
 /// Streams, timers and other things of WASI that the Plugin holds.
 const MAX_RESOURCES: usize = 1_000;
+/// Also the resources that the program defines itself, which are not in the table of WASI.
+const MAX_HANDLES: usize = 100_000;
 
 /// Wasmtime compares the type of `read` only at a call, and then each event would be a fault.
 pub fn prepare(program: InstancePre<Guest>) -> wasmtime::Result<SignalPluginPre<Guest>> {
@@ -58,8 +61,10 @@ pub async fn call(
     let mut store = Store::new(engine, Guest::new());
     store.limiter(|guest| guest);
     store.set_hostcall_fuel(MAX_COPY);
+    store.set_max_component_handles(MAX_HANDLES);
     store.set_epoch_deadline(1);
-    store.epoch_deadline_async_yield_and_update(1);
+    // Not the yield of wasmtime: Tokio would then look at its timers and sockets only after 61 turns.
+    store.epoch_deadline_callback(|_| Ok(UpdateDeadline::YieldCustom(1, Box::pin(yield_now()))));
     let answer = async {
         let instance = plugin.instantiate_async(&mut store).await?;
         let signals = instance.fixes_plugin_signals();

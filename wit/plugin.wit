@@ -11,6 +11,7 @@ package fixes:plugin@0.1.0;
 /// - 1,000 Signals in an answer, and 16 MiB of data for each copy from the Plugin to Fixes. The answer is one copy.
 ///   Fixes refuses a Signal with more than 1 MiB.
 /// - 1,000 things of WASI at one time, for example streams and timers. A timer counts as two.
+/// - 100,000 handles to resources at one time, also to the ones that the program defines itself.
 /// - 64 KiB for each request for random bytes.
 ///
 /// Fixes refuses a program that goes above one of these limits:

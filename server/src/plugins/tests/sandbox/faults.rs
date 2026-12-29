@@ -143,6 +143,27 @@ async fn a_plugin_holds_at_most_1000_things_of_the_server() {
     assert!(server.call([0; 500]).await.unwrap().is_empty());
 }
 
+#[tokio::test]
+async fn a_plugin_holds_at_most_100_000_handles_of_its_own() {
+    let program = Component {
+        outside: "(type $thing (resource (rep i32))) (core func $new (canon resource.new $thing))"
+            .to_owned(),
+        // The length of the body is the number of handles.
+        memory: "4",
+        inside: r#"(import "own" "new" (func $new (param i32) (result i32)))"#.to_owned(),
+        with: r#"(with "own" (instance (export "new" (func $new))))"#,
+        read: "(loop
+          (drop (call $new (i32.const 1)))
+          (local.set 3 (i32.sub (local.get 3) (i32.const 1)))
+          (br_if 0 (local.get 3)))
+        i32.const 32",
+    };
+    let server = Server::with(program.program()).await;
+    assert!(server.call(vec![0; 100_000]).await.unwrap().is_empty());
+    let fault = server.call(vec![0; 100_001]).await.err();
+    assert_eq!(fault, stopped(WRONG_ANSWER));
+}
+
 /// One level needs 32 bytes, which depends on the compiler. So both depths have some distance from the limit.
 #[tokio::test]
 async fn the_calls_inside_a_plugin_have_512_kibibytes() {

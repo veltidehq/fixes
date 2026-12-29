@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use serde_json::json;
 use tracing::Level;
 
-use super::programs::Component;
+use super::programs::{Component, binary};
 use super::{Server, connection};
 use crate::plugins::tests::log::{Log, SECRET};
 use crate::plugins::tests::{smallest, with};
@@ -100,26 +100,35 @@ async fn a_warning_has_its_connection_when_only_warnings_are_shown() {
     }
 }
 
-/// The build has its own threads, so each new thread gets the log too.
+/// The build has its own threads, so each new thread gets a log too. The caller has another one, because wasmtime writes
+/// some lines of its own there.
 #[test]
-fn the_build_of_a_program_writes_nothing_to_the_log() {
-    let log = Log::default();
+fn a_load_writes_nothing_to_the_log() {
+    let (log, of_caller) = (Log::default(), Log::default());
     let of_thread = log.clone();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .on_thread_start(move || std::mem::forget(of_thread.everything()))
         .build()
         .unwrap();
+    let sandbox = Sandbox::new().unwrap();
+    let _guard = of_caller.everything();
     let load = async {
+        tracing::trace!("the caller");
         // Proves that the log sees these threads.
         let line = tokio::task::spawn_blocking(|| tracing::trace!("a thread of a build"));
         line.await.unwrap();
-        let program = Component::default().program();
-        Sandbox::new().unwrap().load(program).await.err()
+        let good = sandbox.load(Component::default().program()).await;
+        // The step after the build refuses this one.
+        let refused = sandbox.load(binary("(component)")).await;
+        (good.is_ok(), refused.is_err())
     };
-    assert_eq!(runtime.block_on(load), None);
+    assert_eq!(runtime.block_on(load), (true, true));
     let text = log.text();
     assert!(text.contains("a thread of a build"));
     assert_eq!(text.lines().count(), 1, "{text}");
+    let text = of_caller.text();
+    assert!(text.contains("the caller"));
+    assert_eq!(lines_of_fixes(&text), 1, "{text}");
 }
 
 /// Wasmtime repeats this number in its error, and the Plugin took it from the event.
