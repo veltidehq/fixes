@@ -1,0 +1,206 @@
+[
+  {
+    "format_version": "1.0",
+    "key": "1117540176",
+    "event_id": "e4874d664c3540c1a32eab185f12c5ab",
+    "title": "ExportError: export failed",
+    "url": "https://sentry.io/organizations/acme/issues/1117540176/events/e4874d664c3540c1a32eab185f12c5ab/",
+    "severity": "error",
+    "occurred_at": "2026-08-19T21:06:17.677000Z",
+    "release": "shop@1.4.2",
+    "environment": "production",
+    "rule": {
+      "id": "123",
+      "name": "Very Important Alert!"
+    },
+    "labels": [
+      {
+        "name": "environment",
+        "value": "production"
+      },
+      {
+        "name": "level",
+        "value": "error"
+      },
+      {
+        "name": "release",
+        "value": "shop@1.4.2"
+      },
+      {
+        "name": "user",
+        "value": "id:42"
+      }
+    ],
+    "errors": [
+      {
+        "type": "ExportError",
+        "message": "export failed",
+        "module": "app.export",
+        "frames": [
+          {
+            "file": "app/export.py",
+            "function": "run",
+            "line": 40,
+            "is_application_code": true
+          },
+          {
+            "file": "lib/web.py",
+            "function": "handle",
+            "line": 5,
+            "is_application_code": false
+          }
+        ],
+        "details": [
+          {
+            "name": "mechanism.type",
+            "value": "logging"
+          },
+          {
+            "name": "mechanism.handled",
+            "value": "false"
+          }
+        ]
+      },
+      {
+        "type": "KeyError",
+        "message": "'price'",
+        "frames": [
+          {
+            "file": "app/rows.py",
+            "path": "/srv/app/rows.py",
+            "module": "app.rows",
+            "function": "to_row",
+            "line": 12,
+            "column": 16,
+            "is_application_code": true,
+            "code": {
+              "first_line": 11,
+              "lines": [
+                "def to_row(o, note):",
+                "  return o['price']",
+                ""
+              ]
+            },
+            "variables": [
+              {
+                "name": "o",
+                "value": "{}"
+              },
+              {
+                "name": "note",
+                "value": ""
+              }
+            ]
+          },
+          {
+            "file": "app/export.py",
+            "path": "/srv/app/export.py",
+            "module": "app.export",
+            "function": "read_rows",
+            "line": 31,
+            "is_application_code": true
+          }
+        ]
+      }
+    ],
+    "history": [
+      {
+        "occurred_at": "2026-08-19T21:06:09.25Z",
+        "category": "auth",
+        "severity": "info",
+        "message": "signed in",
+        "details": [
+          {
+            "name": "type",
+            "value": "default"
+          }
+        ]
+      },
+      {
+        "occurred_at": "2026-08-19T21:06:10.5Z",
+        "category": "httplib",
+        "severity": "warning",
+        "details": [
+          {
+            "name": "type",
+            "value": "http"
+          },
+          {
+            "name": "data.method",
+            "value": "GET"
+          },
+          {
+            "name": "data.url",
+            "value": "https://api.example.com/p"
+          },
+          {
+            "name": "data.status_code",
+            "value": "200"
+          }
+        ]
+      }
+    ],
+    "details": [
+      {
+        "name": "project",
+        "value": "1"
+      },
+      {
+        "name": "culprit",
+        "value": "app.export in run"
+      },
+      {
+        "name": "location",
+        "value": "app/export.py"
+      },
+      {
+        "name": "type",
+        "value": "error"
+      },
+      {
+        "name": "platform",
+        "value": "python"
+      },
+      {
+        "name": "hashes",
+        "value": "29f7ffc4903a8a990408b80a3b4c95a2"
+      },
+      {
+        "name": "request.url",
+        "value": "https://shop.example.com/export"
+      },
+      {
+        "name": "request.method",
+        "value": "POST"
+      },
+      {
+        "name": "request.query_string.format",
+        "value": "csv"
+      },
+      {
+        "name": "request.headers.User-Agent",
+        "value": "Mozilla/5.0"
+      },
+      {
+        "name": "user.id",
+        "value": "42"
+      },
+      {
+        "name": "user.email",
+        "value": "a@example.com"
+      },
+      {
+        "name": "user.ip_address",
+        "value": "203.0.113.7"
+      },
+      {
+        "name": "contexts.runtime.name",
+        "value": "CPython"
+      },
+      {
+        "name": "contexts.runtime.version",
+        "value": "3.13.1"
+      }
+    ]
+  }
+]

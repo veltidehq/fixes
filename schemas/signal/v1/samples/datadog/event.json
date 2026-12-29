@@ -1,0 +1,27 @@
+{
+  "id": "1234567",
+  "alert_id": "1234",
+  "alert_cycle_key": "8412345678901234567",
+  "aggreg_key": "9bd4ac319bd4ac319bd4ac319bd4ac3",
+  "event_type": "query_alert_monitor",
+  "title": "[Triggered on {host:web-1}] High load",
+  "text": "Load is high on web-1",
+  "body": "Load is high on web-1 @webhook-signals",
+  "alert_transition": "Triggered",
+  "alert_type": "error",
+  "alert_status": "system.load.1 over host:web-1 was > 4 at least once during the last 5m",
+  "alert_metric": "system.load.1",
+  "alert_query": "max(last_5m):avg:system.load.1{*} by {host} > 4",
+  "alert_scope": "host:web-1",
+  "alert_priority": "P2",
+  "priority": "normal",
+  "tags": "monitor, host:web-1, service:shop",
+  "link": "https://app.datadoghq.com/event/jump_to?event_id=1234567",
+  "snapshot": "https://p.datadoghq.com/path-to-snapshot",
+  "date": "1787173577000",
+  "last_updated": "1787173577000",
+  "org": {
+    "id": "11023",
+    "name": "Acme"
+  }
+}

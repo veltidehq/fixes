@@ -1,0 +1,65 @@
+[
+  {
+    "format_version": "1.0",
+    "key": "444500041",
+    "reference": "42",
+    "event_id": "72d3162e-cc78-11e3-81ab-4c9367dc0958",
+    "title": "CSV export returns 500",
+    "text": "The export of all orders fails.\n\n1. Open **Orders**\n2. Select *Export*",
+    "url": "https://github.com/acme/shop/issues/42",
+    "state": "active",
+    "started_at": "2026-05-15T15:20:18Z",
+    "occurred_at": "2026-05-15T15:24:02Z",
+    "labels": [
+      {
+        "name": "bug"
+      }
+    ],
+    "details": [
+      {
+        "name": "action",
+        "value": "edited"
+      },
+      {
+        "name": "changes.title.from",
+        "value": "Export broken"
+      },
+      {
+        "name": "issue.user.login",
+        "value": "octocat"
+      },
+      {
+        "name": "issue.author_association",
+        "value": "OWNER"
+      },
+      {
+        "name": "issue.locked",
+        "value": "false"
+      },
+      {
+        "name": "issue.comments",
+        "value": "3"
+      },
+      {
+        "name": "repository.full_name",
+        "value": "acme/shop"
+      },
+      {
+        "name": "repository.private",
+        "value": "false"
+      },
+      {
+        "name": "repository.html_url",
+        "value": "https://github.com/acme/shop"
+      },
+      {
+        "name": "repository.default_branch",
+        "value": "main"
+      },
+      {
+        "name": "sender.login",
+        "value": "hubot"
+      }
+    ]
+  }
+]

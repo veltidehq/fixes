@@ -1,0 +1,80 @@
+[
+  {
+    "format_version": "1.0",
+    "key": "1234 host:web-1",
+    "event_id": "1234567",
+    "title": "[Triggered on {host:web-1}] High load",
+    "text": "Load is high on web-1",
+    "url": "https://app.datadoghq.com/event/jump_to?event_id=1234567",
+    "state": "active",
+    "severity": "error",
+    "occurred_at": "2026-08-19T21:06:17Z",
+    "rule": {
+      "id": "1234",
+      "query": "max(last_5m):avg:system.load.1{*} by {host} > 4"
+    },
+    "labels": [
+      {
+        "name": "monitor"
+      },
+      {
+        "name": "host",
+        "value": "web-1"
+      },
+      {
+        "name": "service",
+        "value": "shop"
+      }
+    ],
+    "details": [
+      {
+        "name": "alert_cycle_key",
+        "value": "8412345678901234567"
+      },
+      {
+        "name": "aggreg_key",
+        "value": "9bd4ac319bd4ac319bd4ac319bd4ac3"
+      },
+      {
+        "name": "event_type",
+        "value": "query_alert_monitor"
+      },
+      {
+        "name": "alert_transition",
+        "value": "Triggered"
+      },
+      {
+        "name": "alert_status",
+        "value": "system.load.1 over host:web-1 was > 4 at least once during the last 5m"
+      },
+      {
+        "name": "alert_metric",
+        "value": "system.load.1"
+      },
+      {
+        "name": "alert_scope",
+        "value": "host:web-1"
+      },
+      {
+        "name": "alert_priority",
+        "value": "P2"
+      },
+      {
+        "name": "priority",
+        "value": "normal"
+      },
+      {
+        "name": "snapshot",
+        "value": "https://p.datadoghq.com/path-to-snapshot"
+      },
+      {
+        "name": "org.id",
+        "value": "11023"
+      },
+      {
+        "name": "org.name",
+        "value": "Acme"
+      }
+    ]
+  }
+]

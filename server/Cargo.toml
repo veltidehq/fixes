@@ -16,6 +16,8 @@ hyper = { version = "=1.13.1", features = ["http1", "server"] }
 hyper-util = { version = "=0.1.22", features = ["server-graceful", "service", "tokio"] }
 jiff = { version = "=0.2.46", default-features = false, features = ["std"] }
 jiff-sqlx = { version = "=0.2.2", default-features = false, features = ["postgres"] }
+# Without the default features, which load a schema from the network or a file.
+jsonschema = { version = "=0.61.2", default-features = false }
 openidconnect = { version = "=4.1.0", default-features = false, features = ["accept-string-booleans"] }
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
 rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "std", "tls12", "logging"] }

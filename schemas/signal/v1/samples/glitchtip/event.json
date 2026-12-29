@@ -1,0 +1,51 @@
+{
+  "text": "GlitchTip Alert (2 issues)",
+  "attachments": [
+    {
+      "title": "KeyError: 'price'",
+      "title_link": "https://glitchtip.example.com/acme/issues/1234",
+      "text": "app.rows in to_row",
+      "color": "#e52b50",
+      "fields": [
+        {
+          "title": "Project",
+          "value": "shop",
+          "short": true
+        },
+        {
+          "title": "Environment",
+          "value": "production",
+          "short": true
+        },
+        {
+          "title": "Server Name",
+          "value": "web-1",
+          "short": true
+        },
+        {
+          "title": "Release",
+          "value": "shop@1.4.2",
+          "short": false
+        }
+      ],
+      "mrkdown_in": [
+        "text"
+      ]
+    },
+    {
+      "title": "Timeout in worker",
+      "title_link": "https://glitchtip.example.com/acme/issues/1240",
+      "color": "#e9b949",
+      "fields": [
+        {
+          "title": "Project",
+          "value": "shop",
+          "short": true
+        }
+      ],
+      "mrkdown_in": [
+        "text"
+      ]
+    }
+  ]
+}

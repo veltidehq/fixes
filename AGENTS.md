@@ -59,7 +59,9 @@ reason and the proof for each check.
   A list over Projects takes `Actor::visible_projects`, and filters in SQL before the page.
   If it is not a GET, it also needs `x-audit`: the values of `AuditAction` that it writes, or `none` with a reason in the test in `httpapi/tests/contract.rs`.
   Then add its calls to `container_each_action_of_the_contract_writes_its_entry` (`server/tests/audit_record/mod.rs`), which fails without them.
-- Planned: `schemas/signal/`, `wit/`, `plugins/` and `plugin-kit/`.
+- `schemas/signal/`: the public Signal format as a JSON Schema, with an event and the Signals of each tool in `v1/samples/`. Its text has no term
+  that only Fixes uses. `server/src/plugins/` checks each text of a Plugin against it. A new field raises `format_version`.
+- Planned: `wit/`, `plugins/` and `plugin-kit/`.
 
 ## Code rules
 

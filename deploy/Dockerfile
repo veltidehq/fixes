@@ -9,6 +9,7 @@ RUN npm run build
 FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
+COPY schemas schemas
 COPY server server
 # The caches make a second build fast. A cache is not part of the image, so the program is copied out of it.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

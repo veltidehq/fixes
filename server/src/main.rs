@@ -6,6 +6,15 @@ mod agent;
 mod database;
 mod github;
 mod httpapi;
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "Story 2.5 calls it for each answer of a Plugin"
+    )
+)]
+mod plugins;
 #[path = "main/ports.rs"]
 mod ports;
 mod projects;

@@ -1,0 +1,309 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Signal",
+  "description": "One report of a tool: one issue, one group of errors or one alert. A field that the tool does not supply is absent. The whole text has at most 1048576 bytes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "key", "title"],
+  "properties": {
+    "format_version": {
+      "description": "The version of this format. Each later field raises the second number.",
+      "const": "1.0"
+    },
+    "key": {
+      "description": "What the report is about, in the words of the tool. The same for each repeat, for example the ID of an issue or the fingerprint of an alert.",
+      "$ref": "#/$defs/short_text"
+    },
+    "reference": {
+      "description": "The short ID that people use, for example the issue number 42.",
+      "$ref": "#/$defs/short_text"
+    },
+    "event_id": {
+      "description": "The ID of this one event.",
+      "$ref": "#/$defs/short_text"
+    },
+    "title": {
+      "description": "What happened, in one line.",
+      "$ref": "#/$defs/short_text"
+    },
+    "text": {
+      "description": "The full text of the report.",
+      "$ref": "#/$defs/long_text"
+    },
+    "url": {
+      "description": "The page of the report in the tool.",
+      "$ref": "#/$defs/address"
+    },
+    "state": {
+      "description": "Whether the report still holds. Absent: not known, so read it as active.",
+      "enum": ["active", "ended"]
+    },
+    "severity": {
+      "description": "How serious the report is, in the words of the tool.",
+      "$ref": "#/$defs/short_text"
+    },
+    "started_at": {
+      "description": "When it began. The same in each repeat while it is active.",
+      "$ref": "#/$defs/time"
+    },
+    "occurred_at": {
+      "description": "When this event occurred.",
+      "$ref": "#/$defs/time"
+    },
+    "ended_at": {
+      "description": "When it ended. Absent while it is active.",
+      "$ref": "#/$defs/time"
+    },
+    "release": {
+      "description": "The release of the software that failed.",
+      "$ref": "#/$defs/short_text"
+    },
+    "environment": {
+      "description": "Where the software that failed was in use, for example production.",
+      "$ref": "#/$defs/short_text"
+    },
+    "rule": {
+      "description": "The alert rule or monitor that sent the report. It has an ID, a name or both.",
+      "$ref": "#/$defs/rule"
+    },
+    "labels": {
+      "description": "Issue labels, tags or alert labels.",
+      "$ref": "#/$defs/named_values"
+    },
+    "errors": {
+      "description": "The first error is the one that the tool reports. Each next one caused the one before it, or the one at the position cause_of.",
+      "type": "array",
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/error" }
+    },
+    "history": {
+      "description": "What the software did before the error (breadcrumbs), the oldest step first.",
+      "type": "array",
+      "maxItems": 500,
+      "items": { "$ref": "#/$defs/step" }
+    },
+    "details": {
+      "description": "All other data, for example request.method or a measured value.",
+      "$ref": "#/$defs/named_values"
+    },
+    "is_shortened": {
+      "description": "True when the writer cut something to stay within a limit.",
+      "type": "boolean"
+    }
+  },
+  "$defs": {
+    "short_text": {
+      "description": "A text that is not empty and has no NUL.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^[^\\u0000]*$"
+    },
+    "long_text": {
+      "description": "A long text that is not empty and has no NUL.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 65536,
+      "pattern": "^[^\\u0000]*$"
+    },
+    "value": {
+      "description": "A long text without NUL. It can be empty, because an empty value is information.",
+      "type": "string",
+      "maxLength": 65536,
+      "pattern": "^[^\\u0000]*$"
+    },
+    "address": {
+      "description": "An address that starts with http:// or https:// and a host, without a user name or password.",
+      "type": "string",
+      "maxLength": 8192,
+      "format": "uri",
+      "pattern": "^https?://(\\[[0-9A-Fa-f:.]+\\]|[^/?#@:\\[\\]]+)(:[0-9]*)?([/?#]|$)"
+    },
+    "time": {
+      "description": "A time of RFC 3339 with an offset, for example 2026-04-15T15:50:20+02:00. The second has at most 9 decimal places.",
+      "type": "string",
+      "maxLength": 40,
+      "format": "date-time",
+      "pattern": "^[^.]*(\\.[0-9]{1,9}[^0-9].*)?$"
+    },
+    "line_number": {
+      "description": "A position in a file.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "named_values": {
+      "description": "A list of names with an optional value. A name can occur more than one time.",
+      "type": "array",
+      "maxItems": 1000,
+      "items": {
+        "description": "One name with its value.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {
+            "description": "The name, in the words of the tool.",
+            "$ref": "#/$defs/short_text"
+          },
+          "value": {
+            "description": "The value as a text, also for a number.",
+            "$ref": "#/$defs/value"
+          }
+        }
+      }
+    },
+    "rule": {
+      "description": "An alert rule or a monitor.",
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [{ "required": ["id"] }, { "required": ["name"] }],
+      "properties": {
+        "id": {
+          "description": "The ID of the rule in the tool.",
+          "$ref": "#/$defs/short_text"
+        },
+        "name": {
+          "description": "The name of the rule in the tool.",
+          "$ref": "#/$defs/short_text"
+        },
+        "url": {
+          "description": "The page of the rule in the tool.",
+          "$ref": "#/$defs/address"
+        },
+        "query": {
+          "description": "What the rule measures, in the query language of the tool.",
+          "$ref": "#/$defs/long_text"
+        }
+      }
+    },
+    "error": {
+      "description": "One error. Each field is optional, but at least one is there.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "type": {
+          "description": "The type or class of the error.",
+          "$ref": "#/$defs/long_text"
+        },
+        "message": {
+          "description": "The text of the error.",
+          "$ref": "#/$defs/long_text"
+        },
+        "module": {
+          "description": "The module or package that defines the type.",
+          "$ref": "#/$defs/long_text"
+        },
+        "frames": {
+          "description": "The stack trace. The call that failed is first.",
+          "type": "array",
+          "maxItems": 500,
+          "items": { "$ref": "#/$defs/frame" }
+        },
+        "details": {
+          "description": "All other data about this error.",
+          "$ref": "#/$defs/named_values"
+        },
+        "cause_of": {
+          "description": "The position in errors, from 0, of the error that this one caused. Absent: the one before it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 99
+        }
+      }
+    },
+    "frame": {
+      "description": "One call of a stack trace.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "description": "The file as the tool shows it, for example app/rows.py.",
+          "$ref": "#/$defs/long_text"
+        },
+        "path": {
+          "description": "The full path of the file on the machine.",
+          "$ref": "#/$defs/long_text"
+        },
+        "module": {
+          "description": "The module or package of the function.",
+          "$ref": "#/$defs/long_text"
+        },
+        "function": {
+          "description": "The name of the function.",
+          "$ref": "#/$defs/long_text"
+        },
+        "line": {
+          "description": "The number of the line in the file.",
+          "$ref": "#/$defs/line_number"
+        },
+        "column": {
+          "description": "The number of the column in the line.",
+          "$ref": "#/$defs/line_number"
+        },
+        "is_application_code": {
+          "description": "True for code of the application, false for code of a library.",
+          "type": "boolean"
+        },
+        "code": {
+          "description": "The lines of code around the call.",
+          "$ref": "#/$defs/code"
+        },
+        "variables": {
+          "description": "The variables of the function at this call.",
+          "$ref": "#/$defs/named_values"
+        },
+        "details": {
+          "description": "All other data about this call.",
+          "$ref": "#/$defs/named_values"
+        }
+      }
+    },
+    "code": {
+      "description": "Lines of code that follow each other in a file.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lines"],
+      "properties": {
+        "first_line": {
+          "description": "The number of the first of these lines in the file.",
+          "$ref": "#/$defs/line_number"
+        },
+        "lines": {
+          "description": "The lines. A line can be empty.",
+          "type": "array",
+          "maxItems": 100,
+          "items": { "$ref": "#/$defs/value" }
+        }
+      }
+    },
+    "step": {
+      "description": "One step of the history.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "occurred_at": {
+          "description": "When this step occurred.",
+          "$ref": "#/$defs/time"
+        },
+        "category": {
+          "description": "The kind of the step, in the words of the tool.",
+          "$ref": "#/$defs/short_text"
+        },
+        "severity": {
+          "description": "How serious the step is, in the words of the tool.",
+          "$ref": "#/$defs/short_text"
+        },
+        "message": {
+          "description": "The text of the step.",
+          "$ref": "#/$defs/long_text"
+        },
+        "details": {
+          "description": "All other data about this step.",
+          "$ref": "#/$defs/named_values"
+        }
+      }
+    }
+  }
+}

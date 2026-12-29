@@ -24,7 +24,17 @@ deploy:
 dev:
   server:
     image: ${OKTETO_BUILD_SERVER_DEV_IMAGE}
-    command: ["cargo", "watch", "--why", "--watch", "server", "--watch", "Cargo.toml", "--watch", "Cargo.lock", "--ignore", "server/tests/**", "-x", "run --locked --package fixes-server"]
+    command:
+      - cargo
+      - watch
+      - --why
+      - --watch=server
+      - --watch=schemas
+      - --watch=Cargo.toml
+      - --watch=Cargo.lock
+      - --ignore=server/tests/**
+      - -x
+      - run --locked --package fixes-server
     workdir: /usr/src/fixes
     # FIXES_ENCRYPTION_KEY and the database settings come from deploy/dev/stack.yaml.
     environment:

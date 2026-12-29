@@ -1,0 +1,43 @@
+[
+  {
+    "format_version": "1.0",
+    "key": "1234",
+    "title": "KeyError: 'price'",
+    "text": "app.rows in to_row",
+    "url": "https://glitchtip.example.com/acme/issues/1234",
+    "release": "shop@1.4.2",
+    "environment": "production",
+    "labels": [
+      {
+        "name": "Server Name",
+        "value": "web-1"
+      }
+    ],
+    "details": [
+      {
+        "name": "Project",
+        "value": "shop"
+      },
+      {
+        "name": "color",
+        "value": "#e52b50"
+      }
+    ]
+  },
+  {
+    "format_version": "1.0",
+    "key": "1240",
+    "title": "Timeout in worker",
+    "url": "https://glitchtip.example.com/acme/issues/1240",
+    "details": [
+      {
+        "name": "Project",
+        "value": "shop"
+      },
+      {
+        "name": "color",
+        "value": "#e9b949"
+      }
+    ]
+  }
+]

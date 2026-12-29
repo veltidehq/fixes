@@ -1,0 +1,54 @@
+{
+  "receiver": "signals",
+  "status": "firing",
+  "state": "alerting",
+  "orgId": 1,
+  "version": "1",
+  "groupKey": "{}:{alertname=\"Disk full\", grafana_folder=\"Infra\"}",
+  "truncatedAlerts": 0,
+  "title": "[FIRING:1] Disk full Infra (db-1)",
+  "message": "**Firing**\n\nValue: B=93.2, C=1\n",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "Disk full",
+        "grafana_folder": "Infra",
+        "host": "db-1"
+      },
+      "annotations": {
+        "summary": "Disk almost full",
+        "description": "The disk of db-1 is full in about one hour."
+      },
+      "startsAt": "2026-04-15T15:50:20+02:00",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://grafana.example.com/alerting/grafana/cfj2nzmpo21hcf/view?orgId=1",
+      "fingerprint": "41427831fa75cd25",
+      "silenceURL": "https://grafana.example.com/alerting/silence/new?alertmanager=grafana&matcher=__alert_rule_uid__%3Dcfj2nzmpo21hcf&matcher=host%3Ddb-1&orgId=1",
+      "dashboardURL": "https://grafana.example.com/d/abc123?from=1776257420000&orgId=1&to=1776261020000",
+      "panelURL": "https://grafana.example.com/d/abc123?from=1776257420000&orgId=1&to=1776261020000&viewPanel=4",
+      "imageURL": "https://img.example.com/a.png",
+      "ruleUID": "cfj2nzmpo21hcf",
+      "values": {
+        "B": 93.2,
+        "C": 1
+      },
+      "valueString": "[ var='B' labels={host=db-1} type='reduce' value=93.2 ], [ var='C' labels={host=db-1} type='threshold' value=1 ]",
+      "orgId": 1
+    }
+  ],
+  "groupLabels": {
+    "alertname": "Disk full",
+    "grafana_folder": "Infra"
+  },
+  "commonLabels": {
+    "alertname": "Disk full",
+    "grafana_folder": "Infra",
+    "host": "db-1"
+  },
+  "commonAnnotations": {
+    "summary": "Disk almost full",
+    "description": "The disk of db-1 is full in about one hour."
+  },
+  "externalURL": "https://grafana.example.com/"
+}

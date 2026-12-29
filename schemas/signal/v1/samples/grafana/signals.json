@@ -1,0 +1,60 @@
+[
+  {
+    "format_version": "1.0",
+    "key": "41427831fa75cd25",
+    "title": "Disk almost full",
+    "text": "The disk of db-1 is full in about one hour.",
+    "url": "https://grafana.example.com/d/abc123?from=1776257420000&orgId=1&to=1776261020000&viewPanel=4",
+    "state": "active",
+    "started_at": "2026-04-15T15:50:20+02:00",
+    "rule": {
+      "id": "cfj2nzmpo21hcf",
+      "name": "Disk full",
+      "url": "https://grafana.example.com/alerting/grafana/cfj2nzmpo21hcf/view?orgId=1"
+    },
+    "labels": [
+      {
+        "name": "alertname",
+        "value": "Disk full"
+      },
+      {
+        "name": "grafana_folder",
+        "value": "Infra"
+      },
+      {
+        "name": "host",
+        "value": "db-1"
+      }
+    ],
+    "details": [
+      {
+        "name": "values.B",
+        "value": "93.2"
+      },
+      {
+        "name": "values.C",
+        "value": "1"
+      },
+      {
+        "name": "valueString",
+        "value": "[ var='B' labels={host=db-1} type='reduce' value=93.2 ], [ var='C' labels={host=db-1} type='threshold' value=1 ]"
+      },
+      {
+        "name": "silenceURL",
+        "value": "https://grafana.example.com/alerting/silence/new?alertmanager=grafana&matcher=__alert_rule_uid__%3Dcfj2nzmpo21hcf&matcher=host%3Ddb-1&orgId=1"
+      },
+      {
+        "name": "dashboardURL",
+        "value": "https://grafana.example.com/d/abc123?from=1776257420000&orgId=1&to=1776261020000"
+      },
+      {
+        "name": "imageURL",
+        "value": "https://img.example.com/a.png"
+      },
+      {
+        "name": "orgId",
+        "value": "1"
+      }
+    ]
+  }
+]

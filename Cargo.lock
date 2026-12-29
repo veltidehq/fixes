@@ -1616,6 +1616,7 @@ dependencies = [
  "hyper-util",
  "jiff 0.2.46",
  "jiff-sqlx",
+ "jsonschema",
  "k8s-openapi",
  "kube",
  "oci-client",

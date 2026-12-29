@@ -1,0 +1,56 @@
+{
+  "version": "4",
+  "groupKey": "{}:{alertname=\"HighErrorRate\"}",
+  "truncatedAlerts": 0,
+  "receiver": "signals",
+  "status": "firing",
+  "notification_reason": "new alerts in the group",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "HighErrorRate",
+        "service": "shop",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "Error rate of shop above 5%",
+        "description": "Current value: 7.2%",
+        "runbook_url": "https://wiki.example.com/errors"
+      },
+      "startsAt": "2026-08-19T21:06:17.677Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "http://prometheus.example.com/graph?g0.expr=error_rate+%3E+0.05&g0.tab=1",
+      "fingerprint": "c6eadffa33fcdf37"
+    },
+    {
+      "status": "resolved",
+      "labels": {
+        "alertname": "HighErrorRate",
+        "service": "billing",
+        "severity": "critical"
+      },
+      "annotations": {
+        "summary": "Error rate of billing above 5%",
+        "description": "Current value: 5.4%",
+        "runbook_url": "https://wiki.example.com/errors"
+      },
+      "startsAt": "2026-08-19T20:51:02.12Z",
+      "endsAt": "2026-08-19T21:05:47.12Z",
+      "generatorURL": "http://prometheus.example.com/graph?g0.expr=error_rate+%3E+0.05&g0.tab=1",
+      "fingerprint": "1f0d1f0d7c2b7c2b"
+    }
+  ],
+  "groupLabels": {
+    "alertname": "HighErrorRate"
+  },
+  "commonLabels": {
+    "alertname": "HighErrorRate",
+    "severity": "critical"
+  },
+  "commonAnnotations": {
+    "runbook_url": "https://wiki.example.com/errors"
+  },
+  "routeLabels": {},
+  "externalURL": "http://alertmanager.example.com"
+}
