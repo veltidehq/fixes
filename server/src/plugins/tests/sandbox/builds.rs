@@ -88,6 +88,24 @@ async fn the_bytes_of_a_function_times_its_variables_have_a_limit() {
     }
 }
 
+/// The build repeats the imports of a module for each of its instances: 21 KB needed more than 4 GB before this rule.
+#[tokio::test]
+async fn the_instances_of_modules_in_a_component_count_for_each_start() {
+    let program = |modules: usize, starts: usize| {
+        let modules = "(core instance (instantiate $empty))".repeat(modules);
+        let starts = "(instance (instantiate $starts))".repeat(starts);
+        Component::with_outside(format!(
+            "(component $starts (core module $empty) {modules}) {starts}"
+        ))
+    };
+    // The program has one instance of a module and one of a component more.
+    assert_eq!(load(program(1, 6)).await, None);
+    for (modules, starts, all) in [(1, 7, 9), (2, 3, 9), (8, 0, 9), (900, 98, 900)] {
+        let cause = format!("it has {all} instances of modules");
+        assert_no_plugin(program(modules, starts), &cause).await;
+    }
+}
+
 /// The build of a refused program can need gigabytes, so a refusal takes much less time than a build.
 #[tokio::test]
 async fn a_program_is_refused_before_its_build() {

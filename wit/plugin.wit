@@ -15,11 +15,12 @@ package fixes:plugin@0.1.0;
 /// - 64 KiB for each request for random bytes.
 ///
 /// Fixes refuses a program that goes above one of these limits:
-/// - 4 MiB, 20,000 functions in all modules together, and 128 KiB for one function.
+/// - 4 MiB for the whole file, 20,000 functions in all modules together, and 128 KiB for one function.
 /// - 4 MiB for the bytes of a function multiplied by its variables. Its variables are its locals and the most parameters
 ///   of a function type in its module.
 /// - One memory, which starts with at most 64 MiB, and 8 tables of 20,000 entries.
 /// - 8 modules, and 8 instances of modules with 1 MiB for the state of all together, and 100 instances of components.
+///   An instance of a module in a component inside counts one time for each instance of a component.
 /// - 1 MiB for the structure multiplied by the instances of components, which count as at least 1. The structure is all
 ///   sections of components, without modules, the components themselves and custom sections.
 ///

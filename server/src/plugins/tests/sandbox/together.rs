@@ -129,7 +129,7 @@ async fn other_work_goes_on_during_calls_without_end() {
     assert!(is_going_on, "the timers waited for the calls");
 }
 
-/// Wasmtime interrupts only loops and the start of a function, and this one has neither. Its calls copy 1 MiB each.
+/// Wasmtime interrupts a loop and the start of a function, but not a call to the server. These copy 1 MiB each.
 #[tokio::test]
 async fn other_work_goes_on_during_calls_of_the_server_without_a_loop() {
     let output = r#"(import "wasi:io/error@0.2.0" (instance $io (export "error" (type (sub resource)))))
@@ -182,8 +182,8 @@ async fn other_work_goes_on_during_calls_of_the_server_without_a_loop() {
         () = other_work => unreachable!(),
     };
     assert_eq!(fault, Some(Fault::TooMuchTime { limit: TIME }));
-    // A turn has 10 ms and the rest of a copy, so there are up to 500.
-    assert!(turns >= 50, "{turns} turns");
+    // A turn has 10 ms and the rest of a copy, so there are up to 500. With more, the call waits too often.
+    assert!((50..=600).contains(&turns), "{turns} turns");
 }
 
 /// Four calls that go on would hold all places until their time ends.

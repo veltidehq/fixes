@@ -98,6 +98,14 @@ async fn an_import_that_is_not_wasi_0_2_is_refused() {
     ] {
         assert_no_plugin(import(name, item), name).await;
     }
+
+    // One wrong import is enough, after a good one and before it. With one type for both, they are in one section.
+    let good = r#"(import "wasi:random/random@0.2.0" (instance (type $empty)))"#;
+    let wrong = r#"(import "other:host/api@1.0.0" (instance (type $empty)))"#;
+    for [first, second] in [[good, wrong], [wrong, good]] {
+        let imports = format!("(type $empty (instance)) {first} {second}");
+        assert_no_plugin(Component::with_outside(imports), "other:host/api@1.0.0").await;
+    }
 }
 
 #[tokio::test]
@@ -221,7 +229,8 @@ async fn a_program_has_at_most_8_instances_of_modules() {
         Component::with_outside(format!("(core module $empty) {others}"))
     };
     assert_eq!(load(instances(8)).await, None);
-    assert_no_plugin(instances(9), "instances").await;
+    // The text of Fixes: wasmtime has the same limit, but it counts only after the build.
+    assert_no_plugin(instances(9), "it has 9 instances of modules").await;
 }
 
 /// Wasmtime needs 16 bytes for each global, and some more for the instance itself.

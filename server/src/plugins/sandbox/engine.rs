@@ -8,7 +8,7 @@ use wasmtime::{Config, Engine, PoolingAllocationConfig};
 use super::guest::MAX_MEMORY;
 use super::{Fault, no_engine};
 
-const MAX_MODULE_INSTANCES: u32 = 8;
+pub const MAX_MODULE_INSTANCES: u32 = 8;
 const MAX_TABLES: u32 = 8;
 const MAX_TABLE_ENTRIES: usize = 20_000;
 /// 1 MiB.

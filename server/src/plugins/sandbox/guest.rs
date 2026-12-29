@@ -84,8 +84,8 @@ pub async fn call(
     }
 }
 
-/// Lets other work run between two calls to the server. Wasmtime interrupts only a loop or the start of a function, and a
-/// Plugin can call the server thousands of times without both.
+/// Lets other work run between two calls to the server. Wasmtime interrupts what the Plugin computes, but not such a call,
+/// and a Plugin can make thousands of them without a loop.
 struct TurnsOfHost;
 
 impl CallHookHandler<Guest> for TurnsOfHost {
@@ -113,7 +113,7 @@ impl CallHookHandler<Guest> for TurnsOfHost {
 pub struct Guest {
     wasi: WasiCtx,
     resources: ResourceTable,
-    /// The start of the current turn.
+    /// When a call to the server last gave the turn back.
     turn: Instant,
 }
 

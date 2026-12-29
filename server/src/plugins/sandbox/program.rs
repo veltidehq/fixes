@@ -1,11 +1,12 @@
 //! Reads the numbers of a program before its build, because the build has no limits of its own.
 
 use wasmtime::wasmparser::{
-    BinaryReaderError, ComponentInstance, CompositeInnerType, FunctionBody, Parser, Payload,
-    TypeSectionReader,
+    BinaryReaderError, ComponentInstance, CompositeInnerType, FunctionBody, Instance, Parser,
+    Payload, TypeSectionReader,
 };
 
 use super::Fault;
+use super::engine::MAX_MODULE_INSTANCES;
 
 /// 4 MiB.
 const MAX_BYTES: usize = 4 << 20;
@@ -49,6 +50,10 @@ struct Numbers {
     functions: usize,
     largest_function: usize,
     component_instances: usize,
+    /// Of the program itself, without the ones of a component in it.
+    module_instances: usize,
+    /// As they are written in the components of the program. Each start of such a component repeats its own.
+    module_instances_in_components: usize,
     /// The bytes of the sections of components, without modules, components in it and custom sections.
     structure: usize,
     /// The most parameters of a function type in the current module.
@@ -98,6 +103,18 @@ impl Numbers {
                 self.largest_bytes_times_variables =
                     self.largest_bytes_times_variables.max(product);
             }
+            // The build copies all imports of a module for each instance, before wasmtime counts the instances.
+            Payload::InstanceSection(instances) => {
+                for instance in instances.clone() {
+                    if matches!(instance?, Instance::Instantiate { .. }) {
+                        if self.is_in_component() {
+                            self.module_instances_in_components += 1;
+                        } else {
+                            self.module_instances += 1;
+                        }
+                    }
+                }
+            }
             Payload::ComponentInstanceSection(instances) => {
                 for instance in instances.clone() {
                     if matches!(instance?, ComponentInstance::Instantiate { .. }) {
@@ -139,6 +156,12 @@ impl Numbers {
         matches!(self.around.last(), Some(Part::Component))
     }
 
+    /// Each instance of a component counts for each component, so the number is never too low.
+    fn all_module_instances(&self) -> usize {
+        let starts = self.component_instances.max(1);
+        self.module_instances + self.module_instances_in_components.saturating_mul(starts)
+    }
+
     fn check(&self) -> Result<(), Fault> {
         // Each level multiplies the instances of the next one.
         if self.has_component_in_component {
@@ -162,6 +185,11 @@ impl Numbers {
                 "instances of components",
                 self.component_instances,
                 MAX_COMPONENT_INSTANCES,
+            ),
+            (
+                "instances of modules",
+                self.all_module_instances(),
+                MAX_MODULE_INSTANCES as usize,
             ),
             (
                 "bytes of structure in all instances",
