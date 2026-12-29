@@ -13,12 +13,16 @@
 	const wanted = $derived(
 		page.route.id === '/projects' ? page.url.searchParams.get('cursor') : undefined
 	);
+	/** A text, so that a new answer with the same Projects loads nothing again. */
+	const visible = $derived(session.visibleProjects);
 
 	$effect(() => {
-		// Without the role, the page asks for nothing.
-		if (!session.isAdmin) return;
-		const cursor = wanted;
-		untrack(() => list.open(cursor === undefined ? (list.cursor ?? null) : cursor));
+		const [cursor, projects] = [wanted, visible];
+		untrack(() => {
+			// Without a role, the page asks for nothing.
+			if (projects === undefined) list.forget();
+			else list.open(cursor === undefined ? (list.cursor ?? null) : cursor, projects);
+		});
 	});
 
 	onMount(() => () => list.close());

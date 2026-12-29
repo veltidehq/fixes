@@ -13,7 +13,7 @@
 		onrecovered: () => void;
 	}
 	let { server, session, onrecovered }: Props = $props();
-	// The session is not asked in the background, so its cause stays until Try again or a page change.
+	// The session has a cause only while nobody knows who uses the page.
 	const findCause = () => server.cause ?? session.cause;
 	const cause = $derived(findCause());
 	let failedTries = $state(0);

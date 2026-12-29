@@ -7,8 +7,9 @@ use uuid::Uuid;
 use super::input::NewProject;
 use super::project::{Project, Row};
 use super::{Error, Projects};
+use crate::access::actor::{Actor, is_still_admin};
 use crate::access::audit::limits::{begin, in_time};
-use crate::access::audit::{self, Action, Actor, Subject};
+use crate::access::audit::{self, Action, Subject};
 use crate::github::{Known, Lookup, Reason, RepositoryName, Stopped};
 
 #[derive(Debug, Serialize)]
@@ -50,7 +51,7 @@ pub async fn add(
     in_time(async {
         let mut transaction = begin(&projects.pool, "BEGIN").await?;
         // Also before a reason of GitHub, because it says something about a repository.
-        if !audit::is_still_admin(&mut transaction, actor.id).await? {
+        if !is_still_admin(&mut transaction, actor.id).await? {
             return Err(Error::Forbidden);
         }
         let (known, repository) = match found {

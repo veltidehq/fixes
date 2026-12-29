@@ -14,6 +14,7 @@ import {
 	expectApprovers,
 	grace,
 	hedy,
+	NOBODY_APPROVES,
 	maintainersApprove,
 	member,
 	namedApprove,
@@ -166,6 +167,39 @@ const steps: {
 		effect: effects.viewer(grace),
 		after: namedApprove(1),
 		approvers: [hedy]
+	},
+	{
+		name: 'the last name goes away in a Project without a Maintainer',
+		people: [
+			[grace, 'viewer', 'named'],
+			[hedy, 'viewer']
+		],
+		action: 'Remove Approver',
+		effect: effects.notNamedLast(grace),
+		after: NOBODY_APPROVES,
+		approvers: []
+	},
+	{
+		name: 'the only Maintainer becomes a Viewer while nobody is named',
+		people: [
+			[grace, 'maintainer'],
+			[hedy, 'viewer']
+		],
+		action: 'Make Viewer',
+		effect: effects.viewerNobodyLeft(grace),
+		after: NOBODY_APPROVES,
+		approvers: []
+	},
+	{
+		name: 'the only Maintainer loses the role while nobody is named',
+		people: [
+			[grace, 'maintainer'],
+			[hedy, 'viewer']
+		],
+		action: 'Remove from Project',
+		effect: effects.takenNobodyLeft(grace),
+		after: NOBODY_APPROVES,
+		approvers: []
 	}
 ];
 

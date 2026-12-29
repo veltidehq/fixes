@@ -2,19 +2,15 @@
 import { type Route, expect } from '@playwright/test';
 import type { Question } from './built-model';
 import { PROJECTS_PATH, type Project } from './built-projects';
-import type { Person } from './lib/api/client';
+import type { Me, Person, ProjectRole } from './lib/api/client';
+import type {
+	ProjectPeoplePage,
+	ProjectPerson,
+	ProjectPersonChange
+} from './lib/api/project-people';
 
-// TODO: the generated types of the contract take the place of these types.
-export type ProjectRole = 'maintainer' | 'viewer';
-export type Me = Person & { project_roles: { project_id: string; role: ProjectRole }[] };
-export type ProjectPerson = Omit<Person, 'is_admin'> & { role: ProjectRole; is_approver: boolean };
-export type ProjectPeoplePage = {
-	people: ProjectPerson[];
-	are_approvers_named: boolean;
-	approver_count: number;
-	next_cursor: string | null;
-};
-export type Change = { role: ProjectRole | null } | { is_approver: boolean };
+export type { Me, ProjectPeoplePage, ProjectPerson, ProjectRole };
+export type Change = ProjectPersonChange;
 
 type Answer = (route: Route) => Promise<void>;
 type Refusals = Record<

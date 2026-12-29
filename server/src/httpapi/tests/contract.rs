@@ -3,6 +3,7 @@
 use super::super::roles::{LowestRole, RULES};
 use super::*;
 // NOTE: by its name, because a module of these tests has the same one.
+use crate::access::actor::ProjectRole;
 use crate::github;
 
 #[path = "../../../tests/contract/mod.rs"]
@@ -112,11 +113,18 @@ fn the_contract_names_the_refusals_of_the_model_operations() {
 async fn the_server_enforces_what_the_contract_declares() {
     let mut enforced = Vec::new();
     for rule in &RULES {
-        let below = match rule.lowest_role {
-            LowestRole::None => None,
-            LowestRole::Admin { below } => Some(refusal(below.into_response()).await),
+        let (role, below) = match rule.lowest_role {
+            LowestRole::None => ("none", None),
+            LowestRole::InProject(ProjectRole::Viewer) => ("viewer", Some(Error::NotFound)),
+            LowestRole::InProject(ProjectRole::Maintainer) => ("maintainer", Some(Error::NotFound)),
+            LowestRole::Admin { below } => ("admin", Some(below)),
         };
-        enforced.push((rule.method.to_string(), rule.path.to_owned(), below));
+        let below = match below {
+            Some(below) => Some(refusal(below.into_response()).await),
+            None => None,
+        };
+        let (method, path) = (rule.method.to_string(), rule.path.to_owned());
+        enforced.push((method, path, role.to_owned(), below));
     }
     let mut declared: Vec<_> = operations()
         .into_iter()
@@ -126,7 +134,12 @@ async fn the_server_enforces_what_the_contract_declares() {
             let is_named = below.is_none_or(|(status, code)| operation.declares(status, code));
             assert!(is_named, "{} {}", operation.method, operation.path);
             let below = below.map(|(status, code)| (status, code.to_owned()));
-            (operation.method, operation.path, below)
+            (
+                operation.method,
+                operation.path,
+                operation.lowest_role,
+                below,
+            )
         })
         .collect();
     enforced.sort_unstable();
@@ -379,6 +392,8 @@ async fn the_contract_names_each_refusal_after_the_role_check() {
     let export = ("GET", "/api/v1/audit-entries/export");
     let save = ("PUT", "/api/v1/model-settings");
     let test = ("POST", "/api/v1/model-tests");
+    let people = ("GET", "/api/v1/projects/{project_id}/people");
+    let person = ("PATCH", "/api/v1/projects/{project_id}/people/{person_id}");
     for operation in [save, test] {
         for error in [
             agent::Error::InvalidRequest,
@@ -442,6 +457,15 @@ async fn the_contract_names_each_refusal_after_the_role_check() {
         (change, access::Error::Forbidden, (403, "forbidden")),
         (change, access::Error::NotFound, (404, "not_found")),
         (change, access::Error::LastAdmin, (409, "last_admin")),
+        (people, access::Error::ProjectNotFound, (404, "not_found")),
+        (person, access::Error::ProjectNotFound, (404, "not_found")),
+        (person, access::Error::NotFound, (404, "not_found")),
+        (person, access::Error::RoleNeeded, (409, "role_needed")),
+        (
+            person,
+            access::Error::ApproverByRole,
+            (409, "approver_by_role"),
+        ),
     ] {
         let (status, code) = refusal(error.into_response()).await;
         assert_eq!((status, &*code), expected);

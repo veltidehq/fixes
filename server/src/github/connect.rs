@@ -10,8 +10,9 @@ use super::registration::{Registration, is_word};
 use super::settings::{Connection, read_in};
 use super::token::Signature;
 use super::{Error, Fields, Github};
+use crate::access::actor::{Actor, is_still_admin};
 use crate::access::audit::limits::{begin, in_time};
-use crate::access::audit::{self, Action, Actor, Subject};
+use crate::access::audit::{self, Action, Subject};
 use crate::secrets::{Credential, has_only_a_path};
 
 const CODE_LIMIT: usize = 200;
@@ -153,7 +154,7 @@ async fn save(
         if ended.rows_affected() == 0 {
             return Err(Error::RegistrationUnknown);
         }
-        if !audit::is_still_admin(&mut transaction, actor.id).await? {
+        if !is_still_admin(&mut transaction, actor.id).await? {
             return Err(Error::Forbidden);
         }
         sqlx::query(

@@ -11,15 +11,16 @@ const EACH_CHANGE: [&str; 5] = [MAINTAINER, VIEWER, NO_ROLE, NAME, REMOVE_NAME];
 async fn container_a_change_of_nobody_or_in_no_project_saves_nothing() -> TestResult {
     let install = install("people_nobody", "ada@example.com").await?;
     let (mut ada, ada_id) = signed_in(&install, ADA).await?;
-    let billing = add_project(&install, "Billing").await?;
-    changed(&mut ada, &billing, &ada_id, VIEWER).await?;
+    // NOTE: not the name of the Project, because CodeQL takes that word for private data in a message.
+    let project = add_project(&install, "Billing").await?;
+    changed(&mut ada, &project, &ada_id, VIEWER).await?;
     let (rows, before) = (role_rows(&install).await?, entries(&install).await?);
     assert_eq!((rows.len(), before.len()), (1, 1));
 
     for body in EACH_CHANGE {
         // The ID of the Project is the ID of no person.
-        for unknown in [NOBODY, &billing, "not-a-uuid", "0"] {
-            let answer = change(&mut ada, &billing, unknown, body).await?;
+        for unknown in [NOBODY, &project, "not-a-uuid", "0"] {
+            let answer = change(&mut ada, &project, unknown, body).await?;
             let case = format!("{unknown} {body}");
             assert_eq!(refusal(&answer), (404, "not_found".to_owned()), "{case}");
             let message = &answer.json()?["error"]["message"];
@@ -42,10 +43,10 @@ async fn container_a_change_needs_a_session_the_own_site_and_a_readable_body() -
     let install = install("people_input", "ada@example.com").await?;
     let (mut ada, _) = signed_in(&install, ADA).await?;
     let (grace, grace_id) = signed_in(&install, GRACE).await?;
-    let billing = add_project(&install, "Billing").await?;
+    let project = add_project(&install, "Billing").await?;
     let nobody = person(&install, 1).await?;
     let own = install.fixes.url.clone();
-    let path = format!("{}/{grace_id}", people_path(&billing));
+    let path = format!("{}/{grace_id}", people_path(&project));
     let good = Some(("application/json", MAINTAINER));
 
     for origin in [None, Some("null"), Some("https://evil.example")] {
@@ -54,14 +55,14 @@ async fn container_a_change_needs_a_session_the_own_site_and_a_readable_body() -
         assert_eq!(refusal(&answer), expected, "{origin:?}");
     }
     let mut stranger = install.fixes.browser();
-    let answer = change(&mut stranger, &billing, &grace_id, MAINTAINER).await?;
+    let answer = change(&mut stranger, &project, &grace_id, MAINTAINER).await?;
     assert_eq!(refusal(&answer), (401, "signed_out".to_owned()));
-    let answer = stranger.get(&people_path(&billing)).await?;
+    let answer = stranger.get(&people_path(&project)).await?;
     assert_eq!(refusal(&answer), (401, "signed_out".to_owned()));
     // The unit tests have each wrong body. These three prove the order with a database: the input, then the person.
     for body in ["{", "{}", r#"{"role": "admin"}"#] {
         for person in [&*grace_id, &nobody, NOBODY] {
-            let answer = change(&mut ada, &billing, person, body).await?;
+            let answer = change(&mut ada, &project, person, body).await?;
             let expected = (400, "invalid_request".to_owned());
             assert_eq!(refusal(&answer), expected, "{person} {body}");
         }
@@ -70,7 +71,7 @@ async fn container_a_change_needs_a_session_the_own_site_and_a_readable_body() -
         ("GET", &path),
         ("PUT", &path),
         ("DELETE", &path),
-        ("POST", &people_path(&billing)),
+        ("POST", &people_path(&project)),
     ] {
         let answer = ada.send_body(method, path, Some(&own), good).await?;
         let expected = (405, "method_not_allowed".to_owned());

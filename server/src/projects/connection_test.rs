@@ -4,8 +4,8 @@ use uuid::Uuid;
 
 use super::project::{Project, Row, read_row};
 use super::{Error, Projects};
+use crate::access::actor::{Actor, ProjectRole, has_still_role};
 use crate::access::audit::limits::{begin, in_time};
-use crate::access::audit::{self, Actor};
 use crate::github::Lookup;
 
 /// Saves the result, and gives the Project as it is after that.
@@ -22,7 +22,7 @@ pub async fn run(projects: &Projects, id: Uuid, actor: &Actor) -> Result<Project
     in_time(async {
         let mut transaction = begin(&projects.pool, "BEGIN").await?;
         // Without the role, a Project is one that does not exist.
-        if !audit::is_still_admin(&mut transaction, actor.id).await? {
+        if !has_still_role(&mut transaction, actor.id, id, ProjectRole::Maintainer).await? {
             return Err(Error::NotFound);
         }
         // No entry in the audit record, because GitHub gave the repository its new name.

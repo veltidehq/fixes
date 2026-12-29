@@ -32,10 +32,15 @@ pub enum Action {
     GithubWebhookSecretSaved,
     ProjectAdded,
     ProjectLimitsChanged,
+    MaintainerRoleGiven,
+    ViewerRoleGiven,
+    ProjectRoleTaken,
+    ApproverNamed,
+    ApproverRemoved,
 }
 
 impl Action {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 15] = [
         Self::FirstAdminNamed,
         Self::RoleGiven,
         Self::RoleTaken,
@@ -46,6 +51,11 @@ impl Action {
         Self::GithubWebhookSecretSaved,
         Self::ProjectAdded,
         Self::ProjectLimitsChanged,
+        Self::MaintainerRoleGiven,
+        Self::ViewerRoleGiven,
+        Self::ProjectRoleTaken,
+        Self::ApproverNamed,
+        Self::ApproverRemoved,
     ];
 
     pub fn name(self) -> &'static str {
@@ -60,30 +70,13 @@ impl Action {
             Self::GithubWebhookSecretSaved => "github_webhook_secret_saved",
             Self::ProjectAdded => "project_added",
             Self::ProjectLimitsChanged => "project_limits_changed",
+            Self::MaintainerRoleGiven => "maintainer_role_given",
+            Self::ViewerRoleGiven => "viewer_role_given",
+            Self::ProjectRoleTaken => "project_role_taken",
+            Self::ApproverNamed => "approver_named",
+            Self::ApproverRemoved => "approver_removed",
         }
     }
-}
-
-/// The person who asks, for the modules that do not know sessions. The role check puts it into each request.
-#[derive(Clone)]
-pub struct Actor {
-    pub id: Uuid,
-    /// The name at the start of this request.
-    pub name: String,
-}
-
-/// Says whether the person is an Admin now, and keeps the role until the end of the transaction.
-/// Each change that waits after the role check needs it: the role can go away during the wait.
-pub async fn is_still_admin(
-    transaction: &mut Transaction<'_, Postgres>,
-    person: Uuid,
-) -> Result<bool, sqlx::Error> {
-    let is_admin = sqlx::query_scalar("SELECT is_admin FROM access.people WHERE id = $1 FOR SHARE");
-    let is_admin: Option<bool> = is_admin
-        .bind(person)
-        .fetch_optional(&mut **transaction)
-        .await?;
-    Ok(is_admin == Some(true))
 }
 
 /// What a change is about. The entry keeps the name of this moment.
@@ -92,6 +85,12 @@ pub enum Subject<'a> {
     /// The install itself, for example its model.
     Install,
     Person(Uuid),
+    /// The rights of a person in a Project, to which the entry then belongs.
+    PersonInProject {
+        person: Uuid,
+        project: Uuid,
+        project_name: &'a str,
+    },
     /// The entry then also belongs to this Project.
     Project {
         id: Uuid,
@@ -112,6 +111,11 @@ pub async fn record(
     let (kind, changed_person, project) = match subject {
         Subject::Install => (None, None, None),
         Subject::Person(id) => (Some("person"), Some(id), None),
+        Subject::PersonInProject {
+            person,
+            project,
+            project_name,
+        } => (Some("person"), Some(person), Some((project, project_name))),
         Subject::Project { id, name } => (Some("project"), None, Some((id, name))),
     };
     let written = sqlx::query(

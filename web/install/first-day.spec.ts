@@ -1,4 +1,4 @@
-// The first day of an install in a real browser: the three first steps, a second Admin, the limits, the audit record.
+// The first day of an install in a real browser: the three first steps, a second Admin, a role in a Project, the audit record.
 import { type Browser, type Download, type Page, expect } from '@playwright/test';
 import {
 	expectNoFailure,
@@ -165,6 +165,57 @@ async function addProject(page: Page) {
 	await expect(entries.last()).toContainText('Changed by Ada Lovelace');
 }
 
+/** An Admin gives Grace a role, she sees only this Project, and her open page goes away with the role. */
+async function shareProject(ada: Page, grace: Page) {
+	await open(ada, /^Projects/);
+	await open(ada, /^Billing/);
+	await expect(ada).toHaveURL(/\/projects\/[0-9a-f-]{36}\/overview$/);
+	const project = ada.url();
+	const notFound = grace.getByRole('heading', { name: /^This page does not exist, or/ });
+	await grace.goto(project);
+	await expect(notFound).toBeVisible();
+
+	await panel(ada).getByRole('link', { name: 'People', exact: true }).click();
+	await expect(panel(ada).getByText('Nobody can approve yet.')).toBeVisible();
+	const change = async (action: string, news: string) => {
+		await panel(ada)
+			.getByRole('button', { name: `${action} (Grace Hopper)` })
+			.click();
+		await panel(ada).getByRole('button', { name: 'Confirm (Grace Hopper)' }).click();
+		await expect(panel(ada).getByRole('status').filter({ hasText: news })).toHaveCount(1);
+	};
+	await panel(ada).getByLabel('Name or email address', { exact: true }).fill('HOPPER');
+	await panel(ada).getByRole('button', { name: 'Search', exact: true }).click();
+	await change('Add as Maintainer', 'Grace Hopper is now a Maintainer of this Project.');
+	await expect(panel(ada).getByText('so the one Maintainer can approve.')).toBeVisible();
+
+	await grace.goto('/projects');
+	await grace.getByRole('link', { name: /^Billing/ }).click();
+	await expect(panel(grace).getByText('The connection works.')).toBeVisible();
+	await expect(panel(grace).getByRole('button', { name: 'Save' })).toBeVisible();
+	await panel(grace).getByRole('link', { name: 'People', exact: true }).click();
+	await expect(panel(grace).getByRole('listitem')).toHaveText([/^Grace Hopper/]);
+	await expect(panel(grace).getByRole('button')).toHaveCount(0);
+
+	// A Viewer reads the same Project, and the open page takes the actions away.
+	await panel(grace).getByRole('link', { name: 'Overview', exact: true }).click();
+	await expect(panel(grace).getByRole('button', { name: 'Save' })).toBeVisible();
+	await change('Make Viewer', 'Grace Hopper is now a Viewer of this Project.');
+	await expect(panel(ada).getByText('Nobody can approve yet.')).toBeVisible();
+	await grace.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+	await expect(panel(grace).getByRole('button')).toHaveCount(0);
+	await expect(panel(grace).getByText('Runs at one time')).toBeVisible();
+	await expect(panel(grace).getByRole('heading', { name: 'Billing' })).toBeVisible();
+
+	await change('Remove from Project', 'Grace Hopper has no role in this Project any more.');
+	// The page asks for the session when its window is visible again, and nobody reloads it.
+	await grace.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+	await expect(notFound).toBeVisible();
+	await expect(grace.getByRole('main')).not.toContainText(/Billing|Hopper/);
+	await grace.getByRole('link', { name: 'Projects', exact: true }).click();
+	await expect(grace.getByText('You have no role in Fixes yet.', { exact: false })).toBeVisible();
+}
+
 async function textOf(file: Download): Promise<string> {
 	const decoder = new TextDecoder();
 	const chunks: AsyncIterable<Uint8Array> = await file.createReadStream();
@@ -215,5 +266,6 @@ test('the first Admin sets Fixes up, and a second Admin comes and goes', async (
 	await changeRole(ada.page, 'Remove Admin', 'Grace Hopper is no longer an Admin.');
 	await grace.page.reload();
 	await expect(notFound).toBeVisible();
+	await shareProject(ada.page, grace.page);
 	expect([...ada.problems, ...grace.problems]).toEqual([]);
 });

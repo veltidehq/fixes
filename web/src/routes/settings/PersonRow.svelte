@@ -4,6 +4,8 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { type Person, changeRole } from '#lib/api/client.js';
+	import ChangeQuestion from '#lib/panel/ChangeQuestion.svelte';
+	import { hasGoneOn } from '#lib/panel/focus.js';
 	import { getSession } from '#lib/session.svelte.js';
 	import { text } from '#lib/text.js';
 	import { Button } from '#lib/ui/button/index.js';
@@ -15,9 +17,8 @@
 	}
 	let { person, canChange, onchange }: Props = $props();
 	const session = getSession();
-	const id = $props.id();
 	const words = text.access.role;
-	const { you, noEmail, admin, noRole } = text.access.people;
+	const { you, noEmail, admin, notAdmin } = text.access.people;
 	const isOwn = $derived(person.id === session.person?.id);
 	const question = $derived.by(() => {
 		const ofTaking = isOwn ? words.takeOwnEffect : words.takeEffect;
@@ -25,13 +26,9 @@
 		return sentence(person.name, person.email ?? noEmail);
 	});
 	let isAsking = $state(false);
-	let isSending = $state(false);
-	let failure = $state('');
-	let failures = $state(0);
 	let isAlive = true;
 	let row: HTMLElement;
 	let action = $state<HTMLElement | null>(null);
-	let confirmation = $state<HTMLElement | null>(null);
 
 	onMount(() => () => (isAlive = false));
 
@@ -40,33 +37,17 @@
 		if (!canChange) isAsking = false;
 	});
 
-	async function open() {
-		isAsking = true;
-		failure = '';
-		await tick();
-		confirmation?.focus();
-	}
-
 	async function close() {
-		// Fixes already has the change, so Cancel cannot stop it any more.
-		if (isSending) return;
 		// While the change was on its way, the person can go to another control, for example in another row.
-		const focused = document.activeElement;
-		const hasMovedOn = focused?.matches('a, button') && !row.contains(focused);
+		const isElsewhere = hasGoneOn(row);
 		isAsking = false;
-		failure = '';
 		await tick();
 		// This change can also close the open question of another row, which then loses the focus.
-		if (!hasMovedOn || document.activeElement === document.body) action?.focus();
+		if (!isElsewhere || document.activeElement === document.body) action?.focus();
 	}
 
-	function closeOnEscape(event: KeyboardEvent) {
-		if (event.key === 'Escape') close();
-	}
-
-	async function send() {
-		if (isSending) return;
-		isSending = true;
+	/** Gives the sentence of a failure. */
+	async function send(): Promise<string | undefined> {
 		const isOwnChange = isOwn;
 		const answer = await changeRole(person.id, !person.is_admin);
 		if (answer && 'data' in answer) {
@@ -76,17 +57,14 @@
 				if (isAlive && !changed.is_admin) await goto(resolve('/settings'), { replaceState: true });
 				session.update(changed);
 			}
-			if (!isAlive) return;
-			isSending = false;
+			if (!isAlive) return undefined;
 			onchange(changed);
 			await close();
-			return;
+			return undefined;
 		}
 		const refusal = answer?.refusal;
 		await session.heed(refusal);
-		isSending = false;
-		failure = refusal === 'last_admin' ? words.lastAdmin : words.failed;
-		failures += 1;
+		return refusal === 'last_admin' ? words.lastAdmin : words.failed;
 	}
 </script>
 
@@ -103,42 +81,11 @@
 		</p>
 		<p class="mt-1 text-second-line wrap-anywhere text-text-2">{person.email ?? noEmail}</p>
 	</div>
-	<p class="w-20 text-second-line">{person.is_admin ? admin : noRole}</p>
+	<p class="w-24 text-second-line">{person.is_admin ? admin : notAdmin}</p>
 	{#if isAsking}
-		<div class="basis-full">
-			<p id="{id}-effect" class="max-w-[58ch] wrap-anywhere">{question}</p>
-			{#key failures}
-				{#if failure}
-					<p role="alert" class="mt-3 max-w-[58ch] rounded-md bg-clay-wash px-4 py-3">{failure}</p>
-				{/if}
-			{/key}
-			<div class="mt-3 flex flex-wrap gap-3">
-				<Button
-					variant="secondary"
-					bind:ref={confirmation}
-					aria-describedby="{id}-effect"
-					aria-disabled={isSending}
-					onclick={send}
-					onkeydown={closeOnEscape}
-				>
-					<span>
-						{isSending ? words.sending : words.confirm}<span class="sr-only">
-							{text.access.of(person.name)}
-						</span>
-					</span>
-				</Button>
-				<Button
-					variant="secondary"
-					aria-disabled={isSending}
-					onclick={close}
-					onkeydown={closeOnEscape}
-				>
-					<span>{words.cancel}<span class="sr-only">{text.access.of(person.name)}</span></span>
-				</Button>
-			</div>
-		</div>
+		<ChangeQuestion name={person.name} effect={question} {send} oncancel={close} />
 	{:else if canChange}
-		<Button variant="secondary" bind:ref={action} onclick={open}>
+		<Button variant="secondary" bind:ref={action} onclick={() => (isAsking = true)}>
 			<span>
 				{person.is_admin ? words.take : words.give}<span class="sr-only">
 					{text.access.of(person.name)}

@@ -8,8 +8,9 @@ use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Error;
+use super::actor::{Actor, RoleInProject};
 use super::audit::limits::{begin, in_time};
-use super::audit::{self, Action, Actor, Subject};
+use super::audit::{self, Action, Subject};
 use super::provider::Identity;
 
 /// A person as the API shows it.
@@ -21,47 +22,61 @@ pub struct Person {
     pub is_admin: bool,
 }
 
-/// The session of a request.
+/// The person of a session, who also learns the own roles.
+#[derive(Clone, Serialize)]
+pub struct Me {
+    #[serde(flatten)]
+    pub person: Person,
+    /// In the order of the Project IDs.
+    pub project_roles: Vec<RoleInProject>,
+}
+
+/// The session of a request, with the roles at its start.
 #[derive(Clone)]
 pub struct Session {
-    pub(super) person: Person,
+    pub(super) me: Me,
     token_hash: Vec<u8>,
 }
 
 impl Session {
-    /// The role at the start of this request.
-    pub fn is_admin(&self) -> bool {
-        self.person.is_admin
-    }
-
-    /// The person who asks, for a module that writes entries of the audit record.
+    /// The person who asks, for the modules that do not know sessions.
     pub fn actor(&self) -> Actor {
+        let person = &self.me.person;
         Actor {
-            id: self.person.id,
-            name: self.person.name.clone(),
+            id: person.id,
+            name: person.name.clone(),
+            is_admin: person.is_admin,
+            project_roles: self.me.project_roles.clone(),
         }
     }
 
     /// A session without a database, for the tests of the role check.
     #[cfg(test)]
     pub fn of_a_person(is_admin: bool) -> Self {
+        Self::with_roles(is_admin, &[])
+    }
+
+    /// The same with roles in Projects: the ID of each Project, and `maintainer` or `viewer`.
+    #[cfg(test)]
+    pub fn with_roles(is_admin: bool, roles: &[(Uuid, &str)]) -> Self {
         let person = Person {
             id: Uuid::now_v7(),
             name: "Ada Lovelace".to_owned(),
             email: Some("ada@example.com".to_owned()),
             is_admin,
         };
+        let in_project = |(project_id, role): &(Uuid, &str)| RoleInProject {
+            project_id: *project_id,
+            role: super::actor::ProjectRole::try_from((*role).to_owned()).unwrap(),
+        };
+        let project_roles = roles.iter().map(in_project).collect();
         Self {
-            person,
+            me: Me {
+                person,
+                project_roles,
+            },
             token_hash: hash("a-secret"),
         }
-    }
-
-    /// The same with roles in Projects: the ID of each Project, and `maintainer` or `viewer`.
-    /// TODO: Story 2.3 keeps the roles in the session. Until then, this person has none.
-    #[cfg(test)]
-    pub fn with_roles(is_admin: bool, _roles: &[(Uuid, &str)]) -> Self {
-        Self::of_a_person(is_admin)
     }
 }
 
@@ -166,18 +181,47 @@ pub async fn lock_people(transaction: &mut Transaction<'_, Postgres>) -> Result<
     Ok(())
 }
 
-/// The session with this secret, if it did not end. The role is the one of this moment.
+/// A person with the roles as JSON, so that one question gives one row.
+#[derive(FromRow)]
+struct Found {
+    #[sqlx(flatten)]
+    person: Person,
+    project_roles: String,
+}
+
+/// The session with this secret, if it did not end. The roles are the ones of this moment.
 pub async fn find_session(pool: &PgPool, secret: &str) -> Result<Option<Session>, Error> {
     let token_hash = hash(secret);
-    let person = sqlx::query_as(
-        "SELECT people.id, people.name, people.email, people.is_admin
+    let found = sqlx::query_as(
+        "SELECT people.id, people.name, people.email, people.is_admin,
+             coalesce(
+                 json_agg(json_build_object('project_id', own.project_id, 'role', own.role) ORDER BY own.project_id)
+                     FILTER (WHERE own.project_id IS NOT NULL),
+                 '[]'
+             )::text AS project_roles
          FROM access.sessions JOIN access.people ON people.id = sessions.person_id
-         WHERE sessions.token_hash = $1 AND sessions.expires_at > now()",
+         LEFT JOIN access.project_roles AS own ON own.person_id = people.id
+         WHERE sessions.token_hash = $1 AND sessions.expires_at > now()
+         GROUP BY people.id",
     )
     .bind(&token_hash)
     .fetch_optional(pool);
-    let person: Option<Person> = in_time(person).await??;
-    Ok(person.map(|person| Session { person, token_hash }))
+    let found: Option<Found> = in_time(found).await??;
+    let Some(Found {
+        person,
+        project_roles,
+    }) = found
+    else {
+        return Ok(None);
+    };
+    // Never a person without the roles, because then a Project would look as if it is gone.
+    let project_roles = serde_json::from_str(&project_roles)
+        .map_err(|_| Error::Database("a role in a Project is not readable".to_owned()))?;
+    let me = Me {
+        person,
+        project_roles,
+    };
+    Ok(Some(Session { me, token_hash }))
 }
 
 pub async fn end_session(pool: &PgPool, session: &Session) -> Result<(), Error> {

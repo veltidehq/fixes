@@ -2,6 +2,7 @@
 import { type Answer, answers, expect, held, people, test } from './built-interface';
 import { billing, website } from './built-projects';
 import { inWords } from './github-panel';
+import { part, tabs } from './project-people-panel';
 import {
 	NOT_CONNECTED,
 	NOT_FOUND,
@@ -203,4 +204,28 @@ test('an answer about one Project does not come into the page of another one', a
 	await expect(alert(page)).toHaveCount(0);
 	await expect(title(page, 'Website')).toBeVisible();
 	await expect(panel(page)).toContainText('acme/website');
+});
+
+test('a look at the tab People starts no second test, and its result is there after it', async ({
+	page,
+	server
+}) => {
+	server.projects.all = [billing];
+	const answer = held(server.projects.sendTest);
+	server.projects.testAnswer = answer.answer;
+	server.projects.lookup = { reason: 'github_failed', status: 503 };
+	await page.goto(overviewOf(billing));
+	await expectSeen(news(page, TEST_RUNS));
+	await tabs(page).nth(1).click();
+	await expect(part(page, 'People')).toBeVisible();
+	await tabs(page).nth(0).click();
+	await expectSeen(news(page, TEST_RUNS));
+	await tabs(page).nth(1).click();
+	await expect(part(page, 'People')).toBeVisible();
+	answer.release();
+	await expect(rows(page)).toContainText(failedOn(AFTER));
+	await tabs(page).nth(0).click();
+	await expect(alert(page)).toHaveText(inWords('github_failed', 503));
+	await oneTurn(page);
+	expect(sent(server)).toEqual([testOf(billing)]);
 });

@@ -12,7 +12,7 @@ Fixes removes the cause permanently. Incidents handles the live response and han
 
 **Later:** service-desk tickets, and removal of dead code and stale feature flags.
 
-Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, GitHub an Admin registers a GitHub App and tests it. In Settings, Model an Admin connects a model and tests it. In Projects an Admin adds a repository as a Project, tests its connection and sets its limits. Home shows which of these steps are still open. Fixes does not use them for work yet. You can run Fixes with Compose or, with the Helm chart, on Kubernetes.
+Status: early development. People can sign in with their company account and see the pages, but Fixes does no work yet. In Settings, Personal you can change the theme. In Settings, Access an Admin sees who uses Fixes and can make another person Admin. In Settings, Audit record an Admin sees who changed what. In Settings, GitHub an Admin registers a GitHub App and tests it. In Settings, Model an Admin connects a model and tests it. In Projects an Admin adds a repository as a Project, tests its connection, sets its limits and gives people a role in it. Home shows which of these steps are still open. Fixes does not use them for work yet. You can run Fixes with Compose or, with the Helm chart, on Kubernetes.
 
 ## Start Fixes
 
@@ -90,7 +90,7 @@ Set all four sign-in settings or none of them. With only some, the server stops 
 - **The first Admin** becomes Admin at a sign-in while Fixes has no Admin. While an Admin exists, the setting gives nothing. An email address works only when the provider sends `email_verified: true`. If it does not, the person gets no role, and the log says that the provider did not verify the address. Then use the subject. Fixes reads each value with an `@` as an email address.
 - **The subject** of a person is in the database after the first sign-in of that person. Read it with `SELECT subject, name, email FROM access.people` in the `psql` command at the end of this section.
 - **The ID token** must have the claims `name`, `email` and `email_verified`. Fixes does not ask the UserInfo address of the provider. Without these claims, Fixes shows the subject as the name, and an email address in `FIXES_FIRST_ADMIN` matches nobody.
-- **Everybody else** who can sign in at the provider gets an account without a role, and sees no Project. If anybody can make an account at your provider, for example at a public one, permit only your own people in the settings of the provider.
+- **Everybody else** who can sign in at the provider gets an account without a role, and sees no Project until an Admin [gives a role in one](#give-people-a-role-in-a-project). If anybody can make an account at your provider, for example at a public one, permit only your own people in the settings of the provider.
 - **One address.** Fixes works only at `FIXES_URL`. `localhost` is not `127.0.0.1`: at the wrong one of the two, the sign-in fails.
 - **Safari needs HTTPS,** also on your own machine. At an `http://` address it refuses the cookies of Fixes, and each sign-in fails as expired. Chrome works without HTTPS on your own machine. Firefox is not tested.
 - **A session** ends 12 hours after the sign-in. An account that you close at the provider can use Fixes until then, also after a change of provider. Sign out ends only the session of Fixes, not the one at the provider. To end all sessions now, see [the last part](#when-the-only-admin-has-left-or-the-provider-changes).
@@ -147,7 +147,7 @@ Nobody can read a saved key again. The panel says who saved it and when. The key
 
 ### Add a Project
 
-A Project is a repository that Fixes works for. [Connect GitHub](#connect-github) first, and let the App reach the repository. Then an Admin opens Projects, Add Project and enters a name and the repository as `owner/name`. In this version, only an Admin sees the Projects.
+A Project is a repository that Fixes works for. [Connect GitHub](#connect-github) first, and let the App reach the repository. Then an Admin opens Projects, Add Project and enters a name and the repository as `owner/name`. Then [give your team a role](#give-people-a-role-in-a-project), because only an Admin sees a Project without one.
 
 - **Fixes looks for the repository first.** If the App does not reach it, or if GitHub fails, the form shows the reason and Fixes saves nothing.
 - **One repository has one Project.** Two Projects can have the same name.
@@ -157,9 +157,28 @@ A Project is a repository that Fixes works for. [Connect GitHub](#connect-github
 
 This version cannot rename or remove a Project, or give it another repository.
 
+### Give people a role in a Project
+
+The person signs in one time, because Fixes knows nobody else. Then an Admin opens the Project, People, looks for the name or the email address, and gives the role. The change applies to the next request of the person. An open page of a Project closes by itself in about 30 seconds after the person lost the role.
+
+| What | Admin | Maintainer | Viewer |
+| --- | --- | --- | --- |
+| See the Project, its connection, its limits and its people | each Project | yes | yes |
+| Test the connection and save the limits | each Project | yes | no |
+| Give, change and take roles, and name Approvers | each Project | no | no |
+| Add a Project, and open the settings of the install | yes | no | no |
+
+- **Without a role,** a person sees nothing of a Project. Its address gives the same answer as one that does not exist.
+- **Each person with a role in a Project** sees the names and the email addresses of the others there.
+- **An Admin** needs no role in a Project. An Admin who has one keeps it after the loss of the role Admin.
+- **The Approvers** are the people who will approve what Fixes does in this Project. This version of Fixes asks for no approval yet. Without a named Approver, each Maintainer is one. As soon as one person is named, exactly the named people are the Approvers.
+- **The first name** also names each Maintainer of that moment, so that nobody loses the right. A person who becomes Maintainer later needs a name.
+- **A name goes away** with the role, and when a Maintainer becomes a Viewer. After the last name, the Maintainers are the Approvers again, also one whose name an Admin removed earlier.
+- **An Admin without a role** in the Project is no Approver.
+
 ### See who changed what
 
-In Settings, Audit record an Admin sees each change of a role: who made it, whom it changed, and when. A change of the model settings, a new GitHub App and each new credential have an entry too, without a changed person and without the values. A new Project and each change of its limits have an entry with the name that the Project had then. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
+In Settings, Audit record an Admin sees each change of a role and of an Approver: who made it, whom it changed, and when. A change in a Project also names the Project. A change of the model settings, a new GitHub App and each new credential have an entry too, without a changed person and without the values. A new Project and each change of its limits have an entry with the name that the Project had then. The first Admin has an entry too, from the sign-in that gave the role. Fixes saves a change and its entry together, or neither of them.
 
 - **The filter** has the person who made the change, the Project, the action, and the first and the last day. Days and times are in the time zone of your browser.
 - **Export** saves the entries that match as `fixes-audit-record.csv`, with times in UTC. A file has at most 50,000 entries. If more match, there is no file: choose a shorter time.
@@ -205,6 +224,8 @@ A person belongs to one provider, so for `FIXES_FIRST_ADMIN` an Admin of an earl
 docker compose -f deploy/compose.yaml exec db psql --username=fixes --command="UPDATE access.people SET is_admin = false"
 ```
 
+After a change of the provider, each person gets a new account at the first sign-in. The roles in Projects stay with the old accounts, so [give them again](#give-people-a-role-in-a-project), and take them from the old accounts.
+
 The sessions continue for up to 12 hours. This command ends all of them now, and each person must sign in again:
 
 ```sh
@@ -224,7 +245,7 @@ Back up two things, and keep them in two places. A person who has both can read 
 
 Use `pg_dump` and `pg_restore` of the same PostgreSQL version as the server, or a later one. Give each backup a name of its own, as below, so that a backup that fails does not replace the last good one. A backup has names, email addresses and the audit record. If other people use the same machine, run `umask 077` first, so that only you can read the file. Try a restore before you need one. After a restore, the changes since the backup are lost, also the entries of the audit record.
 
-A restore also brings back the Admins and the sessions of that time, for example of a person who is no longer Admin. So the steps below delete the sessions. When Fixes works again, look at the Admins in Settings, Access.
+A restore also brings back the Admins, the roles in Projects, the Approvers and the sessions of that time, for example of a person who is no longer Admin. So the steps below delete the sessions. When Fixes works again, look at the Admins in Settings, Access and at the tab People of each Project.
 
 ### Back up with Compose
 

@@ -24,6 +24,7 @@ import {
 	part,
 	read,
 	said,
+	searchField,
 	setPeople,
 	tryAgain
 } from './project-people-panel';
@@ -210,6 +211,50 @@ test('the end of a change does not take the focus from a person who went on', as
 	await expect(member(page, grace).getByText('Maintainer', { exact: true })).toBeVisible();
 	await oneTurn(page);
 	await expect(problems).toBeFocused();
+});
+
+test('a person who went on to the search keeps the focus there', async ({ page, server }) => {
+	setPeople(server, [[grace, 'viewer']]);
+	const answer = held(server.projectPeople.sendChange);
+	server.projectPeople.changeAnswer = answer.answer;
+	await openPeople(page, 1);
+	await button(page, 'Make Maintainer', grace).click();
+	await page.keyboard.press('Enter');
+	await searchField(page).focus();
+	answer.release();
+	await expect(member(page, grace).getByText('Maintainer', { exact: true })).toBeVisible();
+	await oneTurn(page);
+	await expect(searchField(page)).toBeFocused();
+});
+
+test('the title gets a focus that the new list took from another row', async ({ page, server }) => {
+	setPeople(server, [
+		[grace, 'viewer'],
+		[hedy, 'viewer']
+	]);
+	const answer = held(server.projectPeople.sendChange);
+	server.projectPeople.changeAnswer = answer.answer;
+	await openPeople(page, 2);
+	await button(page, 'Make Maintainer', grace).click();
+	await page.keyboard.press('Enter');
+	await button(page, 'Make Maintainer', hedy).focus();
+	answer.release();
+	await expect(member(page, grace).getByText('Maintainer', { exact: true })).toBeVisible();
+	await expect(part(page, 'People')).toBeFocused();
+});
+
+test('a change that is "not found" while Fixes cannot say why does not blame the person', async ({
+	page,
+	server
+}) => {
+	setPeople(server, [[grace, 'viewer']]);
+	await openPeople(page, 1);
+	server.projectPeople.changeAnswer = answers.notFound;
+	server.projects.readAnswer = server.sessionAnswer = answers.databaseDown;
+	await button(page, 'Make Maintainer', grace).click();
+	await button(page, 'Confirm', grace).click();
+	await expect(alert(page)).toHaveText(NOT_CHANGED);
+	await expect(title(page, 'Billing')).toBeVisible();
 });
 
 test('a list that does not load again after a change is an alert, and nothing is sent twice', async ({

@@ -2,6 +2,7 @@
 import type { AuditAction, ModelTestReason } from '#lib/api/client.js';
 import type { GithubReason } from '#lib/api/github.js';
 import type { ProjectConnection } from '#lib/api/projects.js';
+import { projectsText } from './projects-text.js';
 
 const number = new Intl.NumberFormat('en-GB');
 
@@ -50,72 +51,7 @@ export const text = {
 		detail:
 			'A Problem is one or more errors, alerts or issues that Fixes believes have the same cause. This version of Fixes cannot receive them yet.'
 	},
-	projects: {
-		title: 'Projects',
-		summary: 'There are no Projects yet.',
-		allSummary: 'Each repository that Fixes works for.',
-		detailTitle: 'No Project to show',
-		detail:
-			'A Project links a repository to its settings. In this version of Fixes, it has a connection test and limits. It has no Sources and no people yet.',
-		choose: 'Choose a Project from the list to see its connection and its limits.',
-		loading: 'Loading',
-		failed: 'Fixes did not get the Projects.',
-		noSuchPage: 'This address is not a page of the list.',
-		pages: 'Pages of Projects',
-		firstPage: 'First page',
-		nextPage: 'Next page',
-		/** The state of a connection in the list and in the Overview. */
-		worked: (moment: string) => `GitHub worked on ${moment}`,
-		didNotWork: (moment: string) => `GitHub failed on ${moment}`,
-		openGithub: 'Open the GitHub settings',
-		notConnected: 'Fixes has no GitHub App that it can use.',
-		add: {
-			title: 'Add Project',
-			detail:
-				'Fixes looks for the repository at GitHub first. It saves the Project only when its App reaches the repository.',
-			name: 'Name',
-			repository: 'Repository',
-			repositoryHint: 'The owner and the name, for example acme/billing.',
-			submit: 'Add Project',
-			adding: 'Adding…',
-			running: 'Fixes looks for the repository at GitHub. It can take up to 40 seconds.',
-			failed: 'Fixes did not confirm the new Project. Try again.',
-			refusals: {
-				invalid_request:
-					'Fixes cannot use these values. A name has at most 100 signs. Write the repository as owner/name, for example acme/billing.',
-				repository_taken: 'This repository has a Project already. Look for it in the list.'
-			} as Record<string, string>
-		},
-		overview: {
-			/** The title until Fixes knows the name. */
-			title: 'Project',
-			loading: 'Loading',
-			failed: 'Fixes did not get this Project.',
-			noLimits: 'Set the limits before the first Run. No Run starts until you save them.'
-		},
-		connection: {
-			title: 'Connection',
-			detail: 'Fixes finds the repository again after a new name or a move.',
-			again: 'Test again',
-			testing: 'Testing…',
-			running: 'Fixes tests the connection. It can take up to 40 seconds.',
-			passed: 'The connection works.',
-			failed: 'Fixes did not test the connection. Try again.'
-		},
-		limits: {
-			title: 'Limits',
-			detail: 'They apply to Runs that start after you save.',
-			runs: 'Runs at one time',
-			runsHint: 'From 1 to 100.',
-			minutes: 'Minutes for each Run',
-			minutesHint: 'From 1 to 1,440, which is one day.',
-			save: 'Save',
-			saving: 'Saving…',
-			saved: 'Saved.',
-			notSaved: 'Fixes did not confirm this change. Try again.',
-			invalid: 'Fixes cannot use these values. Check each field.'
-		}
-	},
+	projects: projectsText,
 	outcomes: {
 		title: 'Outcomes',
 		summary: 'There are no closed Fix PRs yet.',
@@ -319,7 +255,7 @@ export const text = {
 			you: 'You',
 			noEmail: 'No email address',
 			admin: 'Admin',
-			noRole: 'No role'
+			notAdmin: 'Not an Admin'
 		},
 		role: {
 			give: 'Make Admin',
@@ -343,7 +279,7 @@ export const text = {
 		title: 'Audit record',
 		summary: 'Who changed what',
 		detail:
-			'Each change of a role, of a Project, of the model settings or of the GitHub connection, with who made it. Nobody can change or delete an entry in Fixes.',
+			'Each change of a role, of an Approver, of a Project, of the model settings or of the GitHub connection, with who made it. Nobody can change or delete an entry in Fixes.',
 		loading: 'Loading',
 		changedBy: 'Changed by',
 		everybody: 'Everybody',
@@ -366,7 +302,12 @@ export const text = {
 			github_private_key_saved: 'GitHub private key saved',
 			github_webhook_secret_saved: 'GitHub webhook secret saved',
 			project_added: 'Project added',
-			project_limits_changed: 'Project limits changed'
+			project_limits_changed: 'Project limits changed',
+			maintainer_role_given: 'Role Maintainer given',
+			viewer_role_given: 'Role Viewer given',
+			project_role_taken: 'Role in a Project taken',
+			approver_named: 'Approver named',
+			approver_removed: 'Approver removed'
 		} satisfies Record<AuditAction, string>,
 		unknownAction: 'A change that this page does not know. Reload the page.',
 		from: 'From',
@@ -407,6 +348,7 @@ export const text = {
 	noRole: 'You have no role in Fixes yet. Ask an Admin for access.',
 	userMenu: {
 		admin: 'Admin',
+		inProjects: 'Role in Projects',
 		noRole: 'No role',
 		signOut: 'Sign out',
 		signOutFailed: 'Fixes did not sign you out. Try again.'

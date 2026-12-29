@@ -10,7 +10,8 @@
 	interface Props {
 		project: Project;
 		onchange: (part: Partial<Project>) => void;
-		onnotfound: () => Promise<void>;
+		/** Asks again whether the person still has access. If not, this part goes away. */
+		onnotfound: () => Promise<unknown>;
 	}
 	let { project, onchange, onnotfound }: Props = $props();
 	const session = getSession();
@@ -50,8 +51,8 @@
 		const refusal = answer && 'refusal' in answer ? answer.refusal : undefined;
 		if (answer && 'data' in answer) onchange({ limits: answer.data.limits });
 		await session.heed(refusal);
+		if (isAlive && refusal === 'not_found') await onnotfound();
 		if (!isAlive) return;
-		if (refusal === 'not_found') return onnotfound();
 		isSaving = false;
 		if (sent !== edits) return;
 		if (answer && 'data' in answer) news = words.saved;

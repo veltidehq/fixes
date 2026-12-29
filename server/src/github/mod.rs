@@ -29,7 +29,7 @@ use sqlx::PgPool;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 
-use crate::access::audit::Actor;
+use crate::access::actor::Actor;
 use crate::access::audit::limits::Failure;
 use crate::secrets::{self, Secrets};
 use connect::{AppResult, Return};

@@ -297,6 +297,7 @@
 	--spacing-button: 42px;
 	--spacing-field: 42px;
 	--spacing-button-sm: 32px;
+	--spacing-tab: 64px;
 }
 
 @layer base {

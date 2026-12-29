@@ -2,7 +2,7 @@
 
 use jiff::Timestamp;
 use serde::Serialize;
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Error;
@@ -98,4 +98,13 @@ pub async fn read_row(pool: &PgPool, id: Uuid) -> Result<Row, Error> {
     in_time::<_, sqlx::Error>(found)
         .await??
         .ok_or(Error::NotFound)
+}
+
+/// For a change of another module about this Project. `None`: there is no such Project.
+pub async fn name_of(
+    transaction: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    let name = sqlx::query_scalar("SELECT name FROM projects.projects WHERE id = $1");
+    name.bind(id).fetch_optional(&mut **transaction).await
 }

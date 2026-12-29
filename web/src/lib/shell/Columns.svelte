@@ -10,19 +10,33 @@
 		title: string;
 		summary: string;
 		detailTitle: string;
+		/** The title of the window on the address of a detail. Without it, it is `detailTitle`. */
+		windowTitle?: string;
 		/** Only on the address of a detail: a narrow window then shows the detail in place of the list. */
 		back?: { path: Path; query?: string; label: string };
 		hasWideList?: boolean;
 		list?: Snippet;
+		/** The bar above the title of the detail. */
+		tabs?: Snippet;
 		children: Snippet;
 	}
-	let { title, summary, detailTitle, back, hasWideList, list, children }: Props = $props();
+	let {
+		title,
+		summary,
+		detailTitle,
+		windowTitle = detailTitle,
+		back,
+		hasWideList,
+		list,
+		tabs,
+		children
+	}: Props = $props();
 	// Without rows, no link leads to the detail, so a narrow window shows it below the summary.
 	const isStacked = $derived(!back && !list);
 </script>
 
 <svelte:head>
-	<title>{text.documentTitle(back ? detailTitle : title)}</title>
+	<title>{text.documentTitle(back ? windowTitle : title)}</title>
 </svelte:head>
 
 <div class={['flex flex-1', isStacked && 'max-lg:flex-col']}>
@@ -52,6 +66,7 @@
 				<Icon name="back" class="size-4" />{back.label}
 			</a>
 		{/if}
+		{@render tabs?.()}
 		<div class="px-detail-cell-x py-detail-cell-y">
 			<h2 id="detail-title" tabindex="-1" class="rounded-sm text-detail-title wrap-anywhere">
 				{detailTitle}

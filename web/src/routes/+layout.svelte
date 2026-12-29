@@ -22,7 +22,10 @@
 	const isPublic = $derived(page.route.id === '/sign-in-failed');
 
 	function askWhenVisible() {
-		if (document.visibilityState === 'visible') server.ask();
+		if (document.visibilityState !== 'visible') return;
+		server.ask();
+		// A person who lost a role or the session must not keep the data on the screen.
+		if (!isPublic) session.ask();
 	}
 
 	async function signOut() {

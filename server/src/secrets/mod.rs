@@ -12,7 +12,8 @@ use std::fmt;
 use jiff::Timestamp;
 use sqlx::{FromRow, Postgres, Transaction};
 
-use crate::access::audit::{self, Action, Actor, Subject};
+use crate::access::actor::Actor;
+use crate::access::audit::{self, Action, Subject};
 pub use address::{has_only_a_path, is_protected};
 use encryption::EncryptionKey;
 

@@ -16,6 +16,8 @@ export class ProjectList {
 	#opened = $state.raw<Record<string, Project>>({});
 	/** The last question. An answer to an earlier one is old. */
 	#question = 0;
+	/** The visible Projects, as the session names them. */
+	#visible: string | undefined;
 	#isClosed = false;
 	readonly #session: Session;
 	readonly #server: ServerStatus;
@@ -30,9 +32,14 @@ export class ProjectList {
 		return this.cursor === null && this.page?.projects.length === 0;
 	}
 
-	/** Opens a page of the list, when it is not open already. `null` is the first one. */
-	open(cursor: string | null) {
-		if (cursor === this.cursor) return;
+	/**
+	 * Opens a page of the list, when it is not open already. `null` is the first one. With other visible Projects,
+	 * nothing of before stays, because a Project of it can be hidden now.
+	 */
+	open(cursor: string | null, visible: string) {
+		if (cursor === this.cursor && visible === this.#visible) return;
+		if (visible !== this.#visible) this.#opened = {};
+		this.#visible = visible;
 		this.cursor = cursor;
 		this.page = undefined;
 		this.failure = undefined;
@@ -78,6 +85,14 @@ export class ProjectList {
 		if (!this.page) return;
 		const projects = this.page.projects.map((one) => (one.id === project.id ? project : one));
 		this.page = { ...this.page, projects };
+	}
+
+	/** Keeps nothing, because the person sees no Project any more. */
+	forget() {
+		this.#question += 1;
+		this.#visible = this.cursor = this.page = this.failure = undefined;
+		this.#opened = {};
+		this.isLoading = false;
 	}
 
 	/** The page of the list is gone, so no answer may set the time of the data any more. */

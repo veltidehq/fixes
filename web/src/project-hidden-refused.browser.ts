@@ -131,3 +131,22 @@ for (const { name, role, stays } of [
 		await expect(page.getByRole('main').getByText('Hedy Lamarr')).toHaveCount(stays ? 1 : 0);
 	});
 }
+
+test('a search after the role Admin went away closes the page', async ({ page, server }) => {
+	setPeople(server, [[hedy, 'viewer']]);
+	await openPeople(page, 1);
+	server.person = { ...ada, is_admin: false };
+	await searchField(page).fill('grace');
+	await page.keyboard.press('Enter');
+	await expectGone(page);
+});
+
+test('a search without a session leads to the sign-in page', async ({ page, server }) => {
+	setPeople(server, [[hedy, 'viewer']]);
+	await openPeople(page, 1);
+	server.person = undefined;
+	await searchField(page).fill('grace');
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Your session ended.')).toBeVisible();
+	await expect(panel(page)).toHaveCount(0);
+});

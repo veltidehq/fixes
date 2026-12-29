@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * The people who signed in at some time
-         * @description At most 25 on each page. Admins come first, then the newest people.
+         * @description At most 25 on each page. Admins come first, then the newest people. A repeated parameter is refused.
          */
         get: operations["listPeople"];
         put?: never;
@@ -294,7 +294,7 @@ export interface paths {
         };
         /**
          * The Projects
-         * @description At most 25 on each page, in the order of the names. Small and capital letters are the same there.
+         * @description At most 25 on each page, in the order of the names. Small and capital letters are the same there. An Admin gets all Projects, and each other person only the ones with a role, perhaps none.
          */
         get: operations["listProjects"];
         put?: never;
@@ -366,6 +366,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people with a role in a Project
+         * @description At most 25 on each page. Maintainers come first, then the newest people.
+         */
+        get: operations["listProjectPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/people/{person_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the role of a person in a Project, or name an Approver
+         * @description The change applies to the next request of the person. The first name in a Project also names each Maintainer of that moment. A name goes away with the role, and when a Maintainer becomes a Viewer. After a 503, the change is perhaps done. The same request again is safe.
+         */
+        patch: operations["changeProjectPerson"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -378,6 +418,57 @@ export interface components {
             /** @description Only for display. Some identity providers send none. */
             email: string | null;
             is_admin: boolean;
+        };
+        /**
+         * @description A Maintainer can do each thing that a Viewer can do.
+         * @enum {string}
+         */
+        ProjectRoleName: "maintainer" | "viewer";
+        ProjectRole: {
+            /** Format: uuid */
+            project_id: string;
+            role: components["schemas"]["ProjectRoleName"];
+        };
+        Me: {
+            /** Format: uuid */
+            id: string;
+            /** @description Only for display. It can change at each sign-in. */
+            name: string;
+            /** @description Only for display. Some identity providers send none. */
+            email: string | null;
+            is_admin: boolean;
+            /** @description The own roles, in the order of the Project IDs. An Admin can do everything in each Project, also without a role here. */
+            project_roles: components["schemas"]["ProjectRole"][];
+        };
+        ProjectPerson: {
+            /** Format: uuid */
+            id: string;
+            /** @description Only for display. It can change at each sign-in. */
+            name: string;
+            /** @description Only for display. Some identity providers send none. */
+            email: string | null;
+            role: components["schemas"]["ProjectRoleName"];
+            /** @description Whether the person can approve now: by name, or as a Maintainer while nobody is named. */
+            is_approver: boolean;
+        };
+        ProjectPeoplePage: {
+            people: components["schemas"]["ProjectPerson"][];
+            /** @description About the whole Project. `false`: its Maintainers are the Approvers. `true`: exactly the named people are. */
+            are_approvers_named: boolean;
+            /** @description How many people can approve in the whole Project. */
+            approver_count: number;
+            /** @description The `cursor` of the next page. `null` on the last page. */
+            next_cursor: string | null;
+        };
+        /** @description Exactly one of the two fields. */
+        ProjectPersonChange: {
+            /**
+             * @description `null` takes the role.
+             * @enum {string|null}
+             */
+            role: "maintainer" | "viewer" | null;
+        } | {
+            is_approver: boolean;
         };
         PeoplePage: {
             people: components["schemas"]["Person"][];
@@ -396,7 +487,7 @@ export interface components {
             first_admin: string;
         };
         /** @enum {string} */
-        AuditAction: "first_admin_named" | "role_given" | "role_taken" | "model_changed" | "model_key_saved" | "github_app_connected" | "github_private_key_saved" | "github_webhook_secret_saved" | "project_added" | "project_limits_changed";
+        AuditAction: "first_admin_named" | "role_given" | "role_taken" | "model_changed" | "model_key_saved" | "github_app_connected" | "github_private_key_saved" | "github_webhook_secret_saved" | "project_added" | "project_limits_changed" | "maintainer_role_given" | "viewer_role_given" | "project_role_taken" | "approver_named" | "approver_removed";
         /** @description A person as an audit entry keeps it. A later change of the name or the address does not change it. */
         Party: {
             /** Format: uuid */
@@ -738,6 +829,24 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /** @description `not_found`: there is no such Project, or the person who asks is no Admin. Both give the same answer. Also when an Admin asks for a change of a person who does not exist, with other words. */
+        NoProjectOrPerson: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /** @description `role_needed`: only a person with a role in this Project can be named as an Approver. `approver_by_role`: nobody is named, so this Maintainer would still approve. */
+        ApproverRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description `repository_taken`: this repository has a Project already. */
         RepositoryTaken: {
             headers: {
@@ -793,6 +902,10 @@ export interface operations {
             query?: {
                 /** @description The `next_cursor` of the page before. Without it, the answer is the first page. */
                 cursor?: string;
+                /** @description Only people with this text in the name or in the email address. Small and capital letters are the same, and no sign has a rule of its own. The sign NUL is refused. */
+                search?: string;
+                /** @description Only people who can get a role in this Project: they have none there, and they come from the identity provider of this install. */
+                without_role_in?: string;
             };
             header?: never;
             path?: never;
@@ -858,14 +971,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The person, with the role of this moment. */
+            /** @description The person, with the roles of this moment. */
             200: {
                 headers: {
                     "Cache-Control": components["headers"]["NoStore"];
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Person"];
+                    "application/json": components["schemas"]["Me"];
                 };
             };
             401: components["responses"]["SignedOut"];
@@ -1235,7 +1348,6 @@ export interface operations {
             };
             400: components["responses"]["InvalidRequest"];
             401: components["responses"]["SignedOut"];
-            403: components["responses"]["Forbidden"];
             503: components["responses"]["Unavailable"];
         };
     };
@@ -1352,6 +1464,67 @@ export interface operations {
             401: components["responses"]["SignedOut"];
             403: components["responses"]["WrongOrigin"];
             404: components["responses"]["NoProject"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listProjectPeople: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before. Without it, the answer is the first page. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of people, and who approves in the whole Project. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectPeoplePage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SignedOut"];
+            404: components["responses"]["NoProject"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    changeProjectPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+                person_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectPersonChange"];
+            };
+        };
+        responses: {
+            /** @description The change is saved, or the Project already was like this. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SignedOut"];
+            403: components["responses"]["WrongOrigin"];
+            404: components["responses"]["NoProjectOrPerson"];
+            409: components["responses"]["ApproverRefused"];
             503: components["responses"]["Unavailable"];
         };
     };

@@ -127,6 +127,8 @@ test('a search with more than 25 matches says so', async ({ page, server }) => {
 	await search(page, 'person');
 	await expect(found(page)).toHaveCount(25);
 	await expectSeen(panel(page).getByText(MORE_MATCH));
+	// A screen reader must not hear a number that is too small.
+	await expect(panel(page).getByText('25 people match.', { exact: true })).toHaveCount(0);
 	await search(page, 'person 12');
 	await expect(found(page)).toHaveText([/^Person 12/]);
 	await expect(panel(page).getByText(MORE_MATCH)).toHaveCount(0);
@@ -206,3 +208,40 @@ test('an answer to an earlier search does not replace a newer one', async ({ pag
 	await oneTurn(page);
 	await expect(found(page)).toHaveText([/^Grace Hopper/]);
 });
+
+test('spaces around a pasted address do not count', async ({ page, server }) => {
+	setPeople(server, []);
+	await page.goto(peopleOf(billing));
+	await search(page, '  grace@example.com ');
+	await expect(found(page)).toHaveText([/^Grace Hopper/]);
+	expect(server.projectPeople.searches).toEqual([
+		{ search: 'grace@example.com', without_role_in: billing.id }
+	]);
+});
+
+for (const { name, isSent, after } of [
+	{ name: 'words that nobody sent yet', isSent: false, after: [] },
+	{ name: 'a newer search', isSent: true, after: [/^Hedy Lamarr/] }
+]) {
+	test(`the end of an add does not take away ${name}`, async ({ page, server }) => {
+		setPeople(server, []);
+		await page.goto(peopleOf(billing));
+		await search(page, 'grace');
+		const answer = held(server.projectPeople.sendChange);
+		server.projectPeople.changeAnswer = answer.answer;
+		await button(page, 'Add as Viewer', grace).click();
+		await page.keyboard.press('Enter');
+		await expect(button(page, 'Changing…', grace)).toBeFocused();
+		await searchField(page).fill('hedy');
+		if (isSent) {
+			await page.keyboard.press('Enter');
+			await expect(found(page)).toHaveText([/^Hedy Lamarr/]);
+		}
+		answer.release();
+		await expect(member(page, grace)).toHaveCount(1);
+		await oneTurn(page);
+		await expect(searchField(page)).toHaveValue('hedy');
+		await expect(searchField(page)).toBeFocused();
+		await expect(found(page)).toHaveText(after);
+	});
+}

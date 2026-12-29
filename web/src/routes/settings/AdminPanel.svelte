@@ -21,7 +21,7 @@
 
 {#if session.isAdmin}
 	{@render children()}
-{:else if session.hasNoRole}
+{:else if session.person}
 	<ErrorPage words={text.notFound} takesFocus={hasShownPanel} />
 {:else}
 	<SettingsColumns {panel} isDetailAddress>

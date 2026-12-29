@@ -1,8 +1,11 @@
 //! Who a person is: sign-in with the identity provider, people and sessions.
 
+pub mod actor;
 pub mod audit;
 mod cookies;
+mod error;
 mod people;
+pub mod project_roles;
 mod provider;
 mod roles;
 mod settings;
@@ -16,7 +19,6 @@ mod tests;
 #[cfg(test)]
 pub use tests::{Log, log_everything};
 
-use std::fmt;
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -28,158 +30,18 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, patch};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+#[cfg(test)]
 use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use audit::limits::Failure;
+pub use error::Error;
+use people::Me;
 use people::Person;
 pub use people::Session;
 use provider::Provider;
-use roles::{Cursor, PeoplePage};
+use roles::{PeoplePage, PeopleQuery};
 pub use settings::Settings;
-
-#[derive(Debug)]
-pub enum Error {
-    /// A setting that is missing or not usable. It never has the value.
-    Setting {
-        name: &'static str,
-        problem: &'static str,
-    },
-    /// The HTTP client for the provider did not start, for example without any trusted certificate.
-    Client,
-    NotSetUp,
-    SignedOut,
-    /// The role is gone since the check before the operation.
-    Forbidden,
-    InvalidRequest,
-    /// The file would not have all entries that match.
-    TooManyEntries,
-    NotFound,
-    /// Afterwards no Admin could sign in.
-    LastAdmin,
-    Database(String),
-    Random,
-    /// The other failures of a sign-in, with a fixed word for the log.
-    Expired(&'static str),
-    Cancelled,
-    Provider(&'static str),
-    Refused(&'static str),
-}
-
-impl Error {
-    /// The reason that the failure page explains, and the cause for the log.
-    fn sign_in_failure(&self) -> (&'static str, &str) {
-        match self {
-            Self::Expired(cause) => ("expired", cause),
-            Self::Cancelled => ("cancelled", "access_denied"),
-            Self::Provider(cause) => ("provider", cause),
-            Self::Refused(cause) => ("refused", cause),
-            Self::Database(cause) => ("server", cause),
-            Self::Random => ("server", "no_random_numbers"),
-            Self::Setting { .. }
-            | Self::Client
-            | Self::NotSetUp
-            | Self::SignedOut
-            | Self::Forbidden
-            | Self::InvalidRequest
-            | Self::TooManyEntries
-            | Self::NotFound
-            | Self::LastAdmin => ("server", "unexpected"),
-        }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Setting { name, problem } => write!(formatter, "{name} {problem}"),
-            Self::Client => formatter.write_str("the HTTP client for the identity provider failed"),
-            Self::NotSetUp => formatter.write_str("sign-in is not set up"),
-            Self::SignedOut => formatter.write_str("no valid session"),
-            Self::Forbidden => formatter.write_str("the role does not permit this"),
-            Self::InvalidRequest => formatter.write_str("the request is not readable"),
-            Self::TooManyEntries => formatter.write_str("too many entries for one file"),
-            Self::NotFound => formatter.write_str("no such person"),
-            Self::LastAdmin => formatter.write_str("no other Admin can sign in"),
-            other => {
-                let (reason, cause) = other.sign_in_failure();
-                write!(formatter, "{reason}: {cause}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for Error {}
-
-impl From<Failure> for Error {
-    fn from(failure: Failure) -> Self {
-        Self::Database(failure.0)
-    }
-}
-
-impl From<sqlx::Error> for Error {
-    fn from(error: sqlx::Error) -> Self {
-        Failure::from(error).into()
-    }
-}
-
-impl IntoResponse for Error {
-    fn into_response(self) -> Response {
-        let unavailable = StatusCode::SERVICE_UNAVAILABLE;
-        let (status, code, message) = match self {
-            Self::NotSetUp => (
-                unavailable,
-                "sign_in_not_set_up",
-                "Sign-in is not set up in this installation.",
-            ),
-            Self::SignedOut => (
-                StatusCode::UNAUTHORIZED,
-                "signed_out",
-                "Sign in to use Fixes.",
-            ),
-            Self::Forbidden => (
-                StatusCode::FORBIDDEN,
-                "forbidden",
-                "Your role does not permit this.",
-            ),
-            Self::InvalidRequest => (
-                StatusCode::BAD_REQUEST,
-                "invalid_request",
-                "Fixes cannot read this request.",
-            ),
-            Self::TooManyEntries => (
-                StatusCode::BAD_REQUEST,
-                "too_many_entries",
-                "More than 50,000 entries match.",
-            ),
-            Self::NotFound => (
-                StatusCode::NOT_FOUND,
-                "not_found",
-                "This person does not exist.",
-            ),
-            Self::LastAdmin => (
-                StatusCode::CONFLICT,
-                "last_admin",
-                "Fixes needs one Admin who can sign in.",
-            ),
-            // No catch-all here, so that a new error cannot answer as a database that is away.
-            error @ (Self::Database(_)
-            | Self::Random
-            | Self::Setting { .. }
-            | Self::Client
-            | Self::Expired(_)
-            | Self::Cancelled
-            | Self::Provider(_)
-            | Self::Refused(_)) => {
-                tracing::warn!(cause = %error, "a request to the API failed");
-                (unavailable, "not_ready", "The database does not answer.")
-            }
-        };
-        let body = json!({"error": {"code": code, "message": message, "details": {}}});
-        (status, Json(body)).into_response()
-    }
-}
 
 /// What the routes of this module need. `main.rs` makes the only one.
 #[derive(Clone)]
@@ -199,6 +61,11 @@ impl Access {
             origin: url.origin().ascii_serialization().into(),
             provider: provider.transpose()?.map(Arc::new),
         })
+    }
+
+    /// For an operation that needs two modules in one transaction, which `httpapi` starts.
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
     }
 
     /// The `Origin` that a browser sends for a request from a page of Fixes.
@@ -239,21 +106,14 @@ pub async fn require_session(
     Ok(next.run(request).await)
 }
 
-#[derive(Deserialize)]
-struct PageQuery {
-    cursor: Option<String>,
-}
-
 async fn list_people(
     State(access): State<Access>,
-    query: Result<Query<PageQuery>, QueryRejection>,
+    query: Result<Query<PeopleQuery>, QueryRejection>,
 ) -> Result<Json<PeoplePage>, Error> {
-    let Query(PageQuery { cursor }) = query.map_err(|_| Error::InvalidRequest)?;
-    let after = match cursor {
-        Some(cursor) => Some(Cursor::read(&cursor).ok_or(Error::InvalidRequest)?),
-        None => None,
-    };
-    Ok(Json(roles::list(&access.pool, after).await?))
+    let provider = access.provider.as_ref().ok_or(Error::NotSetUp)?;
+    let Query(query) = query.map_err(|_| Error::InvalidRequest)?;
+    let page = roles::list(&access.pool, query, provider.issuer()).await?;
+    Ok(Json(page))
 }
 
 /// NOTE: an enum, because a struct with this one field also accepts the body `[true]`.
@@ -272,7 +132,7 @@ async fn change_role(
     let provider = access.provider.as_ref().ok_or(Error::NotSetUp)?;
     let Json(RoleChange::IsAdmin(is_admin)) = change.map_err(|_| Error::InvalidRequest)?;
     let change = roles::Change {
-        by: session.person.id,
+        by: session.me.person.id,
         // What is not a UUID is nobody. The answer says so only after the second check of the role.
         person: person.ok().map(|Path(person)| person),
         is_admin,
@@ -295,8 +155,8 @@ async fn sign_in_settings(State(access): State<Access>) -> Result<Json<SignInSet
     Ok(Json(provider.shown_settings()))
 }
 
-async fn me(Extension(session): Extension<Session>) -> Json<Person> {
-    Json(session.person)
+async fn me(Extension(session): Extension<Session>) -> Json<Me> {
+    Json(session.me)
 }
 
 async fn sign_out(
@@ -317,6 +177,10 @@ pub fn answer_examples() -> Vec<(&'static str, serde_json::Value)> {
         email: email.map(str::to_owned),
         is_admin: true,
     };
+    let me = Me {
+        person: person(None),
+        project_roles: actor::examples(),
+    };
     let page = |next_cursor: Option<&str>| PeoplePage {
         people: vec![person(None)],
         next_cursor: next_cursor.map(str::to_owned),
@@ -330,10 +194,19 @@ pub fn answer_examples() -> Vec<(&'static str, serde_json::Value)> {
     let mut examples = vec![
         ("Person", json!(person(None))),
         ("Person", json!(person(Some("ada@example.com")))),
+        ("Me", json!(me)),
+        (
+            "Me",
+            json!(Me {
+                person: person(Some("ada@example.com")),
+                project_roles: Vec::new(),
+            }),
+        ),
         ("PeoplePage", json!(page(None))),
         ("PeoplePage", json!(page(Some("a-cursor")))),
         ("SignInSettings", json!(settings)),
     ];
     examples.extend(audit::answer_examples());
+    examples.extend(project_roles::answer_examples());
     examples
 }

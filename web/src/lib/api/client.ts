@@ -3,6 +3,9 @@ import createClient from 'openapi-fetch';
 import type { components, paths } from './generated/schema.js';
 
 export type Person = components['schemas']['Person'];
+/** Who uses the page, with the own roles in Projects. */
+export type Me = components['schemas']['Me'];
+export type ProjectRole = components['schemas']['ProjectRoleName'];
 export type PeoplePage = components['schemas']['PeoplePage'];
 export type SignInSettings = components['schemas']['SignInSettings'];
 export type AuditAction = components['schemas']['AuditAction'];
@@ -38,7 +41,12 @@ export const auditActions = Object.keys({
 	github_private_key_saved: true,
 	github_webhook_secret_saved: true,
 	project_added: true,
-	project_limits_changed: true
+	project_limits_changed: true,
+	maintainer_role_given: true,
+	viewer_role_given: true,
+	project_role_taken: true,
+	approver_named: true,
+	approver_removed: true
 } satisfies Record<AuditAction, true>) as AuditAction[];
 const modelTestReasons = Object.keys({
 	no_answer_in_time: true,
@@ -88,7 +96,18 @@ const isPerson = (data: unknown): data is Person =>
 	isTextOrNull(data.email) &&
 	typeof data.is_admin === 'boolean';
 
-const isPeoplePage = (data: unknown): data is PeoplePage =>
+export const isProjectRole = (data: unknown): data is ProjectRole =>
+	data === 'maintainer' || data === 'viewer';
+
+const isMe = (data: unknown): data is Me =>
+	isPerson(data) &&
+	'project_roles' in data &&
+	Array.isArray(data.project_roles) &&
+	data.project_roles.every(
+		(one: unknown) => isObject(one) && typeof one.project_id === 'string' && isProjectRole(one.role)
+	);
+
+export const isPeoplePage = (data: unknown): data is PeoplePage =>
 	isObject(data) &&
 	Array.isArray(data.people) &&
 	data.people.every(isPerson) &&
@@ -159,8 +178,8 @@ const isModelTest = (data: unknown): data is ModelTest =>
 const isCsv = (data: unknown): data is Blob =>
 	data instanceof Blob && data.type.startsWith('text/csv');
 
-export function askWhoIAm(): Promise<Answer<Person>> {
-	return ask((signal) => client.GET('/api/v1/people/me', { signal }), isPerson);
+export function askWhoIAm(): Promise<Answer<Me>> {
+	return ask((signal) => client.GET('/api/v1/people/me', { signal }), isMe);
 }
 
 /** Without a cursor, the answer is the first page. */

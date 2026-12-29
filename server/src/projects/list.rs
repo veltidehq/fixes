@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::Error;
 use super::input::is_name;
 use super::project::{Project, Row};
+use crate::access::actor::VisibleProjects;
 use crate::access::audit::limits::{begin, in_time};
 
 const PAGE_SIZE: usize = 25;
@@ -53,7 +54,16 @@ impl Cursor {
     }
 }
 
-pub async fn list(pool: &PgPool, after: Option<Cursor>) -> Result<ProjectPage, Error> {
+/// The visible Projects after the cursor. Nothing in the page says that there are others.
+pub async fn list(
+    pool: &PgPool,
+    visible: &VisibleProjects,
+    after: Option<Cursor>,
+) -> Result<ProjectPage, Error> {
+    let (is_all, only) = match visible {
+        VisibleProjects::All => (true, &[][..]),
+        VisibleProjects::Only(ids) => (false, &ids[..]),
+    };
     // One row more than the page has, which says whether there is a next page.
     let limit = i64::try_from(PAGE_SIZE + 1).unwrap_or(i64::MAX);
     let rows = async {
@@ -61,12 +71,15 @@ pub async fn list(pool: &PgPool, after: Option<Cursor>) -> Result<ProjectPage, E
         // ponytail: no index has this order, so each page sorts all Projects. Add one on (lower(name), id) for thousands.
         sqlx::query_as(
             "SELECT * FROM projects.projects
-             WHERE $1::text IS NULL OR (lower(name), id) > (lower($1), $2)
+             WHERE ($1::text IS NULL OR (lower(name), id) > (lower($1), $2))
+                 AND ($4 OR id = ANY($5))
              ORDER BY lower(name), id LIMIT $3",
         )
         .bind(after.as_ref().map(|cursor| cursor.name.as_str()))
         .bind(after.as_ref().map(|cursor| cursor.id))
         .bind(limit)
+        .bind(is_all)
+        .bind(only)
         .fetch_all(&mut *transaction)
         .await
     };

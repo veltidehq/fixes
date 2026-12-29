@@ -374,6 +374,11 @@ const away = [
 		sentence: "Fixes can't be reached."
 	},
 	{
+		name: 'a person with an unknown role in a Project',
+		answer: answers.personWithUnknownRole,
+		sentence: "Fixes can't be reached."
+	},
+	{
 		name: 'a database that is down',
 		answer: answers.databaseDown,
 		sentence: 'The database of Fixes does not answer.'

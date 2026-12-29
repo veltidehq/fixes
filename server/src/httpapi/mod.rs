@@ -1,6 +1,7 @@
 //! The HTTP routes: health, readiness, sign-in, the API and the web interface.
 
 pub mod metrics;
+mod project_people;
 mod roles;
 
 use std::path::Path;
@@ -138,6 +139,7 @@ pub fn operations(agent: Agent, github: Github, projects: Projects) -> Router<Ac
         .merge(agent::api_routes().with_state(agent))
         .merge(github::api_routes().with_state(github))
         .merge(projects::api_routes().with_state(projects))
+        .merge(project_people::routes())
 }
 
 /// Puts the session of a request before the operations.

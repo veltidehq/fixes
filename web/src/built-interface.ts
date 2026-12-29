@@ -35,6 +35,10 @@ export const answers = {
 		return route.fulfill({ json: { id, email, is_admin, project_roles: [] } });
 	},
 	personWithoutProjectRoles: (route) => route.fulfill({ json: people.admin }),
+	personWithUnknownRole: (route) => {
+		const project_roles = [{ project_id: '019b4f2b-0000-7000-8000-000000000001', role: 'owner' }];
+		return route.fulfill({ json: { ...people.admin, project_roles } });
+	},
 	networkError: (route) => route.abort('connectionrefused'),
 	silence: () => Promise.resolve(),
 	signedOut: refusal(401, 'signed_out', 'Sign in to use Fixes.'),

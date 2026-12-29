@@ -5,6 +5,6 @@
 	import AdminProjects from '../AdminProjects.svelte';
 </script>
 
-<AdminProjects address="new" title={text.projects.add.title}>
+<AdminProjects title={text.projects.add.title}>
 	<AddProject />
 </AdminProjects>

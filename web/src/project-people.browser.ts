@@ -46,7 +46,7 @@ test('the tabs Overview and People are links, and the open one is marked', async
 	await expect(page).toHaveURL(peopleOf(billing));
 	await expect(members(page)).toHaveCount(1);
 	await expect(title(page, 'Billing')).toBeVisible();
-	await expect(page).toHaveTitle(/Billing.* · Fixes$/);
+	await expect(page).toHaveTitle('Billing: People · Fixes');
 	await expect(tabs(page).nth(1)).toHaveAttribute('aria-current', 'page');
 	await expect(tabs(page).nth(0)).not.toHaveAttribute('aria-current');
 	// The open Project stays selected in the list.
@@ -144,10 +144,11 @@ test('an address that is no page of the people leads to the first one', async ({
 	await expect(alert(page)).toHaveCount(0);
 });
 
-const oneRow = (fields: Record<string, unknown>): Answer => {
+const oneRow = (fields: Record<string, unknown>, ofPage: Record<string, unknown> = {}): Answer => {
 	const { id, name, email } = grace;
 	const people = [{ id, name, email, role: 'viewer', is_approver: false, ...fields }];
-	const page = { people, are_approvers_named: false, approver_count: 0, next_cursor: null };
+	const about = { are_approvers_named: false, approver_count: 0, ...ofPage };
+	const page = { people, ...about, next_cursor: null };
 	return (route) => route.fulfill({ json: page });
 };
 
@@ -157,7 +158,10 @@ for (const { name, answer } of [
 	{ name: 'a page of a proxy', answer: answers.proxyPage },
 	{ name: 'an answer of another program', answer: answers.otherProgram },
 	{ name: 'a person without a name', answer: oneRow({ name: undefined }) },
-	{ name: 'a person without the right to approve', answer: oneRow({ is_approver: undefined }) }
+	{ name: 'a person without the right to approve', answer: oneRow({ is_approver: undefined }) },
+	{ name: 'a person with an unknown role', answer: oneRow({ role: 'owner' }) },
+	{ name: 'no word about names', answer: oneRow({}, { are_approvers_named: undefined }) },
+	{ name: 'no number of Approvers', answer: oneRow({}, { approver_count: undefined }) }
 ]) {
 	test(`${name} for the people shows an alert, and Try again helps`, async ({ page, server }) => {
 		setPeople(server, [[grace, 'viewer']]);

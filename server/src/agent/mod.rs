@@ -19,7 +19,7 @@ use axum::{Json, Router};
 use serde_json::json;
 use sqlx::PgPool;
 
-use crate::access::audit::Actor;
+use crate::access::actor::Actor;
 use crate::access::audit::limits::Failure;
 use crate::secrets::{self, Secrets};
 use change::{Fields, ModelChange};

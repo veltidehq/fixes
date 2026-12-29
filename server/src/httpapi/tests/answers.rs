@@ -237,7 +237,10 @@ async fn each_refusal_has_the_fields_of_the_error_schema() {
         access::Error::InvalidRequest,
         access::Error::TooManyEntries,
         access::Error::NotFound,
+        access::Error::ProjectNotFound,
         access::Error::LastAdmin,
+        access::Error::RoleNeeded,
+        access::Error::ApproverByRole,
         access::Error::Database("a cause for the log".to_owned()),
     ];
     let of_agent = [

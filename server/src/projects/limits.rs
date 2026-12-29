@@ -6,8 +6,9 @@ use uuid::Uuid;
 
 use super::Error;
 use super::project::{Project, Row};
+use crate::access::actor::{Actor, ProjectRole, has_still_role};
 use crate::access::audit::limits::{begin, in_time};
-use crate::access::audit::{self, Action, Actor, Subject};
+use crate::access::audit::{self, Action, Subject};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 pub struct ProjectLimits {
@@ -25,7 +26,7 @@ pub async fn save(
     in_time(async {
         let mut transaction = begin(pool, "BEGIN").await?;
         // Without the role, a Project is one that does not exist.
-        if !audit::is_still_admin(&mut transaction, actor.id).await? {
+        if !has_still_role(&mut transaction, actor.id, id, ProjectRole::Maintainer).await? {
             return Err(Error::NotFound);
         }
         let project: Option<Row> =

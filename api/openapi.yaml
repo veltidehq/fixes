@@ -2,10 +2,14 @@
 # Outside this file: /healthz, /readyz, and the addresses /sign-in and /sign-in/callback that a browser opens.
 #
 # Each operation has `x-access`. The list `RULES` in server/src/httpapi/roles.rs has the same roles and answers, and a test compares them.
-#   lowest_role: `none` (each signed-in person) or `admin`.
+#   lowest_role: `none` (each signed-in person), `viewer` or `maintainer`
+#     (at least this role in the Project of the address), or `admin`.
+#     An Admin may call each operation.
 #   project_scope: `project` when the address has `{project_id}`, and `none` for
 #     each other address.
 #   below: the answer to a person below the lowest role, `forbidden` or `not_found`. Only with a lowest role.
+#     With `viewer` and `maintainer` it is always `not_found`, so that nobody
+#     learns that a Project exists.
 #
 # Each operation answers 400 `invalid_request` when its body does not end in 5 s, also one that needs no body.
 #
@@ -27,7 +31,9 @@ paths:
     get:
       operationId: listPeople
       summary: The people who signed in at some time
-      description: At most 25 on each page. Admins come first, then the newest people.
+      description: >-
+        At most 25 on each page. Admins come first, then the newest people. A
+        repeated parameter is refused.
       x-access:
         lowest_role: admin
         project_scope: none
@@ -38,6 +44,24 @@ paths:
           description: The `next_cursor` of the page before. Without it, the answer is the first page.
           schema:
             type: string
+        - name: search
+          in: query
+          description: >-
+            Only people with this text in the name or in the email address.
+            Small and capital letters are the same, and no sign has a rule of
+            its own. The sign NUL is refused.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+        - name: without_role_in
+          in: query
+          description: >-
+            Only people who can get a role in this Project: they have none
+            there, and they come from the identity provider of this install.
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: One page of people.
@@ -112,14 +136,14 @@ paths:
         project_scope: none
       responses:
         "200":
-          description: The person, with the role of this moment.
+          description: The person, with the roles of this moment.
           headers:
             Cache-Control:
               $ref: "#/components/headers/NoStore"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Person"
+                $ref: "#/components/schemas/Me"
         "401":
           $ref: "#/components/responses/SignedOut"
         "503":
@@ -534,11 +558,11 @@ paths:
       summary: The Projects
       description: >-
         At most 25 on each page, in the order of the names. Small and capital
-        letters are the same there.
+        letters are the same there. An Admin gets all Projects, and each other
+        person only the ones with a role, perhaps none.
       x-access:
-        lowest_role: admin
+        lowest_role: none
         project_scope: none
-        below: forbidden
       parameters:
         - name: cursor
           in: query
@@ -561,8 +585,6 @@ paths:
           $ref: "#/components/responses/InvalidRequest"
         "401":
           $ref: "#/components/responses/SignedOut"
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/Unavailable"
     post:
@@ -610,7 +632,7 @@ paths:
       operationId: getProject
       summary: One Project
       x-access:
-        lowest_role: admin
+        lowest_role: viewer
         project_scope: project
         below: not_found
       parameters:
@@ -639,7 +661,7 @@ paths:
         They apply to Runs that start later. After a 503, the change is perhaps
         done. The same request again is safe.
       x-access:
-        lowest_role: admin
+        lowest_role: maintainer
         project_scope: project
         below: not_found
       x-audit: [project_limits_changed]
@@ -681,7 +703,7 @@ paths:
         a move. Saves the result with its time, and the name that the repository
         has now. The answer can take 40 seconds.
       x-access:
-        lowest_role: admin
+        lowest_role: maintainer
         project_scope: project
         below: not_found
       x-audit: none
@@ -706,6 +728,93 @@ paths:
           $ref: "#/components/responses/WrongOrigin"
         "404":
           $ref: "#/components/responses/NoProject"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/projects/{project_id}/people:
+    get:
+      operationId: listProjectPeople
+      summary: The people with a role in a Project
+      description: >-
+        At most 25 on each page. Maintainers come first, then the newest people.
+      x-access:
+        lowest_role: viewer
+        project_scope: project
+        below: not_found
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: cursor
+          in: query
+          description: >-
+            The `next_cursor` of the page before. Without it, the answer is the
+            first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: >-
+            One page of people, and who approves in the whole Project.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectPeoplePage"
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "404":
+          $ref: "#/components/responses/NoProject"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /api/v1/projects/{project_id}/people/{person_id}:
+    patch:
+      operationId: changeProjectPerson
+      summary: Change the role of a person in a Project, or name an Approver
+      description: >-
+        The change applies to the next request of the person. The first name in
+        a Project also names each Maintainer of that moment. A name goes away
+        with the role, and when a Maintainer becomes a Viewer. After a 503, the
+        change is perhaps done. The same request again is safe.
+      x-access:
+        lowest_role: admin
+        project_scope: project
+        below: not_found
+      x-audit:
+        - maintainer_role_given
+        - viewer_role_given
+        - project_role_taken
+        - approver_named
+        - approver_removed
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: person_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectPersonChange"
+      responses:
+        "204":
+          description: >-
+            The change is saved, or the Project already was like this.
+        "400":
+          $ref: "#/components/responses/InvalidRequest"
+        "401":
+          $ref: "#/components/responses/SignedOut"
+        "403":
+          $ref: "#/components/responses/WrongOrigin"
+        "404":
+          $ref: "#/components/responses/NoProjectOrPerson"
+        "409":
+          $ref: "#/components/responses/ApproverRefused"
         "503":
           $ref: "#/components/responses/Unavailable"
 components:
@@ -867,6 +976,24 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    NoProjectOrPerson:
+      description: >-
+        `not_found`: there is no such Project, or the person who asks is no
+        Admin. Both give the same answer. Also when an Admin asks for a change
+        of a person who does not exist, with other words.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ApproverRefused:
+      description: >-
+        `role_needed`: only a person with a role in this Project can be named as
+        an Approver. `approver_by_role`: nobody is named, so this Maintainer
+        would still approve.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
     RepositoryTaken:
       description: "`repository_taken`: this repository has a Project already."
       content:
@@ -901,6 +1028,98 @@ components:
           description: Only for display. Some identity providers send none.
         is_admin:
           type: boolean
+    ProjectRoleName:
+      description: A Maintainer can do each thing that a Viewer can do.
+      type: string
+      enum: [maintainer, viewer]
+    ProjectRole:
+      type: object
+      required: [project_id, role]
+      properties:
+        project_id:
+          type: string
+          format: uuid
+        role:
+          $ref: "#/components/schemas/ProjectRoleName"
+    Me:
+      type: object
+      required: [id, name, email, is_admin, project_roles]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Only for display. It can change at each sign-in.
+        email:
+          type: [string, "null"]
+          description: Only for display. Some identity providers send none.
+        is_admin:
+          type: boolean
+        project_roles:
+          type: array
+          description: >-
+            The own roles, in the order of the Project IDs. An Admin can do
+            everything in each Project, also without a role here.
+          items:
+            $ref: "#/components/schemas/ProjectRole"
+    ProjectPerson:
+      type: object
+      required: [id, name, email, role, is_approver]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Only for display. It can change at each sign-in.
+        email:
+          type: [string, "null"]
+          description: Only for display. Some identity providers send none.
+        role:
+          $ref: "#/components/schemas/ProjectRoleName"
+        is_approver:
+          type: boolean
+          description: >-
+            Whether the person can approve now: by name, or as a Maintainer
+            while nobody is named.
+    ProjectPeoplePage:
+      type: object
+      required: [people, are_approvers_named, approver_count, next_cursor]
+      properties:
+        people:
+          type: array
+          maxItems: 25
+          items:
+            $ref: "#/components/schemas/ProjectPerson"
+        are_approvers_named:
+          type: boolean
+          description: >-
+            About the whole Project. `false`: its Maintainers are the Approvers.
+            `true`: exactly the named people are.
+        approver_count:
+          type: integer
+          description: How many people can approve in the whole Project.
+        next_cursor:
+          type: [string, "null"]
+          description: The `cursor` of the next page. `null` on the last page.
+    ProjectPersonChange:
+      description: Exactly one of the two fields.
+      oneOf:
+        - type: object
+          required: [role]
+          additionalProperties: false
+          properties:
+            role:
+              description: "`null` takes the role."
+              type: [string, "null"]
+              enum: [maintainer, viewer, null]
+        - type: object
+          required: [is_approver]
+          additionalProperties: false
+          properties:
+            is_approver:
+              type: boolean
     PeoplePage:
       type: object
       required: [people, next_cursor]
@@ -947,6 +1166,11 @@ components:
         - github_webhook_secret_saved
         - project_added
         - project_limits_changed
+        - maintainer_role_given
+        - viewer_role_given
+        - project_role_taken
+        - approver_named
+        - approver_removed
     Party:
       description: A person as an audit entry keeps it. A later change of the name or the address does not change it.
       type: object

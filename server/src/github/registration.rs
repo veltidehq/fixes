@@ -9,7 +9,7 @@ use url::Url;
 use uuid::Uuid;
 
 use super::{Error, Fields};
-use crate::access::audit::Actor;
+use crate::access::actor::Actor;
 use crate::access::audit::limits::{begin, in_time};
 use crate::secrets::{has_only_a_path, is_protected};
 

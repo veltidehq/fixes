@@ -1,6 +1,6 @@
 // Who uses the page, and whether the session is open.
 import { createContext } from 'svelte';
-import { askWhoIAm, type Person, signOut } from '#lib/api/client.js';
+import { type Me, type Person, type ProjectRole, askWhoIAm, signOut } from '#lib/api/client.js';
 import type { Cause } from '#lib/server-status.svelte.js';
 
 /** Why the page shows no data: `new` is a first visit, `ended` and `left` had a session before. */
@@ -11,7 +11,7 @@ const CLOSING = ['forbidden', 'signed_out', 'sign_in_not_set_up'];
 
 /** Knows who uses the page. The server decides again at each request what this person may do. */
 export class Session {
-	person = $state<Person>();
+	person = $state<Me>();
 	closed = $state<Closed>();
 	/** Why nobody knows yet who uses the page. */
 	cause = $state<Cause>();
@@ -28,8 +28,29 @@ export class Session {
 		return this.person?.is_admin === true;
 	}
 
+	/** Neither Admin nor a role in a Project. */
 	get hasNoRole(): boolean {
-		return this.person?.is_admin === false;
+		return this.person !== undefined && this.visibleProjects === undefined;
+	}
+
+	/** The own role in this Project, which an Admin does not need. */
+	roleIn(project: string): ProjectRole | undefined {
+		return this.person?.project_roles.find((one) => one.project_id === project)?.role;
+	}
+
+	canRead(project: string): boolean {
+		return this.isAdmin || this.roleIn(project) !== undefined;
+	}
+
+	/** Can test the connection and save the limits. */
+	canMaintain(project: string): boolean {
+		return this.isAdmin || this.roleIn(project) === 'maintainer';
+	}
+
+	/** Names the Projects that this person sees, so that two answers compare by value. `undefined` is none. */
+	get visibleProjects(): string | undefined {
+		if (this.isAdmin) return 'all';
+		return this.person?.project_roles.map((one) => one.project_id).join() || undefined;
 	}
 
 	/** Asks one time also when several callers ask together. */
@@ -50,7 +71,7 @@ export class Session {
 	update(person: Person) {
 		if (this.person?.id !== person.id) return;
 		this.#changes += 1;
-		this.person = person;
+		this.person = { ...person, project_roles: this.person.project_roles };
 	}
 
 	/** Says whether the session is over. */

@@ -276,3 +276,13 @@ test('an Admin sees each Project without a role in it, and keeps the own role af
 	await expect(addLinks(page)).toHaveCount(0);
 	await expect(page.getByRole('main')).not.toContainText('Billing');
 });
+
+test('an address with the ID in capital letters opens the Project of a Viewer', async ({
+	page,
+	server
+}) => {
+	signInAs(server, 'viewer');
+	await page.goto(overviewOf({ ...billing, id: billing.id.toUpperCase() }));
+	await expect(title(page, 'Billing')).toBeVisible();
+	await expect(rows(page)).toHaveAttribute('aria-current', 'true');
+});

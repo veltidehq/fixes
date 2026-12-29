@@ -13,12 +13,15 @@
 	interface Props {
 		detailTitle: string;
 		/** `list` is the address of the list itself. Each other one has a detail. */
-		address: 'list' | 'new' | 'overview';
+		address: 'list' | 'new' | 'project';
 		/** The ID of the open Project. */
 		selected?: string;
+		/** The title of the window, when it says more than the one of the detail. */
+		windowTitle?: string;
+		tabs?: Snippet;
 		children: Snippet;
 	}
-	let { detailTitle, address, selected, children }: Props = $props();
+	let { detailTitle, address, selected, windowTitle, tabs, children }: Props = $props();
 	const session = getSession();
 	const list = getProjectList();
 	const words = text.projects;
@@ -26,6 +29,7 @@
 	const queryOf = (cursor: string) => String(new URLSearchParams({ cursor }));
 	const summary = $derived.by(() => {
 		if (session.hasNoRole) return text.noRole;
+		if (session.person && !session.isAdmin) return words.ownSummary;
 		return session.isAdmin && list.isEmpty ? words.summary : words.allSummary;
 	});
 	const back = $derived({
@@ -47,7 +51,7 @@
 
 {#snippet rows()}
 	<p role="status" class="sr-only">{list.isLoading ? words.loading : ''}</p>
-	{#if address !== 'new'}
+	{#if session.isAdmin && address !== 'new'}
 		<div class="px-list-gutter pb-6">
 			<!-- The Overview has a lime action of its own, and a page has one at most. -->
 			<a
@@ -117,6 +121,8 @@
 	{summary}
 	{detailTitle}
 	back={address === 'list' ? undefined : back}
-	list={session.isAdmin && !(list.isEmpty && !list.failure) ? rows : undefined}
+	list={session.visibleProjects && !(list.isEmpty && !list.failure) ? rows : undefined}
+	{windowTitle}
+	{tabs}
 	{children}
 />

@@ -81,6 +81,9 @@ async fn container_an_admin_sets_fixes_up_in_a_real_browser() -> TestResult {
         "project_added",
         "project_limits_changed",
         "role_taken",
+        "maintainer_role_given",
+        "viewer_role_given",
+        "project_role_taken",
     ];
     assert_eq!(actions, expected);
     let mut secrets = provider.secrets();

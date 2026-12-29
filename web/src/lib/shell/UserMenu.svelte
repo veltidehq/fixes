@@ -1,11 +1,14 @@
 <!-- The menu with the person, the role and Sign out. -->
 <script lang="ts">
-	import type { Person } from '#lib/api/client.js';
+	import type { Me } from '#lib/api/client.js';
 	import { text } from '#lib/text.js';
 	import * as DropdownMenu from '#lib/ui/dropdown-menu/index.js';
 
-	let { person, onsignout }: { person: Person; onsignout: () => void } = $props();
-	const role = $derived(person.is_admin ? text.userMenu.admin : text.userMenu.noRole);
+	let { person, onsignout }: { person: Me; onsignout: () => void } = $props();
+	const role = $derived.by(() => {
+		if (person.is_admin) return text.userMenu.admin;
+		return person.project_roles.length > 0 ? text.userMenu.inProjects : text.userMenu.noRole;
+	});
 	const initials = $derived.by(() => {
 		const words = person.name.split(/\s+/).filter(Boolean);
 		const letters = [words[0], words.length > 1 ? words.at(-1) : undefined];

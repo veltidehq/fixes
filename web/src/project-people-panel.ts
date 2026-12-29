@@ -61,7 +61,7 @@ export const namedApprove = (count: number) =>
 
 export const who = ({ name, email }: Person) => `${name} (${email ?? 'No email address'})`;
 const AGAIN =
-	'because nobody is named then, each Maintainer can approve, also one whose name was removed earlier';
+	'because nobody is named then, each Maintainer can approve, also one whose name was removed earlier. Without a Maintainer, nobody can approve';
 /** The sentence before Confirm. `last` is for the last name, which goes away with the change. */
 export const effects = {
 	maintainer: (one: Person) =>
@@ -74,12 +74,16 @@ export const effects = {
 		`${who(one)} gets the role Viewer, so this person can only read this Project.`,
 	viewerNoApprover: (one: Person) =>
 		`${who(one)} gets the role Viewer, so this person can only read this Project and no longer approve.`,
+	viewerNobodyLeft: (one: Person) =>
+		`${who(one)} gets the role Viewer, so this person can only read this Project. Then nobody can approve.`,
 	viewerLast: (one: Person) =>
 		`${who(one)} gets the role Viewer, so this person can only read this Project, and ${AGAIN}.`,
 	taken: (one: Person) =>
 		`${who(one)} loses the role in this Project, and sees it then only with the role Admin.`,
 	takenNoApprover: (one: Person) =>
 		`${who(one)} loses the role in this Project, can no longer approve, and sees it then only with the role Admin.`,
+	takenNobodyLeft: (one: Person) =>
+		`${who(one)} loses the role in this Project, and sees it then only with the role Admin. Then nobody can approve.`,
 	takenLast: (one: Person) => `${who(one)} loses the role in this Project, and ${AGAIN}.`,
 	firstName: (one: Person) =>
 		`After this, only named people can approve: ${who(one)} and each person who is a Maintainer now.`,

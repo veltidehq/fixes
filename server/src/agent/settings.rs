@@ -5,8 +5,9 @@ use sqlx::{Postgres, Transaction};
 
 use super::change::ModelChange;
 use super::{Agent, Error};
+use crate::access::actor::{Actor, is_still_admin};
 use crate::access::audit::limits::{begin, in_time};
-use crate::access::audit::{self, Action, Actor, Subject};
+use crate::access::audit::{self, Action, Subject};
 use crate::secrets::Credential;
 
 /// What an Admin sees of the connection. The key stays in `secrets`.
@@ -54,7 +55,7 @@ pub async fn save(
         sqlx::query("LOCK TABLE agent.model_settings IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *transaction)
             .await?;
-        if !audit::is_still_admin(&mut transaction, actor.id).await? {
+        if !is_still_admin(&mut transaction, actor.id).await? {
             return Err(Error::Forbidden);
         }
         match key {

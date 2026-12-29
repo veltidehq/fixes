@@ -1,49 +1,54 @@
-//! The list of people, and the change of the role Admin.
+//! The list of people with its search, and the change of the role Admin.
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Error;
+use super::actor::is_still_admin;
 use super::audit::limits::{begin, in_time};
 use super::audit::{self, Action, Subject};
 use super::people::{Person, lock_people};
 
-const PAGE_SIZE: usize = 25;
+pub const PAGE_SIZE: usize = 25;
+const SEARCH_SIGNS: usize = 100;
 
-/// The place of a person in the list: Admins first, then the newest ID.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The place of a person in a list with one role first, then the newest ID. The first role is Admin in the
+/// install, and Maintainer in a Project.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(try_from = "String")]
 pub struct Cursor {
-    is_admin: bool,
-    id: Uuid,
+    pub has_first_role: bool,
+    pub id: Uuid,
+}
+
+impl TryFrom<String> for Cursor {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::read(&text).ok_or("no cursor of Fixes")
+    }
 }
 
 impl Cursor {
-    fn of(person: &Person) -> Self {
-        Self {
-            is_admin: person.is_admin,
-            id: person.id,
-        }
-    }
-
-    fn write(self) -> String {
-        let mut bytes = vec![u8::from(self.is_admin)];
+    pub fn write(self) -> String {
+        let mut bytes = vec![u8::from(self.has_first_role)];
         bytes.extend(self.id.as_bytes());
         URL_SAFE_NO_PAD.encode(bytes)
     }
 
-    pub fn read(text: &str) -> Option<Self> {
+    fn read(text: &str) -> Option<Self> {
         let bytes = URL_SAFE_NO_PAD.decode(text).ok()?;
         let (role, id) = bytes.split_first()?;
-        let is_admin = match role {
+        let has_first_role = match role {
             0 => false,
             1 => true,
             _ => return None,
         };
         let id = Uuid::from_slice(id).ok()?;
-        Some(Self { is_admin, id })
+        Some(Self { has_first_role, id })
     }
 }
 
@@ -53,25 +58,65 @@ pub struct PeoplePage {
     pub next_cursor: Option<String>,
 }
 
-/// The people after the cursor, also the ones of an earlier provider.
-pub async fn list(pool: &PgPool, after: Option<Cursor>) -> Result<PeoplePage, Error> {
+/// The query of the list. Without a field, it leaves nobody out.
+#[derive(Deserialize)]
+pub struct PeopleQuery {
+    cursor: Option<Cursor>,
+    search: Option<Search>,
+    /// Only people who can get a role in this Project.
+    without_role_in: Option<Uuid>,
+}
+
+/// A part of a name or of an address. PostgreSQL has no text with the sign NUL.
+#[derive(Deserialize)]
+#[serde(try_from = "String")]
+struct Search(String);
+
+impl TryFrom<String> for Search {
+    type Error = &'static str;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        let is_good = (1..=SEARCH_SIGNS).contains(&text.chars().count()) && !text.contains('\0');
+        is_good.then_some(Self(text)).ok_or("no search")
+    }
+}
+
+/// The people after the cursor who match. Without `without_role_in`, also the ones of an earlier provider.
+pub async fn list(pool: &PgPool, query: PeopleQuery, issuer: &str) -> Result<PeoplePage, Error> {
     // One row more than the page has, which says whether there is a next page.
     let limit = i64::try_from(PAGE_SIZE + 1).unwrap_or(i64::MAX);
-    // ponytail: no index has this order, so each page sorts all people. Add one on (is_admin, id) if the list gets slow.
-    let people = sqlx::query_as(
-        "SELECT id, name, email, is_admin FROM access.people
-         WHERE $1::boolean IS NULL OR (is_admin, id) < ($1, $2)
-         ORDER BY is_admin DESC, id DESC LIMIT $3",
-    )
-    .bind(after.map(|cursor| cursor.is_admin))
-    .bind(after.map(|cursor| cursor.id))
-    .bind(limit)
-    .fetch_all(pool);
-    let mut people: Vec<Person> = in_time(people).await??;
+    let people = async {
+        let mut transaction = begin(pool, "BEGIN READ ONLY").await?;
+        // ponytail: no index has this order or finds a part of a name, so each page reads all people. Add one on
+        // (is_admin, id) if the list gets slow.
+        sqlx::query_as(
+            "SELECT id, name, email, is_admin FROM access.people
+             WHERE ($1::boolean IS NULL OR (is_admin, id) < ($1, $2))
+                 AND ($4::text IS NULL OR strpos(lower(name), lower($4)) > 0
+                     OR strpos(lower(email), lower($4)) > 0)
+                 AND ($5::uuid IS NULL OR (issuer = $6 AND NOT EXISTS (
+                     SELECT FROM access.project_roles AS own
+                     WHERE own.project_id = $5 AND own.person_id = people.id
+                 )))
+             ORDER BY is_admin DESC, id DESC LIMIT $3",
+        )
+        .bind(query.cursor.map(|cursor| cursor.has_first_role))
+        .bind(query.cursor.map(|cursor| cursor.id))
+        .bind(limit)
+        .bind(query.search.map(|search| search.0))
+        .bind(query.without_role_in)
+        .bind(issuer)
+        .fetch_all(&mut *transaction)
+        .await
+    };
+    let mut people: Vec<Person> = in_time::<_, sqlx::Error>(people).await??;
     let has_next = people.len() > PAGE_SIZE;
     people.truncate(PAGE_SIZE);
     let last = people.last().filter(|_| has_next);
-    let next_cursor = last.map(|person| Cursor::of(person).write());
+    let next_cursor = last.map(|person| {
+        let (has_first_role, id) = (person.is_admin, person.id);
+        Cursor { has_first_role, id }.write()
+    });
     Ok(PeoplePage {
         people,
         next_cursor,
@@ -107,7 +152,7 @@ async fn change_in(
     // The lock of the sign-in: two changes at the same time must not both see the other Admin.
     lock_people(transaction).await?;
     // This request perhaps waited for the lock while another one took the role.
-    if !audit::is_still_admin(transaction, change.by).await? {
+    if !is_still_admin(transaction, change.by).await? {
         return Err(Error::Forbidden);
     }
     let person: Option<Person> =
@@ -155,9 +200,9 @@ mod tests {
 
     #[test]
     fn a_cursor_is_a_role_and_an_id_and_nothing_else() {
-        for is_admin in [true, false] {
+        for has_first_role in [true, false] {
             let id = Uuid::now_v7();
-            let cursor = Cursor { is_admin, id };
+            let cursor = Cursor { has_first_role, id };
             assert_eq!(Cursor::read(&cursor.write()), Some(cursor));
         }
         let of_bytes = |role: u8, length: usize| {

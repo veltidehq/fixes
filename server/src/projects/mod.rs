@@ -22,7 +22,7 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::access::audit::Actor;
+use crate::access::actor::Actor;
 use crate::access::audit::limits::Failure;
 use crate::github::{self, Github};
 use add::ProjectResult;
@@ -30,6 +30,7 @@ use input::{LimitFields, NewProject, TextFields};
 use limits::ProjectLimits;
 use list::{Cursor, ProjectPage};
 use project::Project;
+pub use project::name_of;
 
 #[derive(Debug)]
 pub enum Error {
@@ -150,10 +151,13 @@ fn read_id(id: Id) -> Result<Uuid, Error> {
 
 async fn list_projects(
     State(projects): State<Projects>,
+    Extension(actor): Extension<Actor>,
     RawQuery(query): RawQuery,
 ) -> Result<Json<ProjectPage>, Error> {
     let after = Cursor::of_query(query.as_deref())?;
-    Ok(Json(list::list(&projects.pool, after).await?))
+    Ok(Json(
+        list::list(&projects.pool, &actor.visible_projects(), after).await?,
+    ))
 }
 
 async fn add_project(
