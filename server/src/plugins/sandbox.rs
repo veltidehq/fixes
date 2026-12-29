@@ -96,7 +96,7 @@ impl Sandbox {
             .await
             .map_err(|_| Fault::no_plugin("the build failed"))??;
         let plugin = self.linker.instantiate_pre(&component);
-        let plugin = plugin.and_then(SignalPluginPre::new);
+        let plugin = plugin.and_then(guest::prepare);
         plugin.map(Plugin).map_err(|error| Fault::no_plugin(&error))
     }
 

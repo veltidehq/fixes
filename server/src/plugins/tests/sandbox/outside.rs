@@ -39,6 +39,7 @@ async fn a_plugin_reaches_nothing_outside_its_sandbox() {
         ("write a file", "NotFound"),
         ("variables", "[]"),
         ("arguments", "[]"),
+        ("first folder", "None"),
         ("input", "got \"\""),
         ("connect with TCP", "PermissionDenied"),
         ("listen on TCP", "PermissionDenied"),

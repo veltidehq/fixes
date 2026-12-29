@@ -30,6 +30,10 @@ pub fn check(program: &[u8]) -> Result<(), Fault> {
             limit: MAX_BYTES,
         });
     }
+    // The numbers are for a component, so their cause would be wrong for a module.
+    if Parser::is_core_wasm(program) {
+        return Err(Fault::no_plugin("it is a module, not a component"));
+    }
     let mut numbers = Numbers::default();
     for payload in Parser::new(0).parse_all(program) {
         let payload = payload.map_err(Fault::no_plugin)?;

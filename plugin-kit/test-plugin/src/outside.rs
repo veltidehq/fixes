@@ -37,6 +37,10 @@ pub fn attempts(argument: &str) -> std::result::Result<Vec<String>, ()> {
             "arguments",
             &format!("{:?}", std::env::args_os().collect::<Vec<_>>()),
         ),
+        signal(
+            "first folder",
+            &format!("{:?}", wasip2::cli::environment::initial_cwd()),
+        ),
         input(),
         attempt("connect with TCP", TcpStream::connect(tcp).map(drop)),
         attempt("listen on TCP", TcpListener::bind("127.0.0.1:0").map(drop)),

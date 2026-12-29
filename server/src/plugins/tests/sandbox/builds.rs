@@ -66,6 +66,7 @@ async fn the_bytes_of_a_function_times_its_variables_have_a_limit() {
         }
         .program()
     };
+    // The limit is 4 MiB: 65,536 bytes times 60 locals and 4 parameters.
     assert_eq!(load(program(function(65_536, 60))).await, None);
     for inside in [
         function(65_536, 61),
@@ -77,6 +78,25 @@ async fn the_bytes_of_a_function_times_its_variables_have_a_limit() {
     ] {
         assert_no_plugin(program(inside), "variables").await;
     }
+}
+
+/// The build of a refused program can need gigabytes, so a refusal takes much less time than a build.
+#[tokio::test]
+async fn a_program_is_refused_before_its_build() {
+    let sandbox = Sandbox::new().unwrap();
+    // The main module of the component is one more.
+    let modules = |others: usize| {
+        let module = format!("(core module {})", "(func)".repeat(200));
+        Component::with_outside(module.repeat(others))
+    };
+    let (largest, refused) = (modules(7), modules(8));
+    let start = Instant::now();
+    assert!(sandbox.load(largest).await.is_ok());
+    let build = start.elapsed();
+    let start = Instant::now();
+    assert!(sandbox.load(refused).await.is_err());
+    let refusal = start.elapsed();
+    assert!(refusal < build / 10, "{refusal:?} after {build:?}");
 }
 
 /// A build goes on when nobody waits for it any more, so the next one must wait for it.

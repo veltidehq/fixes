@@ -28,12 +28,14 @@ async fn bytes_that_are_no_component_are_refused() {
     let text = Component::default().text().into_bytes();
     let mut cut = Component::default().program();
     cut.pop();
+    let large_module = format!(r#"(module (memory 32) (data "{}"))"#, "a".repeat(2 * MIB));
     for (program, part) in [
         (Vec::new(), "unexpected end"),
         (b"hello, I am a Plugin".to_vec(), "magic"),
         (text, "magic"),
         (cut, "unexpected end"),
-        (binary("(module)"), "component"),
+        (binary("(module)"), "not a component"),
+        (binary(&large_module), "not a component"),
     ] {
         assert_no_plugin(program, part).await;
     }
@@ -46,6 +48,27 @@ async fn a_component_without_the_interface_is_refused() {
     let text = Component::default().text();
     let later = text.replace("signals@0.1.0", "signals@0.2.0");
     assert_no_plugin(binary(&later), part).await;
+}
+
+#[tokio::test]
+async fn a_component_whose_read_is_not_the_one_of_the_interface_is_refused() {
+    let answer = "(result (result (list string)))";
+    let text = Component::default().text();
+    let without_error = text.replace(answer, "(result (list string))");
+    assert_no_plugin(binary(&without_error), "`read` has another type").await;
+    let no_function = r#"(component (type $read (list string))
+        (instance $signals (export "read" (type $read)))
+        (export "fixes:plugin/signals@0.1.0" (instance $signals)))"#;
+    assert_no_plugin(binary(no_function), "`read` is no function").await;
+}
+
+#[tokio::test]
+async fn a_program_loads_after_a_refused_one() {
+    let sandbox = Sandbox::new().unwrap();
+    assert!(sandbox.load(with_size(4 * MIB + 1)).await.is_err());
+    let good = sandbox.load(Component::default().program());
+    let loaded = tokio::time::timeout(std::time::Duration::from_secs(60), good).await;
+    assert!(loaded.unwrap().is_ok());
 }
 
 fn import(name: &str, item: &str) -> Vec<u8> {
@@ -68,6 +91,7 @@ async fn an_import_that_is_not_wasi_0_2_is_refused() {
         ("wasi:http/types@0.2.0", "(instance)"),
         ("wasi:random/random@0.3.0", "(instance)"),
         ("wasi:random/random", "(instance)"),
+        ("wasi:random/random@0.20.0", "(instance)"),
         ("level", "(type (sub resource))"),
     ] {
         assert_no_plugin(import(name, item), name).await;

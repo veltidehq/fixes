@@ -25,7 +25,7 @@ pub fn test_plugin() -> Vec<u8> {
 pub struct Component {
     /// Before all else in the component.
     pub outside: String,
-    /// The first memory of the module.
+    /// The first memory of the module. The event goes to its second page, so it needs at least 2.
     pub memory: &'static str,
     /// More fields of the module.
     pub inside: String,

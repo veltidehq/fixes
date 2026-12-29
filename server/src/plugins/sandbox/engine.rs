@@ -73,6 +73,10 @@ fn interrupt_calls(engine: &Engine) -> Result<(), Fault> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
+    use wasmtime::{Instance, Module, Store, Trap};
+
     use super::*;
 
     /// A thread that keeps the engine would also keep the memory of all calls.
@@ -80,8 +84,32 @@ mod tests {
     fn the_thread_does_not_keep_the_engine() {
         let engine = start(1).unwrap();
         let seen = engine.weak();
+        interrupt_one_call(&engine);
         drop(engine);
-        thread::sleep(TURN * 100);
-        assert!(seen.upgrade().is_none());
+        let start = Instant::now();
+        while seen.upgrade().is_some() {
+            assert!(start.elapsed() < TURN * 1_000, "the thread has the engine");
+            thread::sleep(TURN);
+        }
+    }
+
+    /// Both settings change no answer, so no call can show that one is missing.
+    #[test]
+    fn a_build_uses_one_thread_and_a_call_gets_a_clean_stack() {
+        let engine = start(1).unwrap();
+        assert!(!engine.get_parallel_compilation());
+        assert!(engine.get_async_stack_zeroing());
+    }
+
+    /// Only the thread can end this call, so it had its first turn.
+    fn interrupt_one_call(engine: &Engine) {
+        let endless = r#"(module (func (export "endless") (loop (br 0))))"#;
+        let module = Module::new(engine, wat::parse_str(endless).unwrap()).unwrap();
+        let mut store = Store::new(engine, ());
+        store.set_epoch_deadline(1);
+        let instance = Instance::new(&mut store, &module, &[]).unwrap();
+        let call = instance.get_typed_func::<(), ()>(&mut store, "endless");
+        let error = call.unwrap().call(&mut store, ()).unwrap_err();
+        assert_eq!(error.downcast_ref(), Some(&Trap::Interrupt));
     }
 }

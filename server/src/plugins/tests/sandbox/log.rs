@@ -31,10 +31,19 @@ async fn log_up_to(
     (connection, log.text(), fault)
 }
 
+/// Wasmtime writes lines of its own about its stores.
+fn lines_of_fixes(log: &str) -> usize {
+    log.lines()
+        .filter(|line| line.contains("fixes_server::"))
+        .count()
+}
+
 /// The messages repeat nothing, because CodeQL refuses a secret in the output of a test too.
 #[track_caller]
 fn assert_one_warning(connection: &Connection, log: &str, parts: &[&str]) {
     assert_eq!(log.matches("WARN").count(), 1);
+    // Any other line could have the event in a form without the secret, for example its bytes as numbers.
+    assert_eq!(lines_of_fixes(log), 1, "more than the warning");
     let warning = log.lines().find(|line| line.contains("WARN")).unwrap();
     let id = connection.id.to_string();
     assert!(warning.contains(&id), "no connection in the warning");
@@ -156,7 +165,7 @@ async fn an_answer_without_a_fault_logs_no_warning() {
     for body in ["texts".to_owned(), format!("signal {SECRET}")] {
         let (_, log, fault) = log_of(&server, body.as_bytes()).await;
         assert_eq!(fault, None);
-        assert!(!log.contains("WARN"), "a warning");
+        assert_eq!(lines_of_fixes(&log), 0, "the log has a line of Fixes");
         assert!(!log.contains(SECRET), "the log has the secret");
     }
 }

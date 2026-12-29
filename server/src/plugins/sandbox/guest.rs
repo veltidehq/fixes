@@ -6,7 +6,8 @@ use std::time::Duration;
 use tokio::time::timeout;
 use tracing::instrument::WithSubscriber;
 use tracing::subscriber::NoSubscriber;
-use wasmtime::component::ResourceTable;
+use wasmtime::component::types::ComponentItem;
+use wasmtime::component::{InstancePre, ResourceTable};
 use wasmtime::{Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
@@ -32,6 +33,22 @@ const MAX_COPY: usize = 16 << 20;
 const MAX_RANDOM_BYTES: u64 = 64 << 10;
 /// Streams, timers and other things of WASI that the Plugin holds.
 const MAX_RESOURCES: usize = 1_000;
+
+/// Wasmtime compares the type of `read` only at a call, and then each event would be a fault.
+pub fn prepare(program: InstancePre<Guest>) -> wasmtime::Result<SignalPluginPre<Guest>> {
+    let plugin = SignalPluginPre::new(program)?;
+    let program = plugin.instance_pre();
+    let component = program.component();
+    let signals = component.get_export_index(None, "fixes:plugin/signals@0.1.0");
+    let Some((ComponentItem::ComponentFunc(read), _)) =
+        component.get_export(signals.as_ref(), "read")
+    else {
+        wasmtime::bail!("`read` is no function");
+    };
+    read.typecheck::<(&Event,), (Result<Vec<String>, ()>,)>(&program.instance_type())
+        .map_err(|error| error.context("`read` has another type"))?;
+    Ok(plugin)
+}
 
 pub async fn call(
     engine: &Engine,

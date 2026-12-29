@@ -81,7 +81,8 @@ async fn a_plugin_that_stops_is_a_fault_with_its_cause() {
         ("exit 0", stopped(ended)),
         ("exit 1", stopped(ended)),
         ("recurse", stopped(Trap::StackOverflow)),
-        ("long-text 20000000", stopped(WRONG_ANSWER)),
+        // 16 MiB is the limit of a copy, and the place of the text in the list counts too.
+        ("long-text 16777216", stopped(WRONG_ANSWER)),
         (
             "many-texts 1001",
             Some(Fault::TooManySignals { limit: 1_000 }),
@@ -93,6 +94,7 @@ async fn a_plugin_that_stops_is_a_fault_with_its_cause() {
 }
 
 /// The Plugin needs only 2 MB for this answer, and a copy of each text would need 100 GB.
+/// The answer is at 32, with the place of its list at 36 and the length at 40.
 #[tokio::test]
 async fn many_texts_at_one_place_are_stopped_before_the_copy() {
     let read = "(local $entry i32)

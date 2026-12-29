@@ -17,9 +17,21 @@ const TIME: Duration = Duration::from_secs(5);
 #[tokio::test]
 async fn a_fifth_call_waits_and_its_wait_does_not_count() {
     let server = Server::new().await;
+    // Another Plugin, because all Plugins share the four places.
+    let other = server.sandbox.load(test_plugin()).await.unwrap();
+    let connection = super::connection("github", crate::plugins::Kind::Issue);
+    let good = super::event(&[("x-id", "42")], "signal a");
     let endless = || async { server.call("count").await.err() };
     let start = Instant::now();
-    let last = async { (server.titles("signal a").await, start.elapsed()) };
+    let last = async {
+        let answer = server.sandbox.read_event(&other, &connection, &good).await;
+        let titles: Vec<_> = answer
+            .unwrap()
+            .into_iter()
+            .map(|one| super::title(&one.ok().unwrap()))
+            .collect();
+        (titles, start.elapsed())
+    };
     let (a, b, c, d, e, f, g, h, (titles, time)) = tokio::join!(
         biased;
         endless(),
@@ -119,8 +131,10 @@ async fn a_call_that_nobody_waits_for_gives_its_place_back() {
     let server = Server::new().await;
     let endless = || server.call("count");
     tokio::select! {
+        // The first poll of the calls takes the four places.
+        biased;
         _ = async { tokio::join!(endless(), endless(), endless(), endless()) } => panic!("the calls ended"),
-        () = sleep(Duration::from_millis(100)) => {}
+        () = std::future::ready(()) => {}
     }
     let start = Instant::now();
     assert_eq!(server.titles("signal a").await, ["a"]);
@@ -145,6 +159,7 @@ async fn other_work_goes_on_during_the_check_of_an_answer() {
         () = other_work => unreachable!(),
     };
     assert_eq!(texts, 1_000);
+    // One less than the texts: after the last one, `biased` takes the answer before the other work.
     assert!(turns >= 999, "{turns} turns");
 }
 
