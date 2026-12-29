@@ -158,7 +158,8 @@ impl Database {
         Self::create_with(test, options).await
     }
 
-    async fn create_with(test: &str, options: &str) -> TestResult<Self> {
+    /// `options` are the ones of `CREATE DATABASE`.
+    pub async fn create_with(test: &str, options: &str) -> TestResult<Self> {
         let (server, first_database) = match std::env::var("FIXES_TEST_DATABASE_URL") {
             Ok(url) if !url.is_empty() => (DatabaseServer::Given, url),
             _ => start_container()?,

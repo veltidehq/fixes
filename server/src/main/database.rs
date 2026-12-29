@@ -118,6 +118,7 @@ async fn connect(options: &PgConnectOptions) -> Result<PgConnection> {
 }
 
 async fn apply_migrations(connection: &mut PgConnection) -> Result<()> {
+    check_encoding(connection).await?;
     // Without a time limit, because a migration of much data can take long.
     tracing::info!("database migrations start");
     sqlx::migrate!()
@@ -125,6 +126,19 @@ async fn apply_migrations(connection: &mut PgConnection) -> Result<()> {
         .await
         .context("cannot apply the database migrations")?;
     tracing::info!("database migrations are applied");
+    Ok(())
+}
+
+/// NOTE: the search for people uses the collation `pg_c_utf8`, which PostgreSQL has only with this encoding.
+async fn check_encoding(connection: &mut PgConnection) -> Result<()> {
+    let encoding: String = sqlx::query_scalar("SHOW server_encoding")
+        .fetch_one(connection)
+        .await
+        .context("cannot read the encoding of the database")?;
+    ensure!(
+        encoding == "UTF8",
+        "the database has the encoding {encoding}, and Fixes needs UTF8; make a new database with ENCODING 'UTF8'"
+    );
     Ok(())
 }
 

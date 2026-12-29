@@ -32,7 +32,7 @@ CREATE ROLE fixes_server LOGIN;
 \password fixes_owner
 \password fixes_server
 GRANT fixes_owner TO CURRENT_USER;
-CREATE DATABASE fixes OWNER fixes_owner;
+CREATE DATABASE fixes OWNER fixes_owner ENCODING 'UTF8' TEMPLATE template0;
 ```
 
 An administrator without the superuser right, as in most managed PostgreSQL services, needs the `GRANT` to make a database for another user.

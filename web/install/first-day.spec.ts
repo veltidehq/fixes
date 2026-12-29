@@ -165,7 +165,7 @@ async function addProject(page: Page) {
 	await expect(entries.last()).toContainText('Changed by Ada Lovelace');
 }
 
-/** An Admin gives Grace a role, she sees only this Project, and her open page goes away with the role. */
+/** An Admin gives Grace a role, she uses the Project with it, and her open page goes away with the role. */
 async function shareProject(ada: Page, grace: Page) {
 	await open(ada, /^Projects/);
 	await open(ada, /^Billing/);

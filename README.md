@@ -41,7 +41,7 @@ To run the server without a container, build the interface (`npm ci && npm run b
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `DATABASE_URL` | Address of PostgreSQL 18, for example `postgres://fixes@localhost/fixes` | none, required |
+| `DATABASE_URL` | Address of PostgreSQL 18, for example `postgres://fixes@localhost/fixes`. The database needs the encoding `UTF8` | none, required |
 | `PGPASSWORD` | Database password, when it is not in `DATABASE_URL` | none |
 | `FIXES_LISTEN` | IP address and port of the server | `127.0.0.1:8080` |
 | `FIXES_WEB_DIR` | Folder of the built interface | `web/build` |
@@ -304,7 +304,7 @@ Restore into a new database, so that the old one stays until you know that the n
 
    ```sql
    GRANT fixes_owner TO CURRENT_USER;
-   CREATE DATABASE fixes_restored OWNER fixes_owner;
+   CREATE DATABASE fixes_restored OWNER fixes_owner ENCODING 'UTF8' TEMPLATE template0;
    ```
 
 2. As the owner, restore the backup:

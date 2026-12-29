@@ -2,6 +2,7 @@
 
 mod failed_migration;
 mod migration_check;
+mod refused_encoding;
 mod refused_users;
 mod rights;
 mod upgrade;
