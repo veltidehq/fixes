@@ -89,11 +89,13 @@ pub async fn list(pool: &PgPool, query: PeopleQuery, issuer: &str) -> Result<Peo
         let mut transaction = begin(pool, "BEGIN READ ONLY").await?;
         // ponytail: no index has this order or finds a part of a name, so each page reads all people. Add one on
         // (is_admin, id) if the list gets slow.
+        // NOTE: the collation, because a database with the locale C knows only the small letters of ASCII.
         sqlx::query_as(
             "SELECT id, name, email, is_admin FROM access.people
              WHERE ($1::boolean IS NULL OR (is_admin, id) < ($1, $2))
-                 AND ($4::text IS NULL OR strpos(lower(name), lower($4)) > 0
-                     OR strpos(lower(email), lower($4)) > 0)
+                 AND ($4::text IS NULL
+                     OR strpos(lower(name COLLATE pg_c_utf8), lower($4 COLLATE pg_c_utf8)) > 0
+                     OR strpos(lower(email COLLATE pg_c_utf8), lower($4 COLLATE pg_c_utf8)) > 0)
                  AND ($5::uuid IS NULL OR (issuer = $6 AND NOT EXISTS (
                      SELECT FROM access.project_roles AS own
                      WHERE own.project_id = $5 AND own.person_id = people.id

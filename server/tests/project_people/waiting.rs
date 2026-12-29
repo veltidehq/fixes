@@ -1,9 +1,11 @@
 //! Changes that wait: the role of the Admin goes away in the meantime, or another change comes at the same time.
 
+use serde_json::json;
+
 use super::{MAINTAINER, NAME, NO_ROLE, NOBODY, REMOVE_NAME, VIEWER};
 use super::{
-    add_project, approvers, assert_hidden, change, changed, entries, entries_after, person,
-    role_rows,
+    add_project, approvers, assert_hidden, change, changed, entries, entries_after, people, person,
+    role_rows, rows_of,
 };
 use crate::people_access::role_changes::until_waiting;
 use crate::people_access::{GRACE, end, set_admin, signed_in};
@@ -49,6 +51,41 @@ async fn container_an_admin_who_loses_the_role_in_the_wait_learns_and_saves_noth
     }
     assert_eq!(role_rows(&install).await?, rows);
     assert_eq!(entries(&install).await?, before);
+    end(install, &[&ada], &[ADA]).await
+}
+
+/// A change between the two questions of the list: the page has the state before it, in the number and in the rows.
+#[tokio::test]
+async fn container_the_number_of_approvers_agrees_with_the_people() -> TestResult {
+    let install = install("people_snapshot", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    let billing = add_project(&install, "Billing").await?;
+    let known = person(&install, 1).await?;
+    changed(&mut ada, &billing, &known, MAINTAINER).await?;
+    // The first lock stops the list after the question for the session, and the second one before its rows.
+    let mut before_the_list = install.fixes.database.begin().await?;
+    sqlx::query("LOCK TABLE projects.projects IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *before_the_list)
+        .await?;
+    let change_in_between = async {
+        until_waiting(&install, |requests| requests == 1).await?;
+        let mut before_the_rows = install.fixes.database.begin().await?;
+        sqlx::query("LOCK TABLE access.people IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *before_the_rows)
+            .await?;
+        before_the_list.commit().await?;
+        until_waiting(&install, |requests| requests == 1).await?;
+        let changed = sqlx::query("UPDATE access.project_roles SET role = 'viewer'")
+            .execute(&mut *before_the_rows);
+        assert_eq!(changed.await?.rows_affected(), 1);
+        Ok(before_the_rows.commit().await?)
+    };
+    let (page, ()) = tokio::try_join!(people(&mut ada, &billing), change_in_between)?;
+    let row = &rows_of(&page)[0];
+    let seen = (&page["approver_count"], &row["is_approver"], &row["role"]);
+    assert_eq!(seen, (&json!(1), &json!(true), &json!("maintainer")));
+    // The next question has the new state.
+    assert_eq!(approvers(&mut ada, &billing, false).await?, [""; 0]);
     end(install, &[&ada], &[ADA]).await
 }
 

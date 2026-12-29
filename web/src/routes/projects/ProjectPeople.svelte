@@ -39,6 +39,8 @@
 		const answer = await listProjectPeople(project.id, cursor);
 		if (answer && 'data' in answer) {
 			if (asked === question) last = answer.data;
+			// Without its name, an Admin does not see in which Project a change is.
+			if (!project.data) void project.load();
 		} else if (answer?.refusal === 'not_found') {
 			await project.askAgain();
 		}

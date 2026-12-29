@@ -1,6 +1,7 @@
 //! The people whom an Admin can add to a Project: a search by name and address, without the people who have a role there.
 
 use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use url::form_urlencoded::Serializer;
 use uuid::Uuid;
 
@@ -103,6 +104,25 @@ async fn container_only_people_without_a_role_in_the_project_can_be_added() -> T
         assert_eq!(names(&page(&mut ada, &query).await?), expected);
     }
     end(install, &[&ada, &grace], &[ADA, GRACE]).await
+}
+
+/// An operator chooses the locale of the database. With C, PostgreSQL knows only the small letters of ASCII.
+#[tokio::test]
+async fn container_the_locale_of_the_database_does_not_change_the_search() -> TestResult {
+    let install = install("people_search_c", "ada@example.com").await?;
+    let (mut ada, _) = signed_in(&install, ADA).await?;
+    named(&install, "Иван Öst", Some("Émile@example.com")).await?;
+    for column in ["name", "email"] {
+        let with_c = format!("ALTER TABLE access.people ALTER {column} TYPE text COLLATE \"C\"");
+        sqlx::query(AssertSqlSafe(with_c))
+            .execute(&install.fixes.database)
+            .await?;
+    }
+    for search in ["иван", "ИВАН", "öST", "émile"] {
+        let found = page(&mut ada, &[("search", search)]).await?;
+        assert_eq!(names(&found), ["Иван Öst"], "{search}");
+    }
+    end(install, &[&ada], &[ADA]).await
 }
 
 /// The next page keeps both filters, and neither of them makes a page shorter.

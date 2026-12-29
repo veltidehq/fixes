@@ -159,7 +159,7 @@ This version cannot rename or remove a Project, or give it another repository.
 
 ### Give people a role in a Project
 
-The person signs in one time, because Fixes knows nobody else. Then an Admin opens the Project, People, looks for the name or the email address, and gives the role. The change applies to the next request of the person. An open page of a Project closes by itself in about 30 seconds after the person lost the role.
+The person signs in one time, because Fixes knows nobody else. Then an Admin opens the Project, People, looks for the name or the email address, and gives the role. The change applies to the next request of the person. After the loss of the role, a visible page of the Project closes by itself in about 30 seconds, when Fixes answers. A page in the background closes when the person opens it again.
 
 | What | Admin | Maintainer | Viewer |
 | --- | --- | --- | --- |

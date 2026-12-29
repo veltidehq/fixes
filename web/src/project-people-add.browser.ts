@@ -103,6 +103,22 @@ test('a new Maintainer in a Project with named Approvers cannot approve, and the
 	await expect(member(page, grace).getByText('Approver', { exact: true })).toHaveCount(0);
 });
 
+test('the sentence for a new Maintainer follows a name that an Admin just gave', async ({
+	page,
+	server
+}) => {
+	setPeople(server, [[hedy, 'viewer']]);
+	await openPeople(page, 1);
+	await button(page, 'Name as Approver', hedy).click();
+	await page.keyboard.press('Enter');
+	await expect(button(page, 'Remove Approver', hedy)).toBeVisible();
+	await search(page, 'grace');
+	await button(page, 'Add as Maintainer', grace).click();
+	await expect(button(page, 'Confirm', grace)).toHaveAccessibleDescription(
+		effects.maintainerWithoutName(grace)
+	);
+});
+
 test('a search finds nobody who has a role here, and says when nobody matches', async ({
 	page,
 	server

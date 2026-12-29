@@ -401,7 +401,7 @@ export interface paths {
         head?: never;
         /**
          * Change the role of a person in a Project, or name an Approver
-         * @description The change applies to the next request of the person. The first name in a Project also names each Maintainer of that moment. A name goes away with the role, and when a Maintainer becomes a Viewer. After a 503, the change is perhaps done. The same request again is safe.
+         * @description The change applies to the next request of the person. The first name in a Project also names each Maintainer of that moment. A name goes away with the role, and when a Maintainer becomes a Viewer. After a 503, the change is perhaps done. The same request again is safe. When it took the last name from a Maintainer before, it now gives 409 `approver_by_role` and changes nothing.
          */
         patch: operations["changeProjectPerson"];
         trace?: never;

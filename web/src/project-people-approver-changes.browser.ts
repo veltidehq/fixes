@@ -57,6 +57,28 @@ const steps: {
 		approvers: [ada, grace, hedy]
 	},
 	{
+		name: 'the first name beside the only Maintainer',
+		people: [
+			[ada, 'maintainer'],
+			[grace, 'viewer']
+		],
+		action: 'Name as Approver',
+		effect: effects.firstName(grace),
+		after: namedApprove(2),
+		approvers: [ada, grace]
+	},
+	{
+		name: 'the first name is the one of the only Maintainer',
+		people: [
+			[grace, 'maintainer'],
+			[hedy, 'viewer']
+		],
+		action: 'Name as Approver',
+		effect: effects.firstNameAlone(grace),
+		after: namedApprove(1),
+		approvers: [grace]
+	},
+	{
 		name: 'the first name in a Project without a Maintainer',
 		people: [
 			[grace, 'viewer'],

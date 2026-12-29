@@ -1,6 +1,6 @@
 // Browser tests: the people of a Project and their roles, for an Admin and for a person who can only read them.
-import { type Answer, answers, expect, test } from './built-interface';
-import { billing, website } from './built-projects';
+import { type Answer, answers, expect, held, test } from './built-interface';
+import { billing, manyProjects, projectPath, website } from './built-projects';
 import {
 	APPROVER,
 	NO_PEOPLE,
@@ -54,6 +54,32 @@ test('the tabs Overview and People are links, and the open one is marked', async
 	await tabs(page).nth(0).click();
 	await expect(page).toHaveURL(overviewOf(billing));
 });
+
+for (const { name, answer } of [
+	{ name: 'at once', answer: undefined },
+	{ name: 'also after one failed answer', answer: answers.databaseDown }
+]) {
+	test(`the tab names a Project that is not on the open page of the list, ${name}`, async ({
+		page,
+		server
+	}) => {
+		const last = manyProjects.at(-1) ?? billing;
+		server.projects.all = manyProjects;
+		server.projects.readAnswer = answer;
+		// The people come only after the answer about the Project.
+		const people = held(server.projectPeople.sendList);
+		server.projectPeople.listAnswer = people.answer;
+		const answered = page.waitForResponse(`**${projectPath(last.id)}`);
+		await page.goto(peopleOf(last));
+		await (await answered).finished();
+		await expect(rows(page)).toHaveCount(25);
+		await expect(rows(page).filter({ hasText: last.name })).toHaveCount(0);
+		server.projects.readAnswer = undefined;
+		people.release();
+		await expect(title(page, last.name)).toBeVisible();
+		await expect(page).toHaveTitle(`${last.name}: People · Fixes`);
+	});
+}
 
 test('an Admin sees each person with the role, Approver and the actions, in the order of Fixes', async ({
 	page,
